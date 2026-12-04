@@ -139,6 +139,9 @@ function streamFile(req, res, p) {
 
 http.createServer(async (req, res) => {
   try {
+    // Only this machine's own page may talk to the server: it can copy files into the project, so no other website should.
+    if (!/^(localhost|127\.0\.0\.1):\d+$/.test(req.headers.host || '')) { res.writeHead(403).end('forbidden host'); return; }
+    if (req.headers.origin && !/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(req.headers.origin)) { res.writeHead(403).end('forbidden origin'); return; }
     const url = new URL(req.url, 'http://localhost');
     if (req.method === 'GET' && url.pathname === '/') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });

@@ -4,7 +4,7 @@
 //  - cover images: cache-first
 //  - audio is NOT handled here: HTTP Range requests go straight to the network and the page itself
 //    stores full tracks in Cache Storage ("wavecloud-audio-v1") for offline playback.
-const VERSION = 'wavecloud-shell-v4';
+const VERSION = 'wavecloud-shell-v5';
 const SHELL = [
   './', 'index.html', 'embed.html', 'manifest.webmanifest', 'css/style.css',
   'js/app.js', 'js/embed.js', 'js/config.js', 'js/util.js', 'js/art.js', 'js/store.js', 'js/library.js', 'js/loader.js',

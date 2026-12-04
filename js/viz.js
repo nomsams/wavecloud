@@ -1,7 +1,7 @@
 // Waveform / Spectrogram panel with a mode switch, drag-to-seek and lazy analysis.
 import { Prefs } from './store.js';
-import { drawWave, drawSpectro, drawArtwork, freqTicks, makeSeekable } from './waveform.js';
-import { clamp, esc } from './util.js';
+import { drawWave, drawSpectro, drawArtwork, makeSeekable } from './waveform.js';
+import { clamp } from './util.js';
 
 export class Viz {
   /**

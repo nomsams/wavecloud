@@ -22,7 +22,7 @@ const plSave = () => { Prefs.set('playlists', myLists); renderSide(); };
 const plById = (id) => myLists.find((p) => p.id === id);
 const plTracks = (p) => p.tracks.map(T).filter(Boolean);
 
-const viewEl = $('#view'), bar = $('#bar'), sheet = $('#sheet');
+const viewEl = $('#view'), sheet = $('#sheet');
 const enc = encodeURIComponent;
 const isDesktop = () => matchMedia('(min-width: 900px)').matches;
 const T = (id) => lib.get(id);
@@ -47,8 +47,6 @@ function applyTheme() {
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => Prefs.get('theme') === 'auto' && applyTheme());
 
 // ====================================================================== templates
-const ic = (name) => I[name];
-
 /** Key (Camelot), BPM and tags as small chips; tags filter the stream when tapped. */
 function metaChips(t) {
   const cam = camelotOf(t.keyName), bits = [];
@@ -308,6 +306,7 @@ function renderTrack(id, startAt) {
 function renderSide() {
   const pls = lib.playlists;
   $('#side-my').innerHTML = myLists.map((p) => `<a href="#/mylist/${esc(p.id)}" class="side-link" data-nav="my:${esc(p.id)}">${I.queue}<span>${esc(p.name)}</span></a>`).join('');
+  $('#side-pl-sep').style.display = pls.length ? '' : 'none';
   $('#side-pl').innerHTML = pls.map((p) => `<a href="#/playlist/${enc(p.name)}" class="side-link" data-nav="pl:${esc(p.name)}">${I.queue}<span>${esc(p.name)}</span></a>`).join('');
 }
 
