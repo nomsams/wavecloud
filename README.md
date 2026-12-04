@@ -8,11 +8,16 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
 - **Full-screen player**: the artwork fills the screen (it drifts with the track; several artworks crossfade along the
   timeline) and under it only a zoomed window of the waveform scrolls past a fixed playhead (bright = played, dim = left),
   plus a thin whole-track bar and elapsed/remaining time. Drag the waveform to scrub.
-- **Mini player** on phones: the same artwork backdrop with a small scrolling waveform strip while you browse
+- **Settings** has its own page (gear in the top bar): theme, **logo picker** (six logos: Cloud Wave, Pulse, Equalizer, Vinyl, W Wave, Broadcast),
+  screen-on, data saver, offline cache, backup
+- **Mini player** on phones: a compact bar (maximise arrow, title, play, next) whose thin bottom line you can drag to scrub.
+  Swipe the bar **up** to open the full player, swipe the full player **down** to minimise it
 - **Spectrogram** as an "LED ribbon": theme-tinted halftone dots mirrored around the bass line, transparent over the
-  artwork, edge to edge, showing 36 s at a time (`SPEC_WINDOW_SEC` in `js/stage.js`) with the waveform drawn on top
+  artwork, edge to edge, showing 36 s at a time (`SPEC_WINDOW_SEC` in `js/stage.js`) with the waveform drawn on top; both are drawn from the same
+  clock on a fixed time grid, so they scroll in lockstep
 - **Disco mode** (the *Disco* tab, or `D`): a live FFT of the output drives the lights. The kick blinks (screen flash,
-  burst, ring) on the song's precomputed beat grid, bass columns use the theme colour, everything higher is full colour,
+  burst, ring) on the song's precomputed beat grid, segmented LED bars (40-70, scaled to the screen) stand on a glowing floor with a reflection, fall with gravity, keep
+  floating peak caps and bounce on the kick; bass bars use the theme colour, everything higher is full colour,
   and melodic hits throw sparkles. Flashes are capped (soft, ≤ 3 per second at 180 BPM), but skip it if you are sensitive
   to flashing light.
 - **Precomputed, so phones stay light**: `node tools/build-manifest.mjs` analyses every song once (waveform peaks,
@@ -23,11 +28,11 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
 - **Likes and playlists, saved on your device**: the ♥ on any track likes it (see *Library → Likes*). The **＋** button on a
   track adds it to your own playlists (create one on the spot); open a playlist under *Library* or in the sidebar to
   play, shuffle, reorder (↑ ↓), remove tracks, rename or delete it, or save the current queue as a playlist from the
-  player. Everything is stored in your browser (localStorage), so use *Library → Settings → Backup* to export / import
+  player. Everything is stored in your browser (localStorage), so use *Settings → Backup* to export / import
   a JSON copy when you want to keep it safe or move it to another device. The folders inside \`songs/\` still show up as
   *Folders*.
 - **Background playback**: lock-screen / notification controls (Media Session with a proper playing state), the next
-  track's source is prepared ahead so songs change instantly even with the screen off, and *Library → Settings → Keep
+  track is preloaded and the service worker plays cached songs straight from the device (with Range support), so songs change instantly even with the screen off, and *Settings → Keep
   screen on while playing* (Screen Wake Lock; Disco mode always uses it). Note: audio effects (Bass Boost, Disco) route
   audio through Web Audio, which iPhones can suspend when the screen locks.
 - **Quality labels**: each track shows its bitrate (track page; a yellow chip on lists for anything under 200 kbps).
@@ -136,7 +141,7 @@ artwork/waveform/spectrogram · `M` mute · `/` search
 - Press play → streams immediately (or plays from the offline cache). In the background the full file is cached, the
   next track in the queue is preloaded, and hovering/touching a card warms it up.
 - Peaks and spectrograms of decoded tracks are stored in IndexedDB; audio lives in Cache Storage (LRU, 500 MB cap,
-  *Library → Settings* to clear or enable Data saver).
+  *Settings* to clear or enable Data saver).
 
 ## Layout
 

@@ -371,20 +371,69 @@ export function drawSpectro(canvas, spec, progress = 0) {
   playheadGlow(g, x, w, h, dpr);
 }
 
-/** Zoomed window: only `windowSec` seconds are visible and scroll under a fixed playhead in the centre. */
+// brightness level (0..LEVELS-1, or -1 = dark) for every 0..255 value, from the luminance of the ramp colour
+let levelOf = new Int8Array(256), levelOfVersion = -1;
+function ensureLevelOf() {
+  if (levelOfVersion === lutVersion) return;
+  levelOfVersion = lutVersion;
+  for (let v = 0; v < 256; v++) {
+    const lum = (LUT[v * 3] + LUT[v * 3 + 1] + LUT[v * 3 + 2]) / 765;
+    levelOf[v] = lum > 0.02 ? Math.min(LEVELS - 1, Math.floor(lum * LEVELS)) : -1;
+  }
+}
+
+/**
+ * Zoomed window: only `windowSec` seconds are visible and scroll under a fixed playhead in the centre.
+ * Every dot sits on a fixed time grid (column k is at k * dt seconds) and is positioned with sub-pixel precision from
+ * the same clock and pixels-per-second as drawWindowWave, so the spectrogram and the waveform on top of it move in lockstep.
+ */
 export function drawWindowSpectro(canvas, spec, time, duration, windowSec = 20) {
   const f = fit(canvas);
   if (!f) return;
   const { w, h, dpr } = f;
-  drawLED(canvas, f, spec && duration && ((sg, gw, gh) => {
-    const perSec = spec.cols / duration, t0 = time - windowSec / 2;
-    const s0 = Math.max(0, t0), s1 = Math.min(duration, t0 + windowSec);
-    if (s1 <= s0) return;
-    paintMirrored(sg, gw, gh, specBitmap(spec), s0 * perSec, (s1 - s0) * perSec, ((s0 - t0) / windowSec) * gw, ((s1 - s0) / windowSec) * gw);
-  }));
   const g = canvas.getContext('2d');
-  g.globalCompositeOperation = 'destination-out'; g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(w / 2, 0, w / 2, h); g.globalCompositeOperation = 'source-over';   // what is left to play fades out
-  playheadGlow(g, w / 2, w, h, dpr);
+  g.clearRect(0, 0, w, h);
+  const cx = w / 2, cy = h / 2;
+  if (spec && duration) {
+    ensureLevelColors(); ensureLevelOf();
+    const cell = Math.max(3, Math.round(4 * dpr)), pps = w / windowSec, dt = cell / pps;
+    const half = Math.max(4, Math.floor(cy / cell)), R = spec.rows, C = spec.cols, perSec = C / duration, data = spec.data;
+    const k0 = Math.floor((time - cx / pps) / dt) - 1, k1 = Math.ceil((time + (w - cx) / pps) / dt) + 1;
+    const buckets = Array.from({ length: LEVELS }, () => []);
+    const r0s = new Int32Array(half), r1s = new Int32Array(half);
+    for (let j = 0; j < half; j++) { r0s[j] = Math.floor((j * R) / half); r1s[j] = Math.max(r0s[j], Math.floor(((j + 1) * R) / half) - 1); }
+    for (let k = k0; k <= k1; k++) {
+      const t = k * dt;
+      if (t < 0 || t > duration) continue;
+      const c0 = Math.max(0, Math.min(C - 1, Math.floor((t - dt / 2) * perSec)));
+      const c1 = Math.max(c0, Math.min(C - 1, Math.ceil((t + dt / 2) * perSec) - 1));
+      const x = cx + (t - time) * pps;
+      for (let j = 0; j < half; j++) {
+        let sum = 0, mx = 0, n = 0;
+        for (let c = c0; c <= c1; c++) for (let r = r0s[j]; r <= r1s[j]; r++) { const v = data[c * R + r]; sum += v; n++; if (v > mx) mx = v; }
+        const lv = levelOf[Math.round((sum / n + mx) / 2)];
+        if (lv >= 0) buckets[lv].push(x, j);
+      }
+    }
+    // faint dark halo behind every lit dot, then the dots (radius grows with brightness: halftone)
+    g.fillStyle = 'rgba(0,0,0,.14)';
+    g.beginPath();
+    for (let l = 0; l < LEVELS; l++) { const p = buckets[l]; for (let i = 0; i < p.length; i += 2) { const dy = (p[i + 1] + 0.5) * cell; g.moveTo(p[i] + cell * 0.5, cy - dy); g.arc(p[i], cy - dy, cell * 0.5, 0, 6.2832); g.moveTo(p[i] + cell * 0.5, cy + dy); g.arc(p[i], cy + dy, cell * 0.5, 0, 6.2832); } }
+    g.fill();
+    g.globalAlpha = 0.88;
+    for (let l = 0; l < LEVELS; l++) {
+      const p = buckets[l];
+      if (!p.length) continue;
+      const r = cell * (0.2 + 0.3 * (l / (LEVELS - 1)));
+      g.fillStyle = levelColors[l];
+      g.beginPath();
+      for (let i = 0; i < p.length; i += 2) { const dy = (p[i + 1] + 0.5) * cell; g.moveTo(p[i] + r, cy - dy); g.arc(p[i], cy - dy, r, 0, 6.2832); g.moveTo(p[i] + r, cy + dy); g.arc(p[i], cy + dy, r, 0, 6.2832); }
+      g.fill();
+    }
+    g.globalAlpha = 1;
+  }
+  g.globalCompositeOperation = 'destination-out'; g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(cx, 0, w - cx, h); g.globalCompositeOperation = 'source-over';   // what is left to play fades out
+  playheadGlow(g, cx, w, h, dpr);
 }
 
 /** Frequency labels for the axis: bass is on the centre line, so y runs from 0.5 (low) up to 0 (high). */

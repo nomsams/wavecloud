@@ -6,7 +6,8 @@ import { Player } from './player.js';
 import { Viz } from './viz.js';
 import { SheetStage } from './stage.js';
 import { coverHTML } from './art.js';
-import { drawWave, drawBackdrop, drawWindowWave, readColors, makeSeekable } from './waveform.js';
+import { drawWave, drawBackdrop, readColors, makeSeekable } from './waveform.js';
+import { LOGOS, logoHTML, logoFile, currentLogo } from './logos.js';
 import { I } from './icons.js';
 import { CONFIG } from './config.js';
 
@@ -40,9 +41,19 @@ function applyTheme() {
   if (th === 'auto') document.documentElement.removeAttribute('data-theme');
   else document.documentElement.setAttribute('data-theme', th);
   readColors();
+  applyLogo();
   const eff = th === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : th;
   $('meta[name=theme-color]')?.setAttribute('content', THEME_COLOR[eff] || '#ff5500');
   redrawAll();
+}
+/** Header logo + browser-tab icon for the chosen logo, in the colours of the current theme. */
+function applyLogo() {
+  const slot = $('.logo-slot'), id = currentLogo().id, key = id + '|' + document.documentElement.dataset.theme;
+  if (slot && slot.dataset.logo !== key) { slot.dataset.logo = key; slot.innerHTML = logoHTML(id); }
+  const cs = getComputedStyle(document.documentElement), v = (n, d) => cs.getPropertyValue(n).trim() || d;
+  const fav = $('#favicon');
+  if (fav) { fav.type = 'image/svg+xml'; fav.href = 'data:image/svg+xml,' + encodeURIComponent(logoFile(id, { bg: v('--logo-bg', '#ff7a2a'), bg2: v('--logo-bg2', '#ff3300'), fg: v('--logo-fg', '#ffffff'), ac: v('--accent', '#ff5500') })); }
+  $$('.logo-opt').forEach((b) => b.classList.toggle('on', b.dataset.logo === id));
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => Prefs.get('theme') === 'auto' && applyTheme());
 
@@ -163,6 +174,7 @@ function route() {
   switch (name) {
     case 'search': return renderSearch(params.get('q') || '');
     case 'library': return renderLibrary();
+    case 'settings': return renderSettings();
     case 'likes': return renderLikes();
     case 'playlist': return renderPlaylist(arg || '');
     case 'mylist': return renderMyList(arg || '');
@@ -227,7 +239,7 @@ function mosaic4(tracks) {
 
 function renderMyList(id) {
   const p = plById(id);
-  if (!p) return setView(head('Playlist not found') + '<p class="empty-note">This playlist does not exist on this device (playlists are stored per browser). You can restore them from a backup under Library → Settings.</p>', [], 'library');
+  if (!p) return setView(head('Playlist not found') + '<p class="empty-note">This playlist does not exist on this device (playlists are stored per browser). You can restore them from a backup under Settings.</p>', [], 'library');
   const tracks = plTracks(p), total = tracks.reduce((a, t) => a + (t.duration || 0), 0);
   setView(`<div class="pl-head"><div class="pl-cover">${mosaic4(tracks)}</div><div><span class="card-artist">Your playlist</span><h1>${esc(p.name)}</h1><p class="sub">${tracks.length} track${tracks.length === 1 ? '' : 's'}${total ? ' · ' + fmtTime(total) : ''}</p>
     <div class="head-actions left">${tracks.length ? playButtons : ''}<button class="btn" data-act="pl-rename" data-pl="${esc(p.id)}">Rename</button><button class="btn danger" data-act="pl-delete" data-pl="${esc(p.id)}">Delete</button></div></div></div>
@@ -246,26 +258,39 @@ function renderLibrary() {
   const likesN = Prefs.get('likes').filter((id) => T(id)).length;
   const pls = lib.playlists;
   const recent = Prefs.get('recent').map(T).filter(Boolean).slice(0, 8);
-  const u = AudioCache.usage();
-  const th = Prefs.get('theme');
   const html = `${head('Library')}
     <a class="row-link" href="#/likes">${I.heartFill}<span>Likes</span><em>${likesN}</em></a>
     <h2 class="sec sec-row">Your playlists <button class="btn small" data-act="pl-new">${I.plus}<span>New</span></button></h2>
     ${myLists.length ? `<div class="pl-grid">${myLists.map((p) => { const ts = plTracks(p); return `<a class="pl-tile" href="#/mylist/${esc(p.id)}"><div class="pl-cover">${mosaic4(ts)}</div><b>${esc(p.name)}</b><span>${ts.length} track${ts.length === 1 ? '' : 's'}</span></a>`; }).join('')}</div>` : '<p class="empty-note">No playlists yet. Tap “New”, or use the ＋ button on any track.</p>'}
     ${pls.length ? `<h2 class="sec">Folders</h2><div class="pl-grid">${pls.map((p) => `<a class="pl-tile" href="#/playlist/${enc(p.name)}"><div class="pl-cover">${mosaic(p.tracks)}</div><b>${esc(p.name)}</b><span>${p.tracks.length} tracks</span></a>`).join('')}</div>` : ''}
     ${recent.length ? `<h2 class="sec">Recently played</h2>${listHTML(recent)}` : ''}
-    <h2 class="sec">Settings</h2>
+    <a class="row-link" href="#/settings">${I.gear}<span>Settings</span><em>theme · logo · offline · backup</em></a>`;
+  setView(html, recent.length ? recent : [], 'library');
+}
+
+function renderSettings() {
+  const u = AudioCache.usage(), th = Prefs.get('theme'), logo = currentLogo().id;
+  const html = `${head('Settings')}
+    <h2 class="sec">Appearance</h2>
     <div class="settings">
       <label class="set-row"><span>Theme</span>
         <select id="set-theme">${THEMES.map(([v, label]) => `<option value="${v}"${th === v ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select></label>
+    </div>
+    <h2 class="sec">Logo</h2>
+    <div class="logo-grid">${LOGOS.map((l) => `<button class="logo-opt${l.id === logo ? ' on' : ''}" data-act="set-logo" data-logo="${l.id}" aria-label="Use the ${esc(l.name)} logo">${logoHTML(l.id)}<b>${esc(l.name)}</b><small>${esc(l.note)}</small></button>`).join('')}</div>
+    <h2 class="sec">Playback &amp; storage</h2>
+    <div class="settings">
       ${navigator.wakeLock ? `<label class="set-row"><span>Keep screen on while playing<small>Stops the phone from locking mid-song (uses more battery). Disco mode always keeps it on.</small></span><input type="checkbox" id="set-wake" ${Prefs.get('wake') ? 'checked' : ''}></label>` : ''}
       <label class="set-row"><span>Data saver<small>No background downloads or preloading</small></span><input type="checkbox" id="set-save" ${Prefs.get('saveData') ? 'checked' : ''}></label>
       <div class="set-row"><span>Offline cache<small id="cache-info">${u.count} track${u.count === 1 ? '' : 's'} · ${fmtBytes(u.bytes)} (max ${CONFIG.audioCacheMaxMB} MB)</small></span><button class="btn" data-act="clear-cache">Clear</button></div>
+    </div>
+    <h2 class="sec">Your data</h2>
+    <div class="settings">
       <div class="set-row"><span>Backup<small>Playlists and likes are stored in this browser. Save a copy to keep them safe or move them to another device.</small></span><span class="set-btns"><button class="btn" data-act="backup-export">Export</button><button class="btn" data-act="backup-import">Import</button></span></div>
       <input type="file" id="backup-file" accept="application/json,.json" hidden>
       <div class="set-row"><span>Library<small>${lib.tracks.length} tracks · loaded from ${lib.source === 'manifest' ? 'songs/index.json' : lib.source === 'github' ? 'the GitHub API' : 'nowhere'}</small></span><button class="btn" data-act="refresh-lib">Refresh</button></div>
     </div>`;
-  setView(html, recent.length ? recent : [], 'library');
+  setView(html, [], 'settings');
 }
 
 function renderTrack(id, startAt) {
@@ -355,14 +380,15 @@ function syncUI() {
   schedule();
 }
 
-let lastCur = '', lastDur = '', lastLeft = '';
+let lastCur = '', lastDur = '', lastLeft = '', miniScrub = null;
 function updateTimes() {
   const left = player.duration ? '-' + fmtTime(Math.max(0, player.duration - player.time)) : '–:––';
   if (left !== lastLeft) { lastLeft = left; $$('.t-left').forEach((e) => { e.textContent = left; }); }
   const cur = fmtTime(player.time), dur = player.duration ? fmtTime(player.duration) : '–:––';
   if (cur !== lastCur) { lastCur = cur; $$('.t-cur').forEach((e) => { e.textContent = cur; }); }
   if (dur !== lastDur) { lastDur = dur; $$('.t-dur').forEach((e) => { e.textContent = dur; }); }
-  $('.bar-progress i').style.transform = `scaleX(${player.duration ? clamp(player.time / player.duration, 0, 1) : 0})`;
+  const frac = miniScrub ?? (player.duration ? clamp(player.time / player.duration, 0, 1) : 0);
+  $('.bar-progress i').style.transform = `scaleX(${frac})`;
 }
 
 let barScrub = null;
@@ -377,14 +403,13 @@ makeSeekable(els.barCanvas, { onScrub: (f) => { barScrub = f; schedule(); }, onS
 let raf = 0;
 const stage = new SheetStage({ loader, player, onChange: () => schedule() });
 
-// Mobile mini player: artwork backdrop + a small waveform window scrolling under a fixed playhead.
+// Mobile mini player: artwork backdrop behind a compact bar (no waveform: the thin line is the scrubber).
 let miniBg = 0;
 function drawMini() {
   if (isDesktop() || !player.track) return;
   const t = player.track, dur = player.duration, prog = dur ? clamp(player.time / dur, 0, 1) : 0;
   const now = performance.now();
   if (now - miniBg > 120) { miniBg = now; drawBackdrop($('#barBg'), t, prog, { flat: 0.5, onReady: () => { miniBg = 0; schedule(); } }); }
-  drawWindowWave($('#barMini'), loader.peaks(t), player.smoothTime, dur, { windowSec: 14, barW: 2, gap: 1.5 });
 }
 function schedule() { if (!raf) raf = requestAnimationFrame(frame); }
 function frame() {
@@ -414,6 +439,57 @@ loader.addEventListener('peaks', (e) => {
   visible.forEach((c) => { if (c.dataset.id === t.id) drawCard(c); });
   if (player.track?.id === t.id) schedule();
 });
+
+// ---- gestures ----
+// Mini bar: drag the thin line to scrub; swipe the bar up to open the full player.
+(() => {
+  const line = $('#barScrub'), bar = $('#bar');
+  const frac = (e) => { const r = line.getBoundingClientRect(); return clamp((e.clientX - r.left - 12) / Math.max(1, r.width - 24), 0, 1); };
+  let on = false;
+  line.addEventListener('pointerdown', (e) => { on = true; line.setPointerCapture(e.pointerId); line.classList.add('active'); miniScrub = frac(e); schedule(); e.stopPropagation(); });
+  line.addEventListener('pointermove', (e) => { if (on) { miniScrub = frac(e); schedule(); } });
+  const end = (e, commit) => { if (!on) return; on = false; line.classList.remove('active'); const f = frac(e); miniScrub = null; if (commit) player.seekFrac(f); schedule(); };
+  line.addEventListener('pointerup', (e) => end(e, true));
+  line.addEventListener('pointercancel', (e) => end(e, false));
+  let sx = 0, sy = 0, go = false;
+  bar.addEventListener('touchstart', (e) => { go = e.touches.length === 1 && !e.target.closest('#barScrub'); sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
+  bar.addEventListener('touchmove', (e) => {
+    if (!go) return;
+    const dy = e.touches[0].clientY - sy, dx = e.touches[0].clientX - sx;
+    if (dy < -22 && Math.abs(dy) > Math.abs(dx) * 1.2) { go = false; openSheet(); }
+  }, { passive: true });
+})();
+
+// Full player: drag down anywhere (not on the waveform / seek bar) to minimise. The sheet follows the finger.
+(() => {
+  let sy = 0, sx = 0, dy = 0, t0 = 0, mode = null;
+  const body = $('.sheet-body', sheet);
+  sheet.addEventListener('touchstart', (e) => {
+    const tg = e.target;
+    mode = e.touches.length !== 1 || tg.closest('#sheetSeek, #sheetWave, input, select, .modal') || (tg.closest('.sheet-body') && body.scrollTop > 0) ? 'ignore' : null;
+    sy = e.touches[0].clientY; sx = e.touches[0].clientX; dy = 0; t0 = performance.now();
+  }, { passive: true });
+  sheet.addEventListener('touchmove', (e) => {
+    if (mode === 'ignore') return;
+    dy = e.touches[0].clientY - sy;
+    const dx = e.touches[0].clientX - sx;
+    if (mode === null) {
+      if (Math.abs(dy) < 10 && Math.abs(dx) < 10) return;
+      mode = dy > 0 && dy > Math.abs(dx) * 1.3 ? 'drag' : 'ignore';
+      if (mode === 'drag') sheet.style.transition = 'none';
+    }
+    if (mode === 'drag') { e.preventDefault(); sheet.style.transform = `translateY(${Math.max(0, dy)}px)`; }
+  }, { passive: false });
+  const finish = (cancel) => {
+    if (mode !== 'drag') { mode = null; return; }
+    mode = null;
+    const fast = dy / Math.max(1, performance.now() - t0) > 0.6;      // px per ms
+    sheet.style.transition = ''; sheet.style.transform = '';
+    if (!cancel && (dy > 120 || (fast && dy > 40))) closeSheet();
+  };
+  sheet.addEventListener('touchend', () => finish(false));
+  sheet.addEventListener('touchcancel', () => finish(true));
+})();
 
 // ---- sheet (full-screen player) ----
 function openSheet() {
@@ -606,7 +682,8 @@ document.addEventListener('click', async (e) => {
     case 'close-modal': closeModal(); break;
     case 'copy': { const el = $('#' + a.dataset.target); el.select(); toast((await copyText(el.value)) ? 'Copied' : 'Press Ctrl+C to copy', 1400); break; }
     case 'native-share': { const t = T(id); try { await navigator.share({ title: t.title, text: `${t.title}${t.artist ? ' – ' + t.artist : ''}`, url: $('#sh-page').value }); } catch { /* cancelled */ } break; }
-    case 'clear-cache': await AudioCache.clear(); await idbClear(); toast('Offline cache cleared'); renderLibrary(); break;
+    case 'clear-cache': await AudioCache.clear(); await idbClear(); toast('Offline cache cleared'); renderSettings(); break;
+    case 'set-logo': Prefs.set('logo', a.dataset.logo); applyLogo(); toast(`Logo: ${currentLogo().name}`, 1400); break;
     case 'refresh-lib': await refreshLibrary(); break;
     default: return;
   }

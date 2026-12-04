@@ -43,19 +43,45 @@ export class Player extends EventTarget {
         this.emit('duration');
       }
     });
-    a.addEventListener('error', () => {
-      if (!this.track || !a.src) return;
-      this.loading = false;
-      this.emit('state');
-      toast(`Can't play “${this.track.title}” (${this.track.ext} may be unsupported on this device)`, 4000);
-    });
+    a.addEventListener('error', () => this.onError());
     document.addEventListener('visibilitychange', () => { if (!document.hidden) this.ctx?.resume?.(); });
     this.setupMediaSession();
     // Background playback: tell the OS this is "playback" audio (plays with the silent switch on and keeps going when the
     // screen locks), and keep the element in the DOM, which some mobile browsers are happier with.
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* unsupported */ }
     try { a.style.display = 'none'; (document.body || document.documentElement).appendChild(a); } catch { /* ignore */ }
-    this.prepared = null;      // { id, url }: blob URL of the next track, ready so the switch happens synchronously
+    this._retried = null;
+  }
+
+  /** A source failed. Retry once (a transient network / cache hiccup is far more likely than a broken file), then say why. */
+  onError() {
+    const a = this.audio, t = this.track;
+    if (!t || !a.getAttribute('src')) return;
+    const code = a.error?.code || 0;
+    if (this._retried !== this.token) {
+      this._retried = this.token;
+      const at = a.currentTime || 0, token = this.token;
+      setTimeout(async () => {
+        if (token !== this.token) return;
+        let src = null;
+        if (this.loader.isCached(t)) src = await this.loader.cachedBlobUrl(t);     // fall back to the stored copy
+        if (token !== this.token) { if (src) URL.revokeObjectURL(src); return; }
+        const prev = this.blobUrl; this.blobUrl = src;
+        a.src = src || t.url;
+        if (prev) setTimeout(() => URL.revokeObjectURL(prev), 1500);
+        if (at > 0.5) a.addEventListener('loadedmetadata', () => { a.currentTime = at; }, { once: true });
+        a.play().catch(() => {});
+      }, 400);
+      return;
+    }
+    this.loading = false;
+    this.emit('state');
+    const why = !navigator.onLine ? 'you are offline and this song is not saved on the device'
+      : code === 3 ? 'the file looks damaged'
+      : code === 2 ? 'the network dropped, check your connection'
+      : code === 4 ? `this device can't play ${t.ext.toUpperCase()} or the file is missing`
+      : 'unknown playback error';
+    toast(`Can't play “${t.title}”: ${why}`, 5000);
   }
 
   /** Lock-screen / notification controls need an accurate playback state. */
@@ -131,25 +157,35 @@ export class Player extends EventTarget {
     this.loading = true;
     this.emit('track'); this.emit('state');
 
-    let src = null;
-    if (this.prepared && this.prepared.id === track.id) { src = this.prepared.url; this.prepared = null; }   // instant: no await before the source is set
-    else if (this.loader.isCached(track)) src = await this.loader.cachedBlobUrl(track);
-    if (token !== this.token) { if (src) URL.revokeObjectURL(src); return; }
-
+    // Everything up to play() is synchronous, so the browser still counts it as the tap that started playback (iOS is strict).
+    // Cached tracks are served from Cache Storage by the service worker (Range-aware), so the plain URL is all we need.
+    let sameOrigin = true;
+    try { sameOrigin = new URL(track.url, location.href).origin === location.origin; a.crossOrigin = sameOrigin ? null : 'anonymous'; } catch { /* ignore */ }
+    const viaSW = !!navigator.serviceWorker?.controller && sameOrigin;
+    const cached = this.loader.isCached(track);
+    const offlineBlob = cached && !viaSW && !navigator.onLine;   // no service worker and no network: the only way to play it
     const prev = this.blobUrl;
-    this.blobUrl = src;
-    try { a.crossOrigin = new URL(track.url).origin !== location.origin ? 'anonymous' : null; } catch { /* ignore */ }
-    a.src = src || track.url;
+    this.blobUrl = null;
+    this._retried = null;
+    a.src = track.url;
     if (prev) setTimeout(() => URL.revokeObjectURL(prev), 1500);
     if (at > 0 || atFrac > 0) a.addEventListener('loadedmetadata', () => { a.currentTime = at > 0 ? at : atFrac * a.duration; this.emit('time'); }, { once: true });
 
+    let started = null;
     if (autoplay) {
       if (this.bass) this.ensureGraph();
-      try { await a.play(); }
-      catch (e) { if (e.name !== 'AbortError') { this.loading = false; this.emit('state'); if (e.name === 'NotAllowedError') toast('Tap play to start'); } }
+      started = a.play();
     }
+    if (offlineBlob) this.onError();      // goes straight to the stored copy
     this.updateMediaSession();
-    if (autoplay) { this.pushRecent(track); this.background(token, !!src); }
+    if (started) {
+      try { await started; }
+      catch (e) {
+        if (e.name === 'NotAllowedError') { this.loading = false; this.emit('state'); toast('Tap play to start'); }
+        else if (e.name !== 'AbortError' && e.name !== 'NotSupportedError') { this.loading = false; this.emit('state'); }   // NotSupportedError is reported by the error handler
+      }
+      if (token === this.token) { this.pushRecent(track); this.background(token, cached); }
+    }
   }
 
   /** Let the stream start first, then fetch+cache+analyse in the background and preload what's next. */
@@ -178,17 +214,7 @@ export class Player extends EventTarget {
   async preloadNext() {
     const n = this.nextTrack();
     if (!n || n.track === this.track) return;
-    await this.loader.preload(n.track);
-    this.prepareBlob(n.track);
-  }
-
-  /** Have the next track's blob URL ready, so when a song ends (possibly with the screen off) the next one starts at once. */
-  async prepareBlob(track) {
-    if (!this.loader.isCached(track) || (this.prepared && this.prepared.id === track.id)) return;
-    const url = await this.loader.cachedBlobUrl(track);
-    if (!url) return;
-    if (this.prepared) URL.revokeObjectURL(this.prepared.url);
-    this.prepared = { id: track.id, url };
+    await this.loader.preload(n.track);   // the service worker serves it from the device cache the moment it starts
   }
 
   next() {
@@ -226,8 +252,12 @@ export class Player extends EventTarget {
     if (this.audio.paused || this.audio.ended) {
       if (this.bass) this.ensureGraph();
       this.ctx?.resume?.();
-      try { await this.audio.play(); } catch (e) { if (e.name !== 'AbortError') toast('Playback was blocked – tap play again'); }
-      if (this.bgToken !== this.token) { this.pushRecent(this.track); this.background(this.token, !!this.blobUrl); }
+      try { await this.audio.play(); }
+      catch (e) {
+        if (e.name === 'NotAllowedError') toast('The browser blocked playback – tap play once more');
+        else if (e.name === 'NotSupportedError' && this.audio.error) this.onError();
+      }
+      if (this.bgToken !== this.token) { this.pushRecent(this.track); this.background(this.token, this.loader.isCached(this.track)); }
     } else this.audio.pause();
   }
   pause() { this.audio.pause(); }
@@ -271,7 +301,7 @@ export class Player extends EventTarget {
       const out = ctx.createGain();
       src.connect(pre); pre.connect(low); low.connect(punch); punch.connect(comp); comp.connect(out); out.connect(ctx.destination);
       const analyser = ctx.createAnalyser();            // live FFT for Disco mode (sees the Bass Boost too)
-      analyser.fftSize = 2048; analyser.smoothingTimeConstant = 0.5; analyser.minDecibels = -95; analyser.maxDecibels = -20;
+      analyser.fftSize = 4096; analyser.smoothingTimeConstant = 0.5; analyser.minDecibels = -95; analyser.maxDecibels = -20;
       out.connect(analyser);
       this.analyser = analyser;
       ctx.onstatechange = () => { if (ctx.state !== 'running' && this.playing) ctx.resume().catch(() => {}); };

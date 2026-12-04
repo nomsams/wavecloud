@@ -1,25 +1,45 @@
 // Disco mode: a live FFT (Web Audio AnalyserNode) drives the lights.
 //  * the low band (kick) is tracked for onsets; a tempo tracker estimates the BPM from the kick envelope and keeps a
 //    beat clock, so the kick blinks on the beat even when a hit is weak
-//  * the other bands become LED columns: bass in the theme accent, everything above in full colour
+//  * the spectrum becomes segmented LED bars standing on a glowing floor, with a reflection: bass in the theme accent,
+//    everything above in full colour, a springy gravity fall, floating peak caps, and the whole stack bounces on the kick
 //  * melodic hits in the high bands throw sparkles
 import { fit, getAccent } from './waveform.js';
 import { clamp } from './util.js';
 
-const N = 28, F_MIN = 45, F_MAX = 12000, BASS_BANDS = 5, ROWS = 9;
+const F_MIN = 38, F_MAX = 14000, ROWS = 20;
 
 export class DiscoEngine {
   constructor() {
-    this.bands = new Float32Array(N);
-    this.prev = new Float32Array(N);
-    this.hold = new Float32Array(N);
-    this.analyser = null;
+    this.analyser = null; this.binHz = 21; this.N = 0;
+    this.setBands(40);
     this.reset();
   }
 
+  /** Number of bars (the drawing picks it from the screen width). */
+  setBands(n) {
+    n = Math.max(16, Math.round(n));
+    if (this.N === n) return;
+    this.N = n; this.bassBands = Math.max(4, Math.round(n * 0.18));
+    this.bands = new Float32Array(n); this.prev = new Float32Array(n); this.vel = new Float32Array(n);
+    this.cap = new Float32Array(n); this.capVel = new Float32Array(n); this.capHold = new Float32Array(n);
+    this.bandMax = new Float32Array(n).fill(0.5);
+    this.ranges = null;
+    if (this.analyser) this.buildRanges();
+  }
+
+  buildRanges() {
+    const N = this.N, binHz = this.binHz;
+    this.ranges = Array.from({ length: N }, (_, i) => {
+      const f0 = F_MIN * Math.pow(F_MAX / F_MIN, i / N), f1 = F_MIN * Math.pow(F_MAX / F_MIN, (i + 1) / N);
+      const a = Math.max(1, Math.floor(f0 / binHz));
+      return [a, Math.max(a + 1, Math.ceil(f1 / binHz)), Math.sqrt(f0 * f1) / binHz];   // [first bin, end bin, centre bin]
+    });
+  }
+
   reset() {
-    this.bands.fill(0); this.prev.fill(0); this.hold.fill(0);
-    this.bandMax = new Float32Array(N).fill(0.5);
+    this.bands.fill(0); this.prev.fill(0); this.vel.fill(0); this.cap.fill(0); this.capVel.fill(0); this.capHold.fill(0);
+    this.bandMax.fill(0.5);
     this.bpm = 0; this.candBpm = 0; this.candN = 0;
     this.kickPulse = 0; this.kick = 0; this.ringAt = -1e9; this.lastOnset = -1e9;
     this.beatTime = null; this.prevBass = 0; this.avgFlux = 0.02; this.bassLevel = 0;
@@ -35,13 +55,9 @@ export class DiscoEngine {
     if (this.analyser === analyser) return true;
     this.analyser = analyser;
     this.data = new Uint8Array(analyser.frequencyBinCount);
-    const binHz = sampleRate / analyser.fftSize;
-    this.ranges = Array.from({ length: N }, (_, i) => {
-      const f0 = F_MIN * Math.pow(F_MAX / F_MIN, i / N), f1 = F_MIN * Math.pow(F_MAX / F_MIN, (i + 1) / N);
-      const a = Math.max(1, Math.floor(f0 / binHz));
-      return [a, Math.max(a + 1, Math.ceil(f1 / binHz))];
-    });
-    this.bassRange = [Math.max(1, Math.floor(40 / binHz)), Math.max(3, Math.ceil(140 / binHz))];
+    this.binHz = sampleRate / analyser.fftSize;
+    this.buildRanges();
+    this.bassRange = [Math.max(1, Math.floor(40 / this.binHz)), Math.max(3, Math.ceil(140 / this.binHz))];
     return true;
   }
 
@@ -49,9 +65,10 @@ export class DiscoEngine {
   update(now, playing, trackTime) {
     const t = now / 1000, dt = clamp((now - this.lastT) / 1000, 0.001, 0.1);
     this.lastT = now;
-    if (!this.analyser || !playing) {                       // fade out when paused
+    const N = this.N;
+    if (!this.analyser || !playing || !this.ranges) {       // fade out when paused
       const d = Math.exp(-dt * 6);
-      for (let i = 0; i < N; i++) { this.bands[i] *= d; this.hold[i] *= d; }
+      for (let i = 0; i < N; i++) { this.bands[i] *= d; this.cap[i] *= d; }
       this.kickPulse *= d; this.kick *= d; this.kickSharp *= d; this.melodyFlash *= d;
       return;
     }
@@ -60,15 +77,19 @@ export class DiscoEngine {
 
     // --- frequency bands (with a slow automatic gain so quiet and loud songs both light up) ---
     for (let i = 0; i < N; i++) {
-      const [a, b] = this.ranges[i];
-      let s = 0;
-      for (let k = a; k < b; k++) s += data[k];
-      const e = s / ((b - a) * 255);
+      const [a, b, c] = this.ranges[i];
+      let e;
+      if (b - a <= 2) { const i0 = Math.floor(c), fr = c - i0; e = (data[i0] * (1 - fr) + data[Math.min(data.length - 1, i0 + 1)] * fr) / 255; }   // sub-bin bands: interpolate, so the lows stay smooth
+      else { let s = 0; for (let k = a; k < b; k++) s += data[k]; e = s / ((b - a) * 255); }
       this.bandMax[i] = Math.max(e, this.bandMax[i] * Math.exp(-dt * 0.12));
-      const lvl = clamp((e - this.bandMax[i] * 0.55) / (this.bandMax[i] * 0.45 + 1e-3), 0, 1);
+      const lvl = clamp((e - this.bandMax[i] * 0.5) / (this.bandMax[i] * 0.5 + 1e-3), 0, 1);
       this.prev[i] = this.bands[i];
-      this.bands[i] = lvl > this.bands[i] ? lvl : this.bands[i] * Math.exp(-dt * 9);
-      this.hold[i] = Math.max(this.bands[i], this.hold[i] - dt * 0.55);
+      if (lvl >= this.bands[i]) { this.bands[i] += (lvl - this.bands[i]) * Math.min(1, dt * 40); this.vel[i] = 0; }   // fast attack
+      else { this.vel[i] += dt * 5.5; this.bands[i] = Math.max(lvl, this.bands[i] - this.vel[i] * dt); }              // gravity fall
+      // peak cap: sticks for a moment, then drops
+      if (this.bands[i] >= this.cap[i]) { this.cap[i] = this.bands[i]; this.capVel[i] = 0; this.capHold[i] = 0.22; }
+      else if (this.capHold[i] > 0) this.capHold[i] -= dt;
+      else { this.capVel[i] += dt * 1.8; this.cap[i] = Math.max(this.bands[i], this.cap[i] - this.capVel[i] * dt); }
     }
 
     // --- kick: onset of the 40-140 Hz band ---
@@ -112,9 +133,9 @@ export class DiscoEngine {
 
     // --- melody sparkles: sudden rises in the colourful (high) bands ---
     let spawned = 0;
-    for (let i = BASS_BANDS + 4; i < N && spawned < 3; i++) {
-      if (this.bands[i] - this.prev[i] > 0.3 && Math.random() < 0.8) {
-        this.sparkles.push({ x: (i + 0.5) / N + (Math.random() - 0.5) * 0.03, dy: (Math.random() - 0.5) * 0.3, hue: this.hue(i, t), t, life: 0.7 + Math.random() * 0.5, size: 3 + Math.random() * 5 });
+    for (let i = this.bassBands + 3; i < N && spawned < 3; i++) {
+      if (this.bands[i] - this.prev[i] > 0.12 && Math.random() < 0.8) {
+        this.sparkles.push({ x: (i + 0.5) / N, level: this.bands[i], hue: this.hue(i, t), t, life: 0.7 + Math.random() * 0.5, size: 3 + Math.random() * 5, drift: (Math.random() - 0.5) * 0.03 });
         spawned++;
       }
     }
@@ -123,7 +144,7 @@ export class DiscoEngine {
     this.sparkles = this.sparkles.filter((s) => t - s.t < s.life);
   }
 
-  hue(i, t) { return (30 + ((i - BASS_BANDS) / (N - BASS_BANDS)) * 290 + t * 18) % 360; }
+  hue(i, t) { return (20 + ((i - this.bassBands) / (this.N - this.bassBands)) * 300 + t * 18) % 360; }
 
   /** Autocorrelation of the kick envelope over the last 8 s -> BPM (70-176). */
   calcBpm(t) {
@@ -163,48 +184,79 @@ export function drawDisco(canvas, eng, now) {
   const f = fit(canvas);
   if (!f) return;
   const { w, h, dpr } = f;
+  eng.setBands(clamp(Math.round(w / dpr / 10), 28, 72));
   const g = canvas.getContext('2d');
   g.clearRect(0, 0, w, h);
-  const [ar, ag, ab] = getAccent(), t = now / 1000, k = eng.kick;
+  const [ar, ag, ab] = getAccent(), t = now / 1000, k = eng.kick, ks = eng.kickSharp, N = eng.N;
   const acc = (a) => `rgba(${ar},${ag},${ab},${a})`;
 
-  // kick: soft screen flash (capped, so it never strobes hard), a burst from the centre and an expanding ring
-  const flash = 0.1 * eng.kickSharp;                                  // slight kick flash in the theme colour
+  // kick: soft screen flash (capped, so it never strobes hard) and a burst + ring from the centre
+  const flash = 0.1 * ks;
   if (flash > 0.004) { g.fillStyle = acc(flash.toFixed(3)); g.fillRect(0, 0, w, h); }
-  if (eng.melodyFlash > 0.05) { g.fillStyle = `rgba(255,255,255,${(0.07 * eng.melodyFlash).toFixed(3)})`; g.fillRect(0, 0, w, h); }   // a soft flick on melodic hits
-  const cx = w / 2, cy = h * 0.4;
+  if (eng.melodyFlash > 0.05) { g.fillStyle = `rgba(255,255,255,${(0.06 * eng.melodyFlash).toFixed(3)})`; g.fillRect(0, 0, w, h); }
+  const cx = w / 2, base = h * 0.5, maxH = h * 0.35;
   if (k > 0.02) {
-    const rad = h * (0.16 + 0.34 * k), grad = g.createRadialGradient(cx, cy, 0, cx, cy, rad);
-    grad.addColorStop(0, acc((0.45 * k).toFixed(3))); grad.addColorStop(1, acc(0));
-    g.fillStyle = grad; g.fillRect(cx - rad, cy - rad, rad * 2, rad * 2);
+    const rad = h * (0.16 + 0.34 * k), cy0 = h * 0.4, grad = g.createRadialGradient(cx, cy0, 0, cx, cy0, rad);
+    grad.addColorStop(0, acc((0.4 * k).toFixed(3))); grad.addColorStop(1, acc(0));
+    g.fillStyle = grad; g.fillRect(cx - rad, cy0 - rad, rad * 2, rad * 2);
   }
   const age = t - eng.ringAt;
   if (age < 0.55) {
-    g.strokeStyle = acc(((1 - age / 0.55) * 0.85).toFixed(3)); g.lineWidth = 3 * dpr;
-    g.beginPath(); g.arc(cx, cy, h * (0.05 + age * 0.85), 0, Math.PI * 2); g.stroke();
+    g.strokeStyle = acc(((1 - age / 0.55) * 0.8).toFixed(3)); g.lineWidth = 3 * dpr;
+    g.beginPath(); g.arc(cx, h * 0.4, h * (0.05 + age * 0.85), 0, Math.PI * 2); g.stroke();
   }
 
-  // LED columns mirrored around the centre line: bass in the accent colour, everything above in full colour
-  const pitch = w / N, rowH = (h * 0.17) / ROWS, dotR = Math.min(pitch * 0.34, rowH * 0.46);
+  // ---- bars ----
+  const pitch = w / N, bw = Math.max(2, pitch * 0.74), segH = maxH / ROWS, gap = Math.max(1.5, segH * 0.16), bounce = 1 + 0.1 * ks;
+  const colors = Array.from({ length: N }, (_, i) => (i < eng.bassBands ? [ar, ag, ab] : hsl2rgb(eng.hue(i, t), 0.95, 0.58)));
   g.globalCompositeOperation = 'lighter';
-  for (let i = 0; i < N; i++) {
-    const x = (i + 0.5) * pitch, lvl = eng.bands[i], lit = Math.round(lvl * ROWS), cap = Math.round(eng.hold[i] * ROWS);
-    const col = i < BASS_BANDS ? acc(1) : `hsl(${eng.hue(i, t).toFixed(0)} 95% 60%)`;
-    g.fillStyle = col;
-    for (let r = 0; r < ROWS; r++) {
-      const on = r < lit, isCap = !on && r === cap - 1 && cap > lit;
-      g.globalAlpha = on ? 0.95 - (r / ROWS) * 0.25 : isCap ? 0.9 : 0.07;
-      const off = (r + 0.5) * rowH;
-      g.beginPath(); g.arc(x, cy - off, dotR, 0, Math.PI * 2); g.arc(x, cy + off, dotR, 0, Math.PI * 2); g.fill();
-    }
-  }
-  g.globalAlpha = 1;
 
-  // sparkles for melodic hits
+  // floor: a glowing horizon that flashes on the kick, and a pool of accent light
+  const floor = g.createLinearGradient(0, 0, w, 0);
+  floor.addColorStop(0, acc(0)); floor.addColorStop(0.5, acc((0.35 + 0.55 * k).toFixed(3))); floor.addColorStop(1, acc(0));
+  g.fillStyle = floor; g.fillRect(0, base - dpr, w, 2 * dpr);
+  const R = w * 0.6;
+  g.save(); g.translate(cx, base); g.scale(1, 0.28);
+  const pool = g.createRadialGradient(0, 0, 0, 0, 0, R);
+  pool.addColorStop(0, acc((0.12 + 0.3 * ks).toFixed(3))); pool.addColorStop(1, acc(0));
+  g.fillStyle = pool; g.fillRect(-R, -R, R * 2, R * 2); g.restore();
+
+  const barsPass = (flip, alphaMul, heightMul) => {
+    g.save();
+    g.translate(0, base); g.scale(1, flip * heightMul);
+    for (let i = 0; i < N; i++) {
+      const lvl = Math.min(1, eng.bands[i] * bounce), x = i * pitch + (pitch - bw) / 2;
+      const [r, gg, b] = colors[i];
+      const lit = lvl * ROWS, full = Math.floor(lit), part = lit - full, capRow = Math.min(ROWS - 1, Math.floor(eng.cap[i] * ROWS));
+      // soft glow column behind the bar
+      if (lvl > 0.05) {
+        const gl = g.createLinearGradient(0, 0, 0, -lvl * maxH);
+        gl.addColorStop(0, `rgba(${r | 0},${gg | 0},${b | 0},${(0.0 * alphaMul).toFixed(3)})`); gl.addColorStop(1, `rgba(${r | 0},${gg | 0},${b | 0},${(0.22 * alphaMul).toFixed(3)})`);
+        g.fillStyle = gl; g.fillRect(x - pitch * 0.45, -lvl * maxH, bw + pitch * 0.9, lvl * maxH);
+      }
+      for (let row = 0; row < ROWS; row++) {
+        const y = -(row + 1) * segH + gap / 2;
+        let a, fill;
+        if (row < full) { a = 0.55 + 0.4 * (row / ROWS); fill = 0; }
+        else if (row === full && part > 0.15) { a = 0.55 * part + 0.1; fill = 0; }
+        else if (row === capRow && eng.cap[i] > lvl + 0.04) { a = 0.95; fill = 1; }
+        else { a = 0.028; fill = 0; }
+        if (a < 0.03 && alphaMul < 0.5) continue;                                  // skip the ghost grid in the reflection
+        const hot = row === full - 1 && row >= 0 && lvl > 0.1;                      // brightest tip of the bar
+        g.fillStyle = fill || hot ? `rgba(${Math.min(255, r + 120) | 0},${Math.min(255, gg + 120) | 0},${Math.min(255, b + 120) | 0},${(a * alphaMul).toFixed(3)})` : `rgba(${r | 0},${gg | 0},${b | 0},${(a * alphaMul).toFixed(3)})`;
+        g.fillRect(x, y, bw, segH - gap);
+      }
+    }
+    g.restore();
+  };
+  barsPass(1, 1, 1);
+  barsPass(-1, 0.22, 0.34);                                                         // reflection on the floor
+
+  // sparkles for melodic hits: they pop above the bar that triggered them
   for (const s of eng.sparkles) {
     const a = (t - s.t) / s.life;
     if (a >= 1) continue;
-    const x = s.x * w, y = cy + s.dy * h - a * h * 0.05, r = s.size * dpr * (1 - a * 0.5);
+    const x = (s.x + s.drift * a) * w, y = base - Math.min(1, s.level) * maxH - h * 0.03 - a * h * 0.07, r = s.size * dpr * (1 - a * 0.5);
     g.fillStyle = `hsla(${s.hue.toFixed(0)} 100% 65% / ${(0.35 * (1 - a)).toFixed(3)})`;
     g.beginPath(); g.arc(x, y, r * 2.6, 0, Math.PI * 2); g.fill();
     g.fillStyle = `hsla(${s.hue.toFixed(0)} 100% 85% / ${(1 - a).toFixed(3)})`;
@@ -213,4 +265,11 @@ export function drawDisco(canvas, eng, now) {
     g.beginPath(); g.moveTo(x - r * 2, y); g.lineTo(x + r * 2, y); g.moveTo(x, y - r * 2); g.lineTo(x, y + r * 2); g.stroke();
   }
   g.globalCompositeOperation = 'source-over';
+}
+
+function hsl2rgb(hh, s, l) {
+  hh = ((hh % 360) + 360) % 360 / 360;
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+  const c = (tt) => { tt = (tt + 1) % 1; return Math.round(255 * (tt < 1 / 6 ? p + (q - p) * 6 * tt : tt < 0.5 ? q : tt < 2 / 3 ? p + (q - p) * (2 / 3 - tt) * 6 : p)); };
+  return [c(hh + 1 / 3), c(hh), c(hh - 1 / 3)];
 }
