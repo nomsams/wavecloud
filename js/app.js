@@ -16,6 +16,11 @@ let lib = new Library([], 'none');
 let libError = '';
 const view = { tracks: [], nav: 'home' };
 let likes = new Set(Prefs.get('likes'));
+// Your playlists live in this browser (localStorage): [{ id, name, tracks: [trackId, ...], created }]
+let myLists = Array.isArray(Prefs.get('playlists')) ? Prefs.get('playlists') : [];
+const plSave = () => { Prefs.set('playlists', myLists); renderSide(); };
+const plById = (id) => myLists.find((p) => p.id === id);
+const plTracks = (p) => p.tracks.map(T).filter(Boolean);
 
 const viewEl = $('#view'), bar = $('#bar'), sheet = $('#sheet');
 const enc = encodeURIComponent;
@@ -63,7 +68,7 @@ function sortTracks(list, mode) {
   return [...list].sort((x, y) => { const a = k(x), b = k(y); return typeof a === 'string' ? a.localeCompare(b) : a - b; });
 }
 
-function cardHTML(t) {
+function cardHTML(t, opts = {}) {
   const id = esc(t.id);
   return `<article class="card" data-id="${id}">
     <button class="cover" data-act="play-card" data-id="${id}" aria-label="Play ${esc(t.title)}">${coverHTML(t)}<span class="ov"><i class="ov-btn">${I.play}${I.pause}</i></span></button>
@@ -78,14 +83,16 @@ function cardHTML(t) {
         <button class="chip like${likes.has(t.id) ? ' on' : ''}" data-act="like" data-id="${id}" aria-label="Like">${I.heart}${I.heartFill}</button>
         <button class="chip" data-act="share" data-id="${id}" aria-label="Share">${I.share}</button>
         <button class="chip" data-act="queue-add" data-id="${id}" aria-label="Play next">${I.queueAdd}</button>
+        <button class="chip" data-act="add-to-playlist" data-id="${id}" aria-label="Add to playlist" title="Add to playlist">${I.plus}</button>
+        ${opts.plId ? `<span class="pl-ctl"><button class="chip" data-act="pl-up" data-pl="${esc(opts.plId)}" data-id="${id}" aria-label="Move up"${opts.first ? ' disabled' : ''}>${I.up}</button><button class="chip" data-act="pl-down" data-pl="${esc(opts.plId)}" data-id="${id}" aria-label="Move down"${opts.last ? ' disabled' : ''}>${I.down}</button><button class="chip danger" data-act="pl-remove" data-pl="${esc(opts.plId)}" data-id="${id}" aria-label="Remove from playlist" title="Remove from playlist">${I.close}</button></span>` : ''}
         <span class="spacer"></span>
         ${t.folder ? `<a class="tag" href="#/playlist/${enc(t.folder)}">${esc(t.folder)}</a>` : ''}
         <span class="dur" data-dur="${id}">${t.duration ? fmtTime(t.duration) : ''}</span>
       </div>
     </div></article>`;
 }
-const listHTML = (tracks, empty = 'Nothing here yet.') =>
-  tracks.length ? `<div class="list">${tracks.map(cardHTML).join('')}</div>` : `<p class="empty-note">${esc(empty)}</p>`;
+const listHTML = (tracks, empty = 'Nothing here yet.', opts = {}) =>
+  tracks.length ? `<div class="list">${tracks.map((t, i) => cardHTML(t, { ...opts, first: i === 0, last: i === tracks.length - 1 })).join('')}</div>` : `<p class="empty-note">${esc(empty)}</p>`;
 const tileHTML = (t) => `<button class="tile" data-act="play-card" data-id="${esc(t.id)}">${coverHTML(t)}<b>${esc(t.title)}</b><span>${esc(t.artist || '')}</span></button>`;
 const head = (title, sub = '', actions = '') => `<div class="page-head"><div><h1>${esc(title)}</h1>${sub ? `<p class="sub">${esc(sub)}</p>` : ''}</div><div class="head-actions">${actions}</div></div>`;
 const playButtons = `<button class="btn primary" data-act="play-all">${I.play}<span>Play</span></button><button class="btn" data-act="shuffle-all">${I.shuffle}<span>Shuffle</span></button>`;
@@ -159,6 +166,7 @@ function route() {
     case 'library': return renderLibrary();
     case 'likes': return renderLikes();
     case 'playlist': return renderPlaylist(arg || '');
+    case 'mylist': return renderMyList(arg || '');
     case 'track': return renderTrack(arg, Number(params.get('t')) || 0);
     default: return renderHome();
   }
@@ -214,6 +222,21 @@ function mosaic(tracks) {
   return t ? coverHTML(t) : '<span class="art"></span>';
 }
 
+function mosaic4(tracks) {
+  return tracks.length >= 4 ? `<span class="mosaic4">${tracks.slice(0, 4).map(coverHTML).join('')}</span>` : mosaic(tracks);
+}
+
+function renderMyList(id) {
+  const p = plById(id);
+  if (!p) return setView(head('Playlist not found') + '<p class="empty-note">This playlist does not exist on this device (playlists are stored per browser). You can restore them from a backup under Library → Settings.</p>', [], 'library');
+  const tracks = plTracks(p), total = tracks.reduce((a, t) => a + (t.duration || 0), 0);
+  setView(`<div class="pl-head"><div class="pl-cover">${mosaic4(tracks)}</div><div><span class="card-artist">Your playlist</span><h1>${esc(p.name)}</h1><p class="sub">${tracks.length} track${tracks.length === 1 ? '' : 's'}${total ? ' · ' + fmtTime(total) : ''}</p>
+    <div class="head-actions left">${tracks.length ? playButtons : ''}<button class="btn" data-act="pl-rename" data-pl="${esc(p.id)}">Rename</button><button class="btn danger" data-act="pl-delete" data-pl="${esc(p.id)}">Delete</button></div></div></div>
+    ${listHTML(tracks, 'This playlist is empty. Tap the ＋ button on any track to add it.', { plId: p.id })}`, tracks, 'library');
+  $('.tabbar [data-nav=library]')?.classList.add('active');
+  document.title = `${p.name} · ${CONFIG.appName}`;
+}
+
 function renderPlaylist(name) {
   const tracks = lib.tracks.filter((t) => t.folder === name);
   if (!tracks.length) return setView(head('Playlist not found') + '<p class="empty-note">No tracks in this folder.</p>', [], 'library');
@@ -228,8 +251,9 @@ function renderLibrary() {
   const th = Prefs.get('theme');
   const html = `${head('Library')}
     <a class="row-link" href="#/likes">${I.heartFill}<span>Likes</span><em>${likesN}</em></a>
-    <h2 class="sec">Playlists</h2>
-    ${pls.length ? `<div class="pl-grid">${pls.map((p) => `<a class="pl-tile" href="#/playlist/${enc(p.name)}"><div class="pl-cover">${mosaic(p.tracks)}</div><b>${esc(p.name)}</b><span>${p.tracks.length} tracks</span></a>`).join('')}</div>` : '<p class="empty-note">Create sub-folders inside <code>songs/</code> and they show up here as playlists.</p>'}
+    <h2 class="sec sec-row">Your playlists <button class="btn small" data-act="pl-new">${I.plus}<span>New</span></button></h2>
+    ${myLists.length ? `<div class="pl-grid">${myLists.map((p) => { const ts = plTracks(p); return `<a class="pl-tile" href="#/mylist/${esc(p.id)}"><div class="pl-cover">${mosaic4(ts)}</div><b>${esc(p.name)}</b><span>${ts.length} track${ts.length === 1 ? '' : 's'}</span></a>`; }).join('')}</div>` : '<p class="empty-note">No playlists yet. Tap “New”, or use the ＋ button on any track.</p>'}
+    ${pls.length ? `<h2 class="sec">Folders</h2><div class="pl-grid">${pls.map((p) => `<a class="pl-tile" href="#/playlist/${enc(p.name)}"><div class="pl-cover">${mosaic(p.tracks)}</div><b>${esc(p.name)}</b><span>${p.tracks.length} tracks</span></a>`).join('')}</div>` : ''}
     ${recent.length ? `<h2 class="sec">Recently played</h2>${listHTML(recent)}` : ''}
     <h2 class="sec">Settings</h2>
     <div class="settings">
@@ -237,6 +261,8 @@ function renderLibrary() {
         <select id="set-theme">${THEMES.map(([v, label]) => `<option value="${v}"${th === v ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select></label>
       <label class="set-row"><span>Data saver<small>No background downloads or preloading</small></span><input type="checkbox" id="set-save" ${Prefs.get('saveData') ? 'checked' : ''}></label>
       <div class="set-row"><span>Offline cache<small id="cache-info">${u.count} track${u.count === 1 ? '' : 's'} · ${fmtBytes(u.bytes)} (max ${CONFIG.audioCacheMaxMB} MB)</small></span><button class="btn" data-act="clear-cache">Clear</button></div>
+      <div class="set-row"><span>Backup<small>Playlists and likes are stored in this browser. Save a copy to keep them safe or move them to another device.</small></span><span class="set-btns"><button class="btn" data-act="backup-export">Export</button><button class="btn" data-act="backup-import">Import</button></span></div>
+      <input type="file" id="backup-file" accept="application/json,.json" hidden>
       <div class="set-row"><span>Library<small>${lib.tracks.length} tracks · loaded from ${lib.source === 'manifest' ? 'songs/index.json' : lib.source === 'github' ? 'the GitHub API' : 'nowhere'}</small></span><button class="btn" data-act="refresh-lib">Refresh</button></div>
     </div>`;
   setView(html, recent.length ? recent : [], 'library');
@@ -259,6 +285,7 @@ function renderTrack(id, startAt) {
             <button class="chip like${likes.has(t.id) ? ' on' : ''}" data-act="like" data-id="${esc(t.id)}" aria-label="Like">${I.heart}${I.heartFill}</button>
             <button class="chip" data-act="share" data-id="${esc(t.id)}" aria-label="Share">${I.share}</button>
             <button class="chip" data-act="queue-add" data-id="${esc(t.id)}" aria-label="Play next">${I.queueAdd}</button>
+            <button class="chip" data-act="add-to-playlist" data-id="${esc(t.id)}" aria-label="Add to playlist">${I.plus}</button>
           </div>
         </div>
       </div>
@@ -278,6 +305,7 @@ function renderTrack(id, startAt) {
 
 function renderSide() {
   const pls = lib.playlists;
+  $('#side-my').innerHTML = myLists.map((p) => `<a href="#/mylist/${esc(p.id)}" class="side-link" data-nav="my:${esc(p.id)}">${I.queue}<span>${esc(p.name)}</span></a>`).join('');
   $('#side-pl').innerHTML = pls.map((p) => `<a href="#/playlist/${enc(p.name)}" class="side-link" data-nav="pl:${esc(p.name)}">${I.queue}<span>${esc(p.name)}</span></a>`).join('');
 }
 
@@ -414,6 +442,82 @@ function renderQueue() {
   $('.q-item.current', box)?.scrollIntoView({ block: 'nearest' });
 }
 
+// ====================================================================== playlists
+function newPlaylist(name, firstId) {
+  const p = { id: 'pl' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: name.trim() || 'Untitled', tracks: firstId ? [firstId] : [], created: Date.now() };
+  myLists.unshift(p); plSave();
+  return p;
+}
+
+/** Re-render the current page without jumping to the top (used after list changes). */
+function refreshView() {
+  const y = window.scrollY, name = parseHash().parts[0];
+  if (['library', 'mylist'].includes(name)) { route(); window.scrollTo(0, y); }
+}
+
+function openNameModal(title, value, form, extra = '') {
+  openModal(`<div class="modal-head"><h3>${esc(title)}</h3><button class="icon-btn" data-act="close-modal" aria-label="Close">${I.close}</button></div>
+    <form class="pl-new" data-form="${form}" ${extra}><input id="pl-name" type="text" maxlength="60" value="${esc(value)}" placeholder="Playlist name" autocomplete="off"><button class="btn primary" type="submit">Save</button></form>`, 'pl');
+  setTimeout(() => { const i = $('#pl-name'); i?.focus(); i?.select(); }, 60);
+}
+
+function openAddToPlaylist(tid) {
+  const t = T(tid);
+  if (!t) return;
+  const rows = myLists.map((p) => { const has = p.tracks.includes(tid); return `<button class="pl-row${has ? ' has' : ''}" data-act="pl-toggle" data-pl="${esc(p.id)}" data-id="${esc(tid)}"><span class="pl-check">${has ? '✓' : ''}</span><span class="pl-name">${esc(p.name)}</span><small>${plTracks(p).length}</small></button>`; }).join('');
+  openModal(`<div class="modal-head"><h3>Add “${esc(t.title)}” to…</h3><button class="icon-btn" data-act="close-modal" aria-label="Close">${I.close}</button></div>
+    <div class="pl-rows">${rows || '<p class="empty-note">No playlists yet. Create one below.</p>'}</div>
+    <form class="pl-new" data-form="pl-create" data-id="${esc(tid)}"><input id="pl-name" type="text" maxlength="60" placeholder="New playlist name" autocomplete="off"><button class="btn primary" type="submit">Create</button></form>`, 'pl');
+}
+
+function plToggle(pid, tid) {
+  const p = plById(pid);
+  if (!p) return;
+  const i = p.tracks.indexOf(tid);
+  if (i >= 0) p.tracks.splice(i, 1); else p.tracks.push(tid);
+  plSave();
+  toast(i >= 0 ? `Removed from “${p.name}”` : `Added to “${p.name}”`, 1400);
+  openAddToPlaylist(tid); refreshView();
+}
+
+function plMove(pid, tid, dir) {
+  const p = plById(pid);
+  if (!p) return;
+  let i = p.tracks.indexOf(tid), j = i + dir;
+  while (j >= 0 && j < p.tracks.length && !T(p.tracks[j])) j += dir;      // skip tracks that no longer exist
+  if (i < 0 || j < 0 || j >= p.tracks.length) return;
+  [p.tracks[i], p.tracks[j]] = [p.tracks[j], p.tracks[i]];
+  plSave(); refreshView();
+}
+
+function exportBackup() {
+  const data = { app: 'WaveCloud', version: 1, exported: new Date().toISOString(), likes: Prefs.get('likes'), playlists: myLists };
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
+  a.download = 'wavecloud-backup.json'; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  toast('Backup saved');
+}
+
+async function importBackup(file) {
+  try {
+    const d = JSON.parse(await file.text());
+    if (d.app !== 'WaveCloud') throw new Error('not a WaveCloud backup');
+    const liked = Prefs.get('likes').slice();
+    let addedLikes = 0, addedLists = 0, mergedLists = 0;
+    for (const id of d.likes || []) if (typeof id === 'string' && !liked.includes(id)) { liked.push(id); addedLikes++; }
+    Prefs.set('likes', liked); likes = new Set(liked);
+    for (const p of d.playlists || []) {
+      if (!p || typeof p.id !== 'string' || !Array.isArray(p.tracks)) continue;
+      const mine = plById(p.id);
+      if (!mine) { myLists.push({ id: p.id, name: String(p.name || 'Untitled').slice(0, 60), tracks: p.tracks.filter((x) => typeof x === 'string'), created: p.created || Date.now() }); addedLists++; }
+      else { const before = mine.tracks.length; for (const t of p.tracks) if (typeof t === 'string' && !mine.tracks.includes(t)) mine.tracks.push(t); if (mine.tracks.length > before) mergedLists++; }
+    }
+    plSave(); syncUI(); refreshView();
+    toast(`Imported: ${addedLists} new playlist${addedLists === 1 ? '' : 's'}, ${mergedLists} merged, ${addedLikes} new like${addedLikes === 1 ? '' : 's'}`, 3500);
+  } catch (e) { toast('That file is not a WaveCloud backup', 3500); console.warn(e); }
+}
+
 // ====================================================================== likes / share
 function toggleLike(id) {
   if (!T(id)) return;
@@ -483,6 +587,17 @@ document.addEventListener('click', async (e) => {
     case 'tag-filter': Prefs.set('tag', a.dataset.tag || ''); if (parseHash().parts.length) location.hash = '#/'; else renderHome(); break;
     case 'share': openShare(id); break;
     case 'queue-add': { const t = T(id); if (t) player.addNext(t); break; }
+    case 'add-to-playlist': openAddToPlaylist(id); break;
+    case 'pl-toggle': plToggle(a.dataset.pl, id); break;
+    case 'pl-new': openNameModal('New playlist', '', 'pl-create'); break;
+    case 'pl-up': plMove(a.dataset.pl, id, -1); break;
+    case 'pl-down': plMove(a.dataset.pl, id, 1); break;
+    case 'pl-remove': { const p = plById(a.dataset.pl); if (p) { p.tracks = p.tracks.filter((x) => x !== id); plSave(); toast(`Removed from “${p.name}”`, 1400); refreshView(); } break; }
+    case 'pl-rename': { const p = plById(a.dataset.pl); if (p) openNameModal('Rename playlist', p.name, 'pl-rename', `data-pl="${esc(p.id)}"`); break; }
+    case 'pl-delete': { const p = plById(a.dataset.pl); if (p && confirm(`Delete the playlist “${p.name}”?\nThe tracks themselves stay in your library.`)) { myLists = myLists.filter((x) => x !== p); plSave(); toast('Playlist deleted'); location.hash = '#/library'; } break; }
+    case 'save-queue': openNameModal('Save the queue as a playlist', player.track ? `${player.track.title} + queue` : 'My queue', 'pl-queue'); break;
+    case 'backup-export': exportBackup(); break;
+    case 'backup-import': $('#backup-file')?.click(); break;
     case 'open-sheet': openSheet(); break;
     case 'close-sheet': closeSheet(); break;
     case 'queue-toggle': sheet.classList.toggle('show-queue'); renderQueue(); break;
@@ -503,6 +618,7 @@ document.addEventListener('input', (e) => {
   else if (t.id === 'q2') onSearchInput(t.value, 'view');
 });
 document.addEventListener('change', (e) => {
+  if (e.target.id === 'backup-file') { const f = e.target.files[0]; if (f) importBackup(f); e.target.value = ''; return; }
   if (e.target.id === 'sortSel') { Prefs.set('sort', e.target.value); renderHome(); return; }
   if (e.target.id === 'set-theme') { Prefs.set('theme', e.target.value); applyTheme(); }
   if (e.target.id === 'set-save') { Prefs.set('saveData', e.target.checked); toast(e.target.checked ? 'Data saver on' : 'Data saver off'); }
@@ -550,6 +666,30 @@ const intent = (e) => {
 document.addEventListener('pointerover', (e) => { if (e.pointerType === 'mouse') intent(e); });
 document.addEventListener('touchstart', intent, { passive: true });
 
+// playlist name forms (create / rename / save queue)
+document.addEventListener('submit', (e) => {
+  const f = e.target.closest?.('[data-form]');
+  if (!f) return;
+  e.preventDefault();
+  const name = $('#pl-name').value.trim();
+  if (!name) { toast('Give the playlist a name'); return; }
+  const kind = f.dataset.form;
+  if (kind === 'pl-create') {
+    const p = newPlaylist(name, f.dataset.id || null);
+    closeModal();
+    toast(f.dataset.id ? `Created “${p.name}” and added the track` : `Created “${p.name}”`, 1800);
+    if (!f.dataset.id) location.hash = '#/mylist/' + p.id; else refreshView();
+  } else if (kind === 'pl-rename') {
+    const p = plById(f.dataset.pl);
+    if (p) { p.name = name; plSave(); }
+    closeModal(); refreshView();
+  } else if (kind === 'pl-queue') {
+    const p = newPlaylist(name);
+    p.tracks = [...new Set(player.upcoming.map((t) => t.id))]; plSave();
+    closeModal(); toast(`Saved ${p.tracks.length} tracks as “${p.name}”`, 2200);
+  }
+});
+
 addEventListener('hashchange', route);
 
 async function refreshLibrary() {
@@ -565,6 +705,7 @@ async function refreshLibrary() {
 // ====================================================================== boot
 async function boot() {
   $$('.sheet .like').forEach((b) => { b.innerHTML = I.heart + I.heartFill; });
+  $$('.sheet [data-act=add-to-playlist]').forEach((b) => { b.innerHTML = I.plus; });
   $$('.sheet [data-act=share]').forEach((b) => { b.innerHTML = I.share; });
   applyTheme();
   viewEl.innerHTML = '<div class="loading">Loading library…</div>';

@@ -20,6 +20,12 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
   BPM and key in `songs/index.json`. The app fetches the small file lazily and **never decodes a song** in the browser
   (it only falls back to that for files without a `.wcdata`). Audio is streamed straight into the offline cache, and
   artwork / spectrogram memory is capped. Commit the `.wcdata` files so CI does not recompute them.
+- **Likes and playlists, saved on your device**: the ♥ on any track likes it (see *Library → Likes*). The **＋** button on a
+  track adds it to your own playlists (create one on the spot); open a playlist under *Library* or in the sidebar to
+  play, shuffle, reorder (↑ ↓), remove tracks, rename or delete it, or save the current queue as a playlist from the
+  player. Everything is stored in your browser (localStorage), so use *Library → Settings → Backup* to export / import
+  a JSON copy when you want to keep it safe or move it to another device. The folders inside \`songs/\` still show up as
+  *Folders*.
 - **Themes**: Match device, Light, Dark, Black & white (black + white text), Red/black/white; the half-circle button in
   the header cycles them
 - Waveforms for lists and the track page, plus an **Artwork view** (cover panning behind the whole waveform)
