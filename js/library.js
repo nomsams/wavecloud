@@ -33,6 +33,7 @@ function normalize(raw) {
     dataUrl: raw.data ? new URL(encPath(raw.data), base).href : null,
     bpm: raw.bpm || 0,
     keyName: raw.key || '',
+    kbps: raw.kbps || 0,
     tags: raw.tags || [],
     artworkUrls: (raw.artworks || []).map((a) => new URL(encPath(a), base).href),
     peaks: peaksFromB64(raw.peaks),

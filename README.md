@@ -26,6 +26,12 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
   player. Everything is stored in your browser (localStorage), so use *Library → Settings → Backup* to export / import
   a JSON copy when you want to keep it safe or move it to another device. The folders inside \`songs/\` still show up as
   *Folders*.
+- **Background playback**: lock-screen / notification controls (Media Session with a proper playing state), the next
+  track's source is prepared ahead so songs change instantly even with the screen off, and *Library → Settings → Keep
+  screen on while playing* (Screen Wake Lock; Disco mode always uses it). Note: audio effects (Bass Boost, Disco) route
+  audio through Web Audio, which iPhones can suspend when the screen locks.
+- **Quality labels**: each track shows its bitrate (track page; a yellow chip on lists for anything under 200 kbps).
+  WAVs imported through the pairing app become 320 kbps MP3s; files that were already low-bitrate MP3s stay as they were.
 - **Themes**: Match device, Light, Dark, Black & white (black + white text), Red/black/white; the half-circle button in
   the header cycles them
 - Waveforms for lists and the track page, plus an **Artwork view** (cover panning behind the whole waveform)

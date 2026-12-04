@@ -227,6 +227,7 @@ for (const file of files) {
     data: wc ? posix(path.relative(SONGS, file)) + '.wcdata' : undefined,
     bpm: wc && wc.header.bpm ? Math.round(wc.header.bpm * 10) / 10 : undefined,
     key: wc ? wc.header.key : undefined,
+    kbps: duration ? Math.round((fs.statSync(file).size * 8) / duration / 1000) : undefined,   // average bitrate
     peaks: peaks ? peaksToB64(peaks) : null,
   });
   console.log(`  + ${rel}  ${duration ? duration.toFixed(1) + 's' : '?'}${wc ? `  ${wc.header.bpm} BPM  ${wc.header.key}${wc.fresh ? '  (analysed)' : ''}` : peaks ? '  peaks' : ''}`);

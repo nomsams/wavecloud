@@ -204,6 +204,7 @@ canvas.wave { width: 100%; height: 48px; display: block; touch-action: pan-y; cu
 .card-tags { display: flex; flex-wrap: wrap; gap: 5px; }
 .mchip { font-size: 11px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); background: transparent; font-variant-numeric: tabular-nums; }
 button.mchip { cursor: pointer; } button.mchip:hover { color: var(--text); border-color: var(--muted); }
+.mchip.warn { color: #f5b942; border-color: rgba(245, 185, 66, .5); }
 .mchip.tagc { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
 .filters { display: flex; flex-direction: column; gap: 10px; margin: 4px 0 6px; }
 .filters label { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }

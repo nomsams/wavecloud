@@ -4,6 +4,8 @@ import { Prefs, Durations } from './store.js';
 import { artDataURL } from './art.js';
 import { toast, clamp } from './util.js';
 
+const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
 export class Player extends EventTarget {
   constructor(loader) {
     super();
@@ -27,9 +29,9 @@ export class Player extends EventTarget {
     this._lastPos = 0;
 
     const a = this.audio;
-    a.addEventListener('play', () => { this.ctx?.resume?.(); this.emit('state'); });
-    a.addEventListener('pause', () => { this.emit('state'); this.persist(true); });
-    a.addEventListener('playing', () => { this.loading = false; this.emit('state'); });
+    a.addEventListener('play', () => { this.ctx?.resume?.(); this.syncSession(); this.emit('state'); });
+    a.addEventListener('pause', () => { this.syncSession(); this.emit('state'); this.persist(true); });
+    a.addEventListener('playing', () => { this.loading = false; this.syncSession(); this.emit('state'); });
     a.addEventListener('waiting', () => { this.loading = true; this.emit('state'); });
     a.addEventListener('canplay', () => { this.loading = false; this.emit('state'); });
     a.addEventListener('ended', () => this.onEnded());
@@ -49,6 +51,17 @@ export class Player extends EventTarget {
     });
     document.addEventListener('visibilitychange', () => { if (!document.hidden) this.ctx?.resume?.(); });
     this.setupMediaSession();
+    // Background playback: tell the OS this is "playback" audio (plays with the silent switch on and keeps going when the
+    // screen locks), and keep the element in the DOM, which some mobile browsers are happier with.
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* unsupported */ }
+    try { a.style.display = 'none'; (document.body || document.documentElement).appendChild(a); } catch { /* ignore */ }
+    this.prepared = null;      // { id, url }: blob URL of the next track, ready so the switch happens synchronously
+  }
+
+  /** Lock-screen / notification controls need an accurate playback state. */
+  syncSession() {
+    if (!('mediaSession' in navigator)) return;
+    try { navigator.mediaSession.playbackState = this.track ? (this.audio.paused ? 'paused' : 'playing') : 'none'; } catch { /* ignore */ }
   }
 
   emit(name, detail) { this.dispatchEvent(new CustomEvent(name, { detail })); }
@@ -119,7 +132,8 @@ export class Player extends EventTarget {
     this.emit('track'); this.emit('state');
 
     let src = null;
-    if (this.loader.isCached(track)) src = await this.loader.cachedBlobUrl(track);
+    if (this.prepared && this.prepared.id === track.id) { src = this.prepared.url; this.prepared = null; }   // instant: no await before the source is set
+    else if (this.loader.isCached(track)) src = await this.loader.cachedBlobUrl(track);
     if (token !== this.token) { if (src) URL.revokeObjectURL(src); return; }
 
     const prev = this.blobUrl;
@@ -161,9 +175,20 @@ export class Player extends EventTarget {
     return { track: this.queue[this.order[p]], pos: p };
   }
 
-  preloadNext() {
+  async preloadNext() {
     const n = this.nextTrack();
-    if (n && n.track !== this.track) this.loader.preload(n.track);
+    if (!n || n.track === this.track) return;
+    await this.loader.preload(n.track);
+    this.prepareBlob(n.track);
+  }
+
+  /** Have the next track's blob URL ready, so when a song ends (possibly with the screen off) the next one starts at once. */
+  async prepareBlob(track) {
+    if (!this.loader.isCached(track) || (this.prepared && this.prepared.id === track.id)) return;
+    const url = await this.loader.cachedBlobUrl(track);
+    if (!url) return;
+    if (this.prepared) URL.revokeObjectURL(this.prepared.url);
+    this.prepared = { id: track.id, url };
   }
 
   next() {
@@ -249,6 +274,7 @@ export class Player extends EventTarget {
       analyser.fftSize = 2048; analyser.smoothingTimeConstant = 0.5; analyser.minDecibels = -95; analyser.maxDecibels = -20;
       out.connect(analyser);
       this.analyser = analyser;
+      ctx.onstatechange = () => { if (ctx.state !== 'running' && this.playing) ctx.resume().catch(() => {}); };
       this.ctx = ctx; this.fx = { pre, low, punch, comp, out };
       this.applyBass(true);
       return true;
@@ -273,6 +299,7 @@ export class Player extends EventTarget {
     if (this.bass && !this.ensureGraph()) { this.bass = false; Prefs.set('bass', false); toast('Bass Boost is not supported in this browser'); }
     this.ctx?.resume?.();
     this.applyBass();
+    if (this.bass && IOS && !this._iosWarned) { this._iosWarned = true; toast('Heads up: on iPhone, audio effects can pause when the screen locks', 4500); }
     this.emit('fx');
   }
   toggleBass() { this.setBass(!this.bass); }

@@ -54,6 +54,7 @@ function metaChips(t) {
   const cam = camelotOf(t.keyName), bits = [];
   if (t.keyName) bits.push(`<span class="mchip" title="${esc(t.keyName)}">${cam ? cam + ' · ' : ''}${esc(t.keyName)}</span>`);
   if (t.bpm) bits.push(`<span class="mchip" title="Tempo">${Math.round(t.bpm)} BPM</span>`);
+  if (t.kbps && t.ext === 'mp3' && t.kbps < 200) bits.push(`<span class="mchip warn" title="This file has a low bitrate, so it can sound softer than the 320 kbps tracks">${t.kbps} kbps</span>`);
   for (const g of t.tags || []) bits.push(`<button class="mchip tagc" data-act="tag-filter" data-tag="${esc(g)}">#${esc(g)}</button>`);
   return bits.length ? `<div class="card-tags">${bits.join('')}</div>` : '';
 }
@@ -259,6 +260,7 @@ function renderLibrary() {
     <div class="settings">
       <label class="set-row"><span>Theme</span>
         <select id="set-theme">${THEMES.map(([v, label]) => `<option value="${v}"${th === v ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select></label>
+      ${navigator.wakeLock ? `<label class="set-row"><span>Keep screen on while playing<small>Stops the phone from locking mid-song (uses more battery). Disco mode always keeps it on.</small></span><input type="checkbox" id="set-wake" ${Prefs.get('wake') ? 'checked' : ''}></label>` : ''}
       <label class="set-row"><span>Data saver<small>No background downloads or preloading</small></span><input type="checkbox" id="set-save" ${Prefs.get('saveData') ? 'checked' : ''}></label>
       <div class="set-row"><span>Offline cache<small id="cache-info">${u.count} track${u.count === 1 ? '' : 's'} · ${fmtBytes(u.bytes)} (max ${CONFIG.audioCacheMaxMB} MB)</small></span><button class="btn" data-act="clear-cache">Clear</button></div>
       <div class="set-row"><span>Backup<small>Playlists and likes are stored in this browser. Save a copy to keep them safe or move them to another device.</small></span><span class="set-btns"><button class="btn" data-act="backup-export">Export</button><button class="btn" data-act="backup-import">Import</button></span></div>
@@ -279,7 +281,7 @@ function renderTrack(id, startAt) {
         <div class="hero-info">
           <span class="card-artist">${esc(t.artist || 'Unknown artist')}</span>
           <h1>${esc(t.title)}</h1>
-          <p class="sub">${[t.folder && `<a href="#/playlist/${enc(t.folder)}">${esc(t.folder)}</a>`, t.duration && fmtTime(t.duration), t.ext.toUpperCase(), t.added && timeAgo(t.added)].filter(Boolean).join(' · ')}</p>
+          <p class="sub">${[t.folder && `<a href="#/playlist/${enc(t.folder)}">${esc(t.folder)}</a>`, t.duration && fmtTime(t.duration), t.ext.toUpperCase() + (t.kbps ? ' · ' + t.kbps + ' kbps' : ''), t.added && timeAgo(t.added)].filter(Boolean).join(' · ')}</p>
           <div class="hero-actions">
             <button class="btn primary" data-act="hero-play"><span class="hp-icon">${I.play}</span><span class="hp-label">Play</span></button>
             <button class="chip like${likes.has(t.id) ? ' on' : ''}" data-act="like" data-id="${esc(t.id)}" aria-label="Like">${I.heart}${I.heartFill}</button>
@@ -621,6 +623,7 @@ document.addEventListener('change', (e) => {
   if (e.target.id === 'backup-file') { const f = e.target.files[0]; if (f) importBackup(f); e.target.value = ''; return; }
   if (e.target.id === 'sortSel') { Prefs.set('sort', e.target.value); renderHome(); return; }
   if (e.target.id === 'set-theme') { Prefs.set('theme', e.target.value); applyTheme(); }
+  if (e.target.id === 'set-wake') { Prefs.set('wake', e.target.checked); syncWake(); toast(e.target.checked ? 'Screen stays on while playing' : 'Screen may lock normally'); }
   if (e.target.id === 'set-save') { Prefs.set('saveData', e.target.checked); toast(e.target.checked ? 'Data saver on' : 'Data saver off'); }
 });
 $('#bar-search')?.addEventListener('submit', (e) => e.preventDefault());
@@ -689,6 +692,18 @@ document.addEventListener('submit', (e) => {
     closeModal(); toast(`Saved ${p.tracks.length} tracks as “${p.name}”`, 2200);
   }
 });
+
+// Screen Wake Lock: optional (Settings), and automatic in Disco mode
+let wakeLock = null;
+async function syncWake() {
+  if (!navigator.wakeLock) return;
+  const want = player.playing && !document.hidden && (Prefs.get('wake') || (sheet.classList.contains('open') && stage.mode === 'disco'));
+  if (want && !wakeLock) {
+    try { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } catch { /* refused (low battery etc.) */ }
+  } else if (!want && wakeLock) { try { await wakeLock.release(); } catch { /* ignore */ } wakeLock = null; }
+}
+player.addEventListener('state', syncWake);
+document.addEventListener('visibilitychange', syncWake);
 
 addEventListener('hashchange', route);
 
