@@ -1,0 +1,140 @@
+# WaveCloud
+
+### ▶ Live site: **[nomsams.github.io/wavecloud](https://nomsams.github.io/wavecloud/)**
+
+A SoundCloud-inspired music site that lives entirely in a GitHub repo and is served by GitHub Pages
+(plain HTML + CSS + JavaScript, no build step for the site itself). Mobile first, desktop included.
+
+- **Full-screen player**: the artwork fills the screen (it drifts with the track; several artworks crossfade along the
+  timeline) and under it only a zoomed window of the waveform scrolls past a fixed playhead (bright = played, dim = left),
+  plus a thin whole-track bar and elapsed/remaining time. Drag the waveform to scrub.
+- **Mini player** on phones: the same artwork backdrop with a small scrolling waveform strip while you browse
+- **Spectrogram** as an "LED ribbon": theme-tinted halftone dots mirrored around the bass line, transparent over the
+  artwork, edge to edge, showing 36 s at a time (`SPEC_WINDOW_SEC` in `js/stage.js`) with the waveform drawn on top
+- **Disco mode** (the *Disco* tab, or `D`): a live FFT of the output drives the lights. The kick blinks (screen flash,
+  burst, ring) on the song's precomputed beat grid, bass columns use the theme colour, everything higher is full colour,
+  and melodic hits throw sparkles. Flashes are capped (soft, ≤ 3 per second at 180 BPM), but skip it if you are sensitive
+  to flashing light.
+- **Precomputed, so phones stay light**: `node tools/build-manifest.mjs` analyses every song once (waveform peaks,
+  spectrogram, BPM + beat grid, key) and saves it as `<song>.wcdata` (~100 KB, compressed) next to the song, plus peaks,
+  BPM and key in `songs/index.json`. The app fetches the small file lazily and **never decodes a song** in the browser
+  (it only falls back to that for files without a `.wcdata`). Audio is streamed straight into the offline cache, and
+  artwork / spectrogram memory is capped. Commit the `.wcdata` files so CI does not recompute them.
+- **Themes**: Match device, Light, Dark, Black & white (black + white text), Red/black/white; the half-circle button in
+  the header cycles them
+- Waveforms for lists and the track page, plus an **Artwork view** (cover panning behind the whole waveform)
+- **Bass Boost**: one button (low-shelf + sub peak + limiter, with headroom so it doesn't clip)
+- **Snappy**: waveforms ship precomputed in `index.json`, the next track is preloaded and cached offline,
+  service worker for the app shell, lock-screen controls (Media Session)
+- **Linkable from anywhere**: deep links, direct audio URLs (CORS-enabled), embeddable player, JSON API, `.m3u` playlist
+- Formats: mp3, wav, ogg/opus, m4a/aac, flac (whatever the visitor's browser can decode)
+
+## 1. Deploy
+
+1. Create a GitHub repo and push this folder to `main`.
+2. **Settings → Pages → Build and deployment → Source: GitHub Actions.**
+3. Done. Every push runs `.github/workflows/pages.yml`, which rebuilds `songs/index.json` (titles, durations, waveform
+   peaks via ffmpeg) and publishes the site.
+
+> Limits: a Pages site should stay under ~1 GB and GitHub rejects files over 100 MB (warns at 50 MB). WAV is ~10 MB per
+> minute, so convert long WAVs to mp3/m4a first (`ffmpeg -i in.wav -b:a 256k out.mp3`).
+
+## 2. Add music
+
+Put audio into `songs/` and push. Naming: `Artist - Title.mp3`. Sub-folders become playlists.
+
+Artwork (any of these):
+
+| Convention | Result |
+| --- | --- |
+| `Artist - Title.jpg` next to the song | cover |
+| `cover.jpg` / `folder.jpg` in the folder | cover |
+| `Artist - Title.art/` folder with `01-a.jpg`, `02-b.jpg` … | first = cover, all of them crossfade along the track in order |
+
+### Pairing app (songs ↔ artwork by file dates)
+
+Got a messy folder of audio and images? The local pairing tool groups them by creation/modified time (plus a fuzzy
+name match), lets you fix the pairs, optimises the images and imports everything into `songs/`:
+
+```powershell
+node tools/pairing/server.mjs "C:\path\to\your\folder"
+```
+
+Open http://localhost:8090 → check the pairs → **Import**. Thumbnails are blurred until hover (toggle in the header).
+Nothing leaves your machine; it only copies files into `songs/` and rebuilds `songs/index.json`.
+
+- **Autosave**: pairs, names, tags, scramble flags, import choices and all settings are saved to
+  `tools/pairing/.cache/session.json` as you go (status shown in the header). Changing a setting never resets pairs.
+  *Suggest pairs* only fills in what is still unpaired; *Reset pairs…* is the only thing that clears them (it asks first).
+- **Edit names and tags**: title, artist and comma-separated tags per song; they are written to `<song>.meta.json` next
+  to the song and merged into `index.json`. Tags become filter chips on the site; the site can also sort by title,
+  artist, length, BPM or key (Camelot order).
+- **Artwork**: *＋ Choose artwork* opens a picker with every image (unpaired first); reorder with ◀ ▶ (first = cover) or
+  unpair with ✕.
+- **🔒 Scramble name** (per song): the published title/artist are shuffled, and the audio file is renamed to an opaque id
+  (artwork file names too), so it won't be found by searching for the real name. The real name stays only in your local
+  session. (ID3 tags *inside* an MP3 are not rewritten; strip them first if they contain the real title.)
+- **File details**: format, bitrate (CBR/VBR), sample rate, channels, bit depth, plus length / BPM / key / Camelot code.
+  Sort by bitrate or size.
+- **Versions of the same song**: click *Analyse songs* once (cached afterwards). Every song is fingerprinted: exact
+  length, tempo, key, harmony over time and average spectrum. Likely versions are grouped with the **newest first**
+  (older ones are skipped on import unless you tick them), showing length/tempo/key and a "% same song" score (hover for
+  the breakdown). Artwork paired with an older version moves to the newest. *Similarity ≥* controls how strict it is.
+- **WAV → MP3 320 kbps** on import (pure JS encoder via `npm install`, several songs in parallel). Also available
+  standalone: `node tools/convert-to-mp3.mjs <folder-or-file> [--delete]`.
+
+## 3. Run locally
+
+```powershell
+node tools/build-manifest.mjs   # rebuild songs/index.json (done automatically by the pairing app)
+node tools/serve.mjs            # http://localhost:8080  (Range-request capable, like GitHub Pages)
+```
+
+`node tools/make-demo-tracks.mjs` regenerates the three synthetic demo tracks in `songs/demo/` (delete that folder when
+you add your own music). Without ffmpeg the builder reads wav (duration + peaks) and mp3 (duration) natively; other
+formats get their waveform in the browser on first play (then cached).
+
+## 4. Use your music from other apps
+
+Replace `USER` / `REPO`:
+
+| What | URL |
+| --- | --- |
+| Library API (JSON) | `https://USER.github.io/REPO/songs/index.json` |
+| A track file (stream in any `<audio>`, player, bot …) | `https://USER.github.io/REPO/songs/<file>` |
+| Playlist for VLC / mpv / foobar | `https://USER.github.io/REPO/songs/playlist.m3u` |
+| Link to a track (optionally at 1:23) | `https://USER.github.io/REPO/#/track/<id>?t=83` |
+| Playlist link | `https://USER.github.io/REPO/#/playlist/<folder>` |
+| Embeddable player | `<iframe src="https://USER.github.io/REPO/embed.html?track=<id>" width="100%" height="166" style="border:0" allow="autoplay"></iframe>` |
+
+Embed options: `track`, `list=<folder>`, `t=<seconds>`, `autoplay=1`, `mode=art|wave|spec`. Every share button in the app
+shows these links ready to copy. GitHub Pages sends `Access-Control-Allow-Origin: *` and supports Range requests, so
+`fetch()`, `<audio>`, and Web Audio from other origins all work.
+
+To stream from a different repo, set `songsDir` in `js/config.js` to its absolute `songs/` URL.
+
+## Keyboard (desktop)
+
+`Space` play/pause · `←/→` seek 5 s · `↑/↓` volume · `N`/`P` next/previous · `B` bass boost · `S` cycle
+artwork/waveform/spectrogram · `M` mute · `/` search
+
+## How the speed works
+
+- `index.json` carries 400-bar waveform peaks, so lists render waveforms without downloading audio.
+- Press play → streams immediately (or plays from the offline cache). In the background the full file is cached, the
+  next track in the queue is preloaded, and hovering/touching a card warms it up.
+- Peaks and spectrograms of decoded tracks are stored in IndexedDB; audio lives in Cache Storage (LRU, 500 MB cap,
+  *Library → Settings* to clear or enable Data saver).
+
+## Layout
+
+```
+index.html, embed.html   app + embeddable player
+js/                      app, player (queue, Bass Boost, Media Session), loader (cache/preload/decode),
+                         viz + waveform (artwork/waveform/spectrogram), spectro-worker, library, store
+css/style.css            mobile first, desktop ≥ 900px
+sw.js, manifest.webmanifest, assets/   PWA
+songs/                   your music (+ generated index.json, playlist.m3u)
+tools/                   build-manifest, pairing app, serve, demo/icon generators
+.github/workflows/       build + deploy to Pages
+```

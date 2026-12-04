@@ -1,0 +1,23 @@
+// WaveCloud configuration. Everything is relative to the page, so it works on
+// https://<user>.github.io/<repo>/ without changes.
+export const CONFIG = {
+  appName: 'WaveCloud',
+
+  // Folder holding your music + the generated index.json. Can also be an absolute URL
+  // (e.g. 'https://other-user.github.io/music/songs/') to stream from another repo.
+  songsDir: 'songs/',
+  manifest: 'index.json',            // relative to songsDir
+
+  // Fallback when index.json is missing: list the repo through the GitHub API.
+  // Leave null to auto-detect from <user>.github.io/<repo>.
+  github: { owner: null, repo: null, path: 'songs' },
+
+  audioExt: ['mp3', 'wav', 'ogg', 'oga', 'opus', 'm4a', 'aac', 'flac', 'weba', 'webm'],
+  audioCacheMaxMB: 500,              // LRU limit for the offline audio cache
+  analysisRate: 32000,               // decode rate used for waveform + spectrogram
+};
+
+export const MIME = {
+  mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg',
+  m4a: 'audio/mp4', aac: 'audio/aac', flac: 'audio/flac', weba: 'audio/webm', webm: 'audio/webm',
+};

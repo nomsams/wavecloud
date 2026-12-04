@@ -1,0 +1,61 @@
+name: Build & deploy WaveCloud
+
+# Every push that touches the site or the songs/ folder rebuilds songs/index.json
+# (titles, durations, waveform peaks) and publishes the site to GitHub Pages.
+# One-time setup: Repo → Settings → Pages → Build and deployment → Source: "GitHub Actions".
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # needed so "added" dates come from git history
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install ffmpeg (tags, exact durations and waveform peaks for every format)
+        run: which ffmpeg ffprobe || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+
+      - name: Install tools (MP3 decoder)
+        run: npm install --no-audit --no-fund
+
+      - name: Precompute song data + build songs/index.json
+        run: node tools/build-manifest.mjs
+
+      - name: Assemble site
+        run: |
+          mkdir _site
+          rsync -a --exclude='.git' --exclude='.github' --exclude='_site' --exclude='tools' --exclude='node_modules' --exclude='README.md' --exclude='package.json' ./ _site/
+          touch _site/.nojekyll
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

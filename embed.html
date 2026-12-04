@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WaveCloud player</title>
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="embed">
+  <!--
+    Embed a track anywhere:
+    <iframe src="https://USER.github.io/REPO/embed.html?track=TRACK_ID" width="100%" height="166" style="border:0" allow="autoplay"></iframe>
+
+    Query parameters:  track=<id>   t=<start seconds>   autoplay=1   mode=wave|spec   list=<folder>  (plays the whole folder)
+    The track ids are listed in songs/index.json.
+  -->
+  <div id="embed"></div>
+  <div id="toast" role="status"></div>
+  <script type="module" src="js/embed.js"></script>
+</body>
+</html>

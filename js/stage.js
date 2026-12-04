@@ -1,0 +1,224 @@
+// The full-screen player surface: artwork fills the whole screen (and drifts with progress). Under it, one of
+//   wave   a zoomed window of the waveform scrolling under a fixed playhead (bright = played, dim = left)
+//   spec   the spectrogram as an LED ribbon with the waveform drawn on top of it
+//   disco  live FFT lights: kick blinks on the beat, melodies in colour (see disco.js)
+// Drag the waveform to scrub; the thin bar underneath jumps anywhere in the track.
+import { Prefs } from './store.js';
+import { drawBackdrop, drawWindowWave, drawWindowSpectro, getAccent } from './waveform.js';
+import { DiscoEngine, drawDisco } from './disco.js';
+import { clamp, toast } from './util.js';
+
+const WINDOW_SEC = 18;       // waveform: seconds visible
+const SPEC_WINDOW_SEC = 36;  // spectrogram: twice as much time, edge to edge
+
+export class SheetStage {
+  constructor({ loader, player, onChange }) {
+    this.loader = loader; this.player = player; this.onChange = onChange || (() => {});
+    this.track = null; this.scrubTime = null; this.failed = false; this.spec = null; this.lastBg = 0; this.bpmText = '';
+    this.disco = new DiscoEngine();
+    this.sheetEl = document.getElementById('sheet');
+    this.bg = document.getElementById('sheetBg');
+    this.discoCanvas = document.getElementById('sheetDisco');
+    this.bpmEl = document.getElementById('discoBpm');
+    this.linkBtn = document.getElementById('discoLink');
+    this.linked = false; this._bassBefore = false;
+    this.wave = document.getElementById('sheetWave');
+    this.msg = document.querySelector('#sheet .s-msg');
+    this.seek = document.getElementById('sheetSeek');
+    this.fill = document.getElementById('sheetSeekFill');
+    this.tabs = document.querySelector('#sheet .s-tabs');
+
+    this.tabs.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-stage]');
+      if (b) this.setMode(b.dataset.stage);
+    });
+    this.bindWaveDrag();
+    this.bindSeekBar();
+    this.linkBtn.addEventListener('click', () => {
+      Prefs.set('discoBass', !(Prefs.get('discoBass') !== false));
+      if (Prefs.get('discoBass') !== false) this.enableLink(); else this.disableLink();
+      this.syncLink(); toast(Prefs.get('discoBass') !== false ? 'Bass link on: Bass Boost pumps with the kick' : 'Bass link off');
+    });
+    loader.addEventListener('peaks', (e) => { if (this.track && e.detail.track.id === this.track.id) this.refresh(); });
+    loader.addEventListener('progress', (e) => { if (this.track && e.detail.track.id === this.track.id && this.msg.classList.contains('on')) this.updateMsg(); });
+    this.syncTabs();
+  }
+
+  get mode() { const m = Prefs.get('stage'); return m === 'spec' || m === 'disco' ? m : 'wave'; }
+  get windowSec() { return this.mode === 'spec' ? SPEC_WINDOW_SEC : WINDOW_SEC; }
+  get duration() { return this.player.duration || this.track?.duration || 0; }
+  get isCurrent() { return !!this.track && this.player.track?.id === this.track.id; }
+  get time() { return this.scrubTime ?? (this.isCurrent ? this.player.smoothTime : 0); }
+
+  syncTabs() {
+    this.tabs.querySelectorAll('[data-stage]').forEach((b) => b.classList.toggle('on', b.dataset.stage === this.mode));
+    this.wave.parentElement.classList.toggle('wide', this.mode === 'spec');
+    this.sheetEl.classList.toggle('disco', this.mode === 'disco');
+    if (this.linkBtn) this.syncLink();
+  }
+
+  setMode(m) {
+    const was = this.mode;
+    Prefs.set('stage', m);
+    this.syncTabs();
+    if (m === 'disco') { this.startDisco(); if (Prefs.get('discoBass') !== false) this.enableLink(); }
+    else if (was === 'disco') this.disableLink();
+    this.refresh();
+  }
+
+  // Disco + Bass Boost: entering Disco turns Bass Boost on (remembering whether it was on), leaving restores it,
+  // and while linked the bass punch pulses with the kick.
+  enableLink() {
+    if (this.linked) return;
+    this._bassBefore = this.player.bass;
+    if (!this.player.bass) this.player.setBass(true);
+    this.linked = true;
+  }
+  disableLink() {
+    if (!this.linked) return;
+    this.linked = false;
+    if (!this._bassBefore && this.player.bass) this.player.setBass(false); else this.player.applyBass();
+  }
+  suspend() { if (this.linked) this.player.applyBass(); }   // sheet closed: stop pumping
+  syncLink() {
+    const on = Prefs.get('discoBass') !== false;
+    this.linkBtn.classList.toggle('on', on);
+    this.linkBtn.textContent = on ? 'Bass link · on' : 'Bass link · off';
+  }
+  toggleMode() { this.setMode({ wave: 'spec', spec: 'disco', disco: 'wave' }[this.mode]); }
+
+  /** Needs the Web Audio graph (an analyser on the output). Built lazily on the first Disco tap (a user gesture). */
+  startDisco() {
+    const p = this.player;
+    if (!p.ensureGraph()) { toast('Disco mode needs Web Audio, which this browser does not offer'); return false; }
+    p.ctx?.resume?.();
+    this.disco.attach(p.analyser, p.ctx.sampleRate);
+    this.applyGrid();
+    return true;
+  }
+
+  /** The beat grid (BPM + first beat) is precomputed at build time; the live tracker is only a fallback. */
+  applyGrid() {
+    const t = this.track;
+    if (!t) return;
+    if (t.bpm && t.beatOffset != null) this.disco.setGrid(t.bpm, t.beatOffset);
+    this.loader.precomputed(t).then((wc) => { if (this.track === t && wc?.header.bpm) this.disco.setGrid(wc.header.bpm, wc.header.beatOffset); });
+  }
+
+  setTrack(track) {
+    if (this.track && track && this.track.id === track.id) return;
+    this.track = track; this.failed = false; this.spec = null; this.scrubTime = null; this.lastBg = 0;
+    this.disco.reset();
+    if (this.mode === 'disco' && this.disco.analyser) this.applyGrid();
+    this.refresh();
+  }
+
+  refresh() {
+    const t = this.track;
+    if (!t) return;
+    if (this.mode !== 'spec') {
+      if (!this.loader.peaks(t) && !this.failed) {
+        this.loader.analyse(t).then((r) => { if (this.track === t) { if (!r) this.failed = true; this.refresh(); } });
+      }
+    } else {
+      this.spec = this.loader.spectroNow.get(t.id) || null;
+      if (!this.spec && !this.failed) {
+        this.loader.analyse(t, { spectro: true }).then((r) => {
+          if (this.track !== t) return;
+          this.spec = r?.spectro || this.loader.spectroNow.get(t.id) || null;
+          if (!this.spec) this.failed = true;
+          this.refresh();
+        });
+      }
+    }
+    this.updateMsg();
+    this.onChange();
+  }
+
+  updateMsg() {
+    const t = this.track, spec = this.mode === 'spec';
+    const have = spec ? this.spec : this.loader.peaks(t);
+    let text = '';
+    if (!have) {
+      if (this.failed) text = spec ? 'Spectrogram unavailable for this file' : 'Waveform unavailable for this file';
+      else { const p = this.loader.progress.get(t.id); text = (spec ? 'Loading spectrogram' : 'Loading waveform') + (p ? ` · ${Math.round(p * 100)}%` : '…'); }
+    } else if (this.mode === 'disco' && !this.disco.analyser) text = 'Tap “Disco” to start the lights';
+    this.msg.textContent = text; this.msg.classList.toggle('on', !!text);
+  }
+
+  // Dragging the waveform moves the audio under the fixed playhead; a tap jumps to the tapped spot.
+  bindWaveDrag() {
+    const el = this.wave;
+    let drag = null;
+    el.addEventListener('pointerdown', (e) => {
+      if (!this.track) return;
+      el.setPointerCapture(e.pointerId);
+      drag = { x: e.clientX, t: this.time, moved: false };
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      const dx = e.clientX - drag.x;
+      if (Math.abs(dx) > 4) drag.moved = true;
+      if (drag.moved) { this.scrubTime = clamp(drag.t - (dx / el.clientWidth) * this.windowSec, 0, this.duration); this.onChange(); }
+    });
+    const end = (e, commit) => {
+      if (!drag) return;
+      const d = drag; drag = null;
+      let target = this.scrubTime;
+      if (!d.moved) target = clamp(d.t + ((e.clientX - el.getBoundingClientRect().left) / el.clientWidth - 0.5) * this.windowSec, 0, this.duration);
+      this.scrubTime = null;
+      if (commit && target != null) this.commitSeek(target);
+      this.onChange();
+    };
+    el.addEventListener('pointerup', (e) => end(e, true));
+    el.addEventListener('pointercancel', (e) => end(e, false));
+  }
+
+  bindSeekBar() {
+    const el = this.seek;
+    let active = false;
+    const frac = (e) => { const r = el.getBoundingClientRect(); return clamp((e.clientX - r.left) / r.width, 0, 1); };
+    el.addEventListener('pointerdown', (e) => { active = true; el.setPointerCapture(e.pointerId); this.scrubTime = frac(e) * this.duration; this.onChange(); });
+    el.addEventListener('pointermove', (e) => { if (active) { this.scrubTime = frac(e) * this.duration; this.onChange(); } });
+    const end = (e, commit) => { if (!active) return; active = false; const t = frac(e) * this.duration; this.scrubTime = null; if (commit) this.commitSeek(t); this.onChange(); };
+    el.addEventListener('pointerup', (e) => end(e, true));
+    el.addEventListener('pointercancel', (e) => end(e, false));
+  }
+
+  commitSeek(t) {
+    if (this.isCurrent) this.player.seek(t);
+    else if (this.track) this.player.play(this.track, { at: t });
+  }
+
+  draw(now = performance.now()) {
+    const t = this.track;
+    if (!t || !this.wave.isConnected) return;
+    const dur = this.duration, time = this.time, prog = dur ? clamp(time / dur, 0, 1) : 0, disco = this.mode === 'disco';
+    if (disco && !this.disco.analyser && this.player.analyser) this.startDisco();    // graph already exists (e.g. Bass Boost was used)
+
+    // the backdrop only drifts slowly: ~12 fps is plenty (and cheap on phones); in Disco it also breathes with the kick
+    if (now - this.lastBg > 80 || this.scrubTime != null || disco) {
+      this.lastBg = now;
+      drawBackdrop(this.bg, t, prog, { top: 0.32, bottom: 0.92, onReady: () => { this.lastBg = 0; this.onChange(); } });
+    }
+    this.bg.style.transform = disco ? `scale(${(1 + 0.018 * this.disco.kickSharp).toFixed(4)})` : '';   // a small, kick-synced pulse
+
+    if (this.mode === 'spec') {
+      drawWindowSpectro(this.wave, this.spec, time, dur, SPEC_WINDOW_SEC);
+      // the waveform rides on top of the spectrogram: where the energy is (dots) and how loud it is (bars)
+      const [ar, ag, ab] = getAccent();
+      drawWindowWave(this.wave, this.loader.peaks(t), time, dur, { windowSec: SPEC_WINDOW_SEC, overlay: true, barW: 1.4, gap: 2.2, scale: 0.28, played: `rgba(${Math.min(255, ar + 70)},${Math.min(255, ag + 70)},${Math.min(255, ab + 70)},.62)`, unplayed: 'rgba(255,255,255,.16)' });
+    } else {
+      drawWindowWave(this.wave, this.loader.peaks(t), time, dur, { windowSec: WINDOW_SEC });
+    }
+
+    if (disco) {
+      this.disco.update(now, this.player.playing, this.isCurrent ? this.player.smoothTime : null);
+      if (this.linked) this.player.bassPulse(this.disco.kickSharp);
+      drawDisco(this.discoCanvas, this.disco, now);
+      const txt = this.disco.bpm ? `${Math.round(this.disco.bpm)} BPM` : '';
+      if (txt !== this.bpmText) { this.bpmText = txt; this.bpmEl.textContent = txt; }
+    }
+    this.fill.style.transform = `scaleX(${prog})`;
+  }
+}

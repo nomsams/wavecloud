@@ -1,0 +1,330 @@
+// Playback engine: queue, shuffle/repeat, streaming-or-cached source selection, preloading,
+// Bass Boost (Web Audio) and Media Session (lock screen / headset controls).
+import { Prefs, Durations } from './store.js';
+import { artDataURL } from './art.js';
+import { toast, clamp } from './util.js';
+
+export class Player extends EventTarget {
+  constructor(loader) {
+    super();
+    this.loader = loader;
+    this.audio = new Audio();
+    this.audio.preload = 'auto';
+    this.audio.setAttribute('playsinline', '');
+    this.audio.volume = Prefs.get('volume');
+    this.queue = [];
+    this.order = [];
+    this.pos = -1;
+    this.track = null;
+    this.loading = false;
+    this.blobUrl = null;
+    this.token = 0;
+    this.shuffle = Prefs.get('shuffle');
+    this.repeat = Prefs.get('repeat');
+    this.bass = Prefs.get('bass');
+    this.ctx = null;
+    this._lastPersist = 0;
+    this._lastPos = 0;
+
+    const a = this.audio;
+    a.addEventListener('play', () => { this.ctx?.resume?.(); this.emit('state'); });
+    a.addEventListener('pause', () => { this.emit('state'); this.persist(true); });
+    a.addEventListener('playing', () => { this.loading = false; this.emit('state'); });
+    a.addEventListener('waiting', () => { this.loading = true; this.emit('state'); });
+    a.addEventListener('canplay', () => { this.loading = false; this.emit('state'); });
+    a.addEventListener('ended', () => this.onEnded());
+    a.addEventListener('timeupdate', () => { this.emit('time'); this.persist(); this.positionState(); });
+    a.addEventListener('durationchange', () => {
+      if (this.track && isFinite(a.duration) && a.duration > 0) {
+        this.track.duration = a.duration;
+        Durations.set(this.track.id, a.duration);
+        this.emit('duration');
+      }
+    });
+    a.addEventListener('error', () => {
+      if (!this.track || !a.src) return;
+      this.loading = false;
+      this.emit('state');
+      toast(`Can't play “${this.track.title}” (${this.track.ext} may be unsupported on this device)`, 4000);
+    });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) this.ctx?.resume?.(); });
+    this.setupMediaSession();
+  }
+
+  emit(name, detail) { this.dispatchEvent(new CustomEvent(name, { detail })); }
+
+  // ---------- state ----------
+  get playing() { return !this.audio.paused && !this.audio.ended; }
+  get duration() { const d = this.audio.duration; return isFinite(d) && d > 0 ? d : this.track?.duration || 0; }
+  get time() { return this.audio.currentTime || 0; }
+  /** currentTime extrapolated between media clock updates, so scrolling visuals move smoothly on every browser. */
+  get smoothTime() {
+    const a = this.audio, ct = a.currentTime || 0, now = performance.now();
+    if (ct !== this._ct) { this._ct = ct; this._ctAt = now; }
+    return this.playing ? ct + Math.min(0.25, ((now - (this._ctAt || now)) / 1000) * a.playbackRate) : ct;
+  }
+  get upcoming() { return this.order.map((i) => this.queue[i]); }
+
+  // ---------- queue ----------
+  buildOrder(startIdx) {
+    const idx = this.queue.map((_, i) => i);
+    if (this.shuffle) {
+      for (let i = idx.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [idx[i], idx[j]] = [idx[j], idx[i]]; }
+      if (startIdx >= 0) { idx.splice(idx.indexOf(startIdx), 1); idx.unshift(startIdx); }
+    }
+    this.order = idx;
+    this.pos = startIdx >= 0 ? idx.indexOf(startIdx) : -1;
+  }
+
+  setQueue(tracks, start) {
+    this.queue = tracks.slice();
+    this.buildOrder(start ? this.queue.indexOf(start) : -1);
+    this.emit('queue');
+  }
+
+  /** Play a track; `queue` is the list it was picked from (the "context"). */
+  async play(track, { queue, at = 0, atFrac = 0, autoplay = true } = {}) {
+    if (queue) this.setQueue(queue, track);
+    else if (!this.queue.includes(track)) this.setQueue([track], track);
+    else this.pos = this.order.indexOf(this.queue.indexOf(track));
+    return this.load(track, { at, atFrac, autoplay });
+  }
+
+  playAll(tracks, shuffle = false) {
+    if (!tracks.length) return;
+    this.setShuffle(shuffle);
+    const start = shuffle ? tracks[Math.floor(Math.random() * tracks.length)] : tracks[0];
+    return this.play(start, { queue: tracks });
+  }
+
+  addNext(track) {
+    if (!this.track) return this.play(track, { queue: [track] });
+    this.queue.push(track);
+    this.order.splice(this.pos + 1, 0, this.queue.length - 1);
+    this.emit('queue'); toast('Playing next');
+    this.preloadNext();
+  }
+  enqueue(track) {
+    if (!this.track) return this.play(track, { queue: [track] });
+    this.queue.push(track);
+    this.order.push(this.queue.length - 1);
+    this.emit('queue'); toast('Added to queue');
+  }
+
+  async load(track, { at = 0, atFrac = 0, autoplay = true } = {}) {
+    const token = ++this.token;
+    const a = this.audio;
+    this.track = track;
+    this.loading = true;
+    this.emit('track'); this.emit('state');
+
+    let src = null;
+    if (this.loader.isCached(track)) src = await this.loader.cachedBlobUrl(track);
+    if (token !== this.token) { if (src) URL.revokeObjectURL(src); return; }
+
+    const prev = this.blobUrl;
+    this.blobUrl = src;
+    try { a.crossOrigin = new URL(track.url).origin !== location.origin ? 'anonymous' : null; } catch { /* ignore */ }
+    a.src = src || track.url;
+    if (prev) setTimeout(() => URL.revokeObjectURL(prev), 1500);
+    if (at > 0 || atFrac > 0) a.addEventListener('loadedmetadata', () => { a.currentTime = at > 0 ? at : atFrac * a.duration; this.emit('time'); }, { once: true });
+
+    if (autoplay) {
+      if (this.bass) this.ensureGraph();
+      try { await a.play(); }
+      catch (e) { if (e.name !== 'AbortError') { this.loading = false; this.emit('state'); if (e.name === 'NotAllowedError') toast('Tap play to start'); } }
+    }
+    this.updateMediaSession();
+    if (autoplay) { this.pushRecent(track); this.background(token, !!src); }
+  }
+
+  /** Let the stream start first, then fetch+cache+analyse in the background and preload what's next. */
+  background(token, cached) {
+    if (this.bgToken === token) return;
+    this.bgToken = token;
+    const track = this.track;
+    setTimeout(async () => {
+      if (token !== this.token) return;
+      await this.loader.warm(track);
+      if (token === this.token) this.preloadNext();
+    }, cached ? 300 : 2500);
+  }
+
+  nextTrack() {
+    if (!this.order.length) return null;
+    let p = this.pos + 1;
+    if (p >= this.order.length) {
+      if (this.repeat !== 'all') return null;
+      if (this.shuffle) this.buildOrder(-1);
+      p = 0;
+    }
+    return { track: this.queue[this.order[p]], pos: p };
+  }
+
+  preloadNext() {
+    const n = this.nextTrack();
+    if (n && n.track !== this.track) this.loader.preload(n.track);
+  }
+
+  next() {
+    const n = this.nextTrack();
+    if (!n) { this.audio.currentTime = 0; this.audio.pause(); this.emit('state'); return; }
+    this.pos = n.pos;
+    return this.load(n.track);
+  }
+
+  prev() {
+    if (this.time > 3 || this.pos <= 0) {
+      if (this.pos <= 0 && this.repeat === 'all' && this.time <= 3 && this.order.length > 1) {
+        this.pos = this.order.length - 1; return this.load(this.queue[this.order[this.pos]]);
+      }
+      return this.seek(0);
+    }
+    this.pos--;
+    return this.load(this.queue[this.order[this.pos]]);
+  }
+
+  jumpTo(position) { // index into `upcoming`
+    if (position < 0 || position >= this.order.length) return;
+    this.pos = position;
+    return this.load(this.queue[this.order[position]]);
+  }
+
+  onEnded() {
+    if (this.repeat === 'one') { this.audio.currentTime = 0; this.audio.play(); return; }
+    this.next();
+  }
+
+  // ---------- transport ----------
+  async toggle() {
+    if (!this.track) return;
+    if (this.audio.paused || this.audio.ended) {
+      if (this.bass) this.ensureGraph();
+      this.ctx?.resume?.();
+      try { await this.audio.play(); } catch (e) { if (e.name !== 'AbortError') toast('Playback was blocked – tap play again'); }
+      if (this.bgToken !== this.token) { this.pushRecent(this.track); this.background(this.token, !!this.blobUrl); }
+    } else this.audio.pause();
+  }
+  pause() { this.audio.pause(); }
+  seek(t) {
+    if (!this.track) return;
+    const d = this.duration;
+    this.audio.currentTime = clamp(t, 0, d ? Math.max(0, d - 0.05) : t);
+    this.emit('time');
+  }
+  seekFrac(f) { this.seek(f * this.duration); }
+  skip(sec) { this.seek(this.time + sec); }
+
+  setVolume(v) { this.audio.volume = clamp(v, 0, 1); this.audio.muted = false; Prefs.set('volume', this.audio.volume); this.emit('volume'); }
+  toggleMute() { this.audio.muted = !this.audio.muted; this.emit('volume'); }
+  setShuffle(on) {
+    this.shuffle = !!on; Prefs.set('shuffle', this.shuffle);
+    if (this.queue.length) this.buildOrder(this.track ? this.queue.indexOf(this.track) : -1);
+    this.emit('mode'); this.emit('queue');
+  }
+  cycleRepeat() {
+    this.repeat = { off: 'all', all: 'one', one: 'off' }[this.repeat];
+    Prefs.set('repeat', this.repeat); this.emit('mode');
+  }
+
+  // ---------- Bass Boost ----------
+  // One switch. Chain: pre-gain (headroom) -> low-shelf @100 Hz -> peaking @55 Hz -> compressor (limiter) -> makeup.
+  // The graph is built lazily the first time Bass Boost is enabled so that normal playback stays a plain
+  // <audio> element (best background/lock-screen behaviour on mobile). Afterwards the switch just ramps the filters.
+  ensureGraph() {
+    if (this.ctx) return true;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return false;
+    try {
+      const ctx = new AC({ latencyHint: 'playback' });
+      const src = ctx.createMediaElementSource(this.audio);
+      const pre = ctx.createGain();
+      const low = ctx.createBiquadFilter(); low.type = 'lowshelf'; low.frequency.value = 100;
+      const punch = ctx.createBiquadFilter(); punch.type = 'peaking'; punch.frequency.value = 55; punch.Q.value = 0.9;
+      const comp = ctx.createDynamicsCompressor();
+      comp.knee.value = 10; comp.attack.value = 0.004; comp.release.value = 0.22;
+      const out = ctx.createGain();
+      src.connect(pre); pre.connect(low); low.connect(punch); punch.connect(comp); comp.connect(out); out.connect(ctx.destination);
+      const analyser = ctx.createAnalyser();            // live FFT for Disco mode (sees the Bass Boost too)
+      analyser.fftSize = 2048; analyser.smoothingTimeConstant = 0.5; analyser.minDecibels = -95; analyser.maxDecibels = -20;
+      out.connect(analyser);
+      this.analyser = analyser;
+      this.ctx = ctx; this.fx = { pre, low, punch, comp, out };
+      this.applyBass(true);
+      return true;
+    } catch (e) { console.warn('[WaveCloud] Web Audio unavailable', e); return false; }
+  }
+
+  applyBass(immediate = false) {
+    if (!this.ctx) return;
+    const { pre, low, punch, comp, out } = this.fx, t = this.ctx.currentTime, k = immediate ? 0.001 : 0.08, on = this.bass;
+    const set = (p, v) => p.setTargetAtTime(v, t, k);
+    set(low.gain, on ? 9 : 0);
+    set(punch.gain, on ? 4 : 0);
+    set(pre.gain, on ? 0.7 : 1);
+    set(out.gain, on ? 1.15 : 1);
+    set(comp.threshold, on ? -16 : 0);
+    set(comp.ratio, on ? 5 : 1);
+  }
+
+  setBass(on) {
+    this.bass = !!on;
+    Prefs.set('bass', this.bass);
+    if (this.bass && !this.ensureGraph()) { this.bass = false; Prefs.set('bass', false); toast('Bass Boost is not supported in this browser'); }
+    this.ctx?.resume?.();
+    this.applyBass();
+    this.emit('fx');
+  }
+  toggleBass() { this.setBass(!this.bass); }
+
+  /** Disco "bass link": the sub peak and the low shelf punch harder on every kick (k = 0..1). No-op when Bass Boost is off. */
+  bassPulse(k) {
+    if (!this.ctx || !this.bass || !this.fx) return;
+    const { punch, low } = this.fx, t = this.ctx.currentTime;
+    punch.gain.setTargetAtTime(4 + 5 * k, t, 0.015);
+    low.gain.setTargetAtTime(9 + 2.5 * k, t, 0.015);
+  }
+
+  // ---------- Media Session ----------
+  setupMediaSession() {
+    if (!('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+    const h = (name, fn) => { try { ms.setActionHandler(name, fn); } catch { /* unsupported */ } };
+    h('play', () => this.toggle());
+    h('pause', () => this.pause());
+    h('previoustrack', () => this.prev());
+    h('nexttrack', () => this.next());
+    h('seekbackward', (d) => this.skip(-(d?.seekOffset || 10)));
+    h('seekforward', (d) => this.skip(d?.seekOffset || 10));
+    h('seekto', (d) => this.seek(d.seekTime));
+  }
+  updateMediaSession() {
+    if (!('mediaSession' in navigator) || !this.track || typeof MediaMetadata === 'undefined') return;
+    const t = this.track;
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: t.title, artist: t.artist || 'WaveCloud', album: t.album || t.folder || 'WaveCloud',
+      artwork: [{ src: artDataURL(t), sizes: '256x256' }],
+    });
+  }
+  positionState() {
+    const now = Date.now();
+    if (now - this._lastPos < 1000 || !('mediaSession' in navigator) || !navigator.mediaSession.setPositionState) return;
+    this._lastPos = now;
+    const d = this.duration;
+    if (!d) return;
+    try { navigator.mediaSession.setPositionState({ duration: d, position: Math.min(this.time, d), playbackRate: this.audio.playbackRate }); } catch { /* ignore */ }
+  }
+
+  // ---------- persistence ----------
+  pushRecent(track) {
+    const r = [track.id, ...Prefs.get('recent').filter((x) => x !== track.id)].slice(0, 20);
+    Prefs.set('recent', r);
+    this.emit('recent');
+  }
+  persist(force = false) {
+    const now = Date.now();
+    if (!this.track || (!force && now - this._lastPersist < 4000)) return;
+    this._lastPersist = now;
+    Prefs.set('last', { id: this.track.id, t: this.time, q: this.queue.map((t) => t.id).slice(0, 300) });
+  }
+}

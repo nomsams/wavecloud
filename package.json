@@ -1,0 +1,17 @@
+{
+  "name": "wavecloud",
+  "version": "1.0.0",
+  "description": "WaveCloud – a SoundCloud-inspired player hosted entirely on GitHub Pages",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "node tools/build-manifest.mjs",
+    "demo": "node tools/make-demo-tracks.mjs",
+    "icons": "node tools/make-icons.mjs",
+    "serve": "node tools/serve.mjs"
+  },
+  "devDependencies": {
+    "lamejs": "^1.2.1",
+    "mpg123-decoder": "^1.0.3"
+  }
+}

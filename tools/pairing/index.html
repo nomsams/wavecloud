@@ -1,0 +1,612 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WaveCloud Pairing</title>
+<style>
+  :root { --bg:#0f0f12; --bg2:#18181d; --card:#1a1a20; --text:#f2f2f5; --muted:#9a9ea8; --line:#2a2a31; --accent:#ff5500; --ok:#3ecf8e; --warn:#f5b942; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  header { position:sticky; top:0; z-index:10; background:#17171a; border-bottom:1px solid var(--line); padding:10px 20px; display:flex; flex-direction:column; gap:8px; }
+  .row { display:flex; flex-wrap:wrap; gap:8px 18px; align-items:center; }
+  header h1 { font-size:17px; margin:0; letter-spacing:-.01em; } header h1 b { color:var(--accent); }
+  .ctl { display:flex; align-items:center; gap:7px; color:var(--muted); font-size:13px; }
+  .ctl input[type=number] { width:62px; }
+  select, input[type=number], input[type=search], input[type=text] { background:var(--bg2); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:5px 8px; font:inherit; }
+  input[type=text]:focus, input[type=search]:focus { outline:1px solid var(--accent); }
+  button { font:inherit; color:var(--text); background:var(--bg2); border:1px solid var(--line); border-radius:999px; padding:5px 13px; cursor:pointer; }
+  button:hover { border-color:var(--muted); } button.primary { background:var(--accent); border-color:var(--accent); font-weight:700; } button:disabled { opacity:.5; cursor:default; }
+  button.small { padding:1px 8px; font-size:12px; border-radius:6px; }
+  button.danger:hover { border-color:#e5484d; color:#e5484d; }
+  main { padding:16px 20px 120px; max-width:1240px; margin:0 auto; }
+  .hint { color:var(--muted); margin:0 0 12px; font-size:13px; }
+  .meter { height:6px; background:var(--line); border-radius:3px; overflow:hidden; width:170px; } .meter i { display:block; height:100%; background:var(--ok); }
+  .meter.over i { background:#e5484d; }
+  .saved { font-size:12px; color:var(--ok); min-width:150px; } .saved.busy { color:var(--muted); }
+  h2 { font-size:15px; margin:26px 0 10px; display:flex; align-items:center; gap:10px; } h2 small { color:var(--muted); font-weight:400; }
+
+  .song { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 14px 12px; margin-bottom:10px; }
+  .song.off { opacity:.55; }
+  .song-head { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .fields { display:flex; gap:6px; flex:1; min-width:260px; }
+  .fields input { flex:1; min-width:0; font-weight:600; } .fields input.f-artist { font-weight:400; max-width:230px; }
+  .meta { color:var(--muted); font-size:12px; white-space:nowrap; }
+  .file { color:var(--muted); font-size:11px; margin:2px 0 0 30px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  /* big, full-width player so the seek bar is easy to grab and scrub */
+  .player { margin:8px 0 0 30px; }
+  .player audio { display:block; width:100%; height:52px; border-radius:26px; }
+  .scr { display:flex; align-items:center; gap:5px; font-size:12px; color:var(--muted); white-space:nowrap; } .scr.on { color:var(--warn); }
+  .scr-prev { font:12px ui-monospace,Consolas,monospace; color:var(--warn); margin:3px 0 0 30px; }
+  .row2 { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:8px 0 0 30px; }
+  .row2 input.f-tags { width:260px; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; }
+  .chip { font-size:11px; padding:1px 8px; border-radius:6px; background:var(--bg2); border:1px solid var(--line); color:var(--text); font-variant-numeric:tabular-nums; }
+  .chip.dim { color:var(--muted); } .chip.newest { background:var(--ok); color:#06210f; border-color:var(--ok); font-weight:700; }
+  .chip.older { color:var(--warn); border-color:var(--warn); background:transparent; } .chip.match { border-color:var(--accent); color:var(--accent); }
+  .chip.tech { background:rgba(255,255,255,.04); color:#cfd3dc; }
+  .chip.imported { background:rgba(62,207,142,.15); border-color:var(--ok); color:var(--ok); font-weight:700; }
+  .song.done { border-color:rgba(62,207,142,.35); }
+  .chip.tag { background:rgba(255,85,0,.12); border-color:rgba(255,85,0,.4); color:#ffb089; }
+  .pill { font-size:11px; padding:1px 8px; border-radius:999px; border:1px solid var(--line); color:var(--muted); }
+  .pill.warn { color:var(--warn); border-color:var(--warn); } .pill.ok { color:var(--ok); border-color:var(--ok); }
+  .group { border:1px solid var(--accent); border-radius:12px; padding:10px 10px 2px; margin-bottom:14px; background:rgba(255,85,0,.04); }
+  .group-head { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:0 4px 8px; font-size:13px; color:var(--muted); } .group-head b { color:var(--text); font-size:14px; }
+
+  .thumbs { display:flex; flex-wrap:wrap; gap:10px; margin:10px 0 0 30px; }
+  #unpaired { margin-left:0; }
+  .thumb { width:124px; } .thumb .img { position:relative; width:124px; height:124px; border-radius:8px; overflow:hidden; background:#000; }
+  .thumb img { width:100%; height:100%; object-fit:cover; display:block; transition:filter .15s; }
+  body.blur .thumb img, body.blur .pick img { filter:blur(14px) saturate(.8); } body.blur .thumb:hover img, body.blur .pick:hover img { filter:none; }
+  .thumb .t { font-size:11px; color:var(--muted); margin-top:3px; line-height:1.3; }
+  .thumb .t b { color:var(--text); font-weight:600; display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .thumb select { width:100%; margin-top:3px; font-size:12px; padding:3px 4px; }
+  .badge { position:absolute; left:5px; top:5px; background:rgba(0,0,0,.7); border-radius:999px; font-size:11px; padding:1px 7px; }
+  .badge.cover { background:var(--accent); font-weight:700; }
+  .tools { position:absolute; left:0; right:0; bottom:0; display:flex; justify-content:space-between; padding:4px; background:linear-gradient(transparent,rgba(0,0,0,.75)); opacity:0; transition:opacity .15s; }
+  .thumb:hover .tools { opacity:1; }
+  .tools button { background:rgba(0,0,0,.6); padding:0 8px; border-radius:6px; font-size:13px; line-height:20px; }
+  .addart { width:124px; height:124px; border:2px dashed var(--line); background:none; border-radius:8px; color:var(--muted); font-size:13px; }
+  .addart:hover { border-color:var(--accent); color:var(--accent); }
+  .empty { color:var(--muted); font-size:13px; margin-top:8px; }
+
+  .modal { position:fixed; inset:0; z-index:50; display:none; background:rgba(0,0,0,.7); align-items:center; justify-content:center; padding:20px; } .modal.on { display:flex; }
+  .modal-card { background:var(--bg); border:1px solid var(--line); border-radius:14px; width:min(1000px,100%); max-height:90vh; display:flex; flex-direction:column; }
+  .modal-head { display:flex; align-items:center; gap:12px; padding:12px 16px; border-bottom:1px solid var(--line); } .modal-head h3 { margin:0; font-size:15px; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .modal-body { overflow:auto; padding:14px 16px; }
+  .pickgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); gap:10px; }
+  .pick { position:relative; border:2px solid transparent; border-radius:10px; padding:0; background:none; overflow:hidden; text-align:left; }
+  .pick.sel { border-color:var(--accent); } .pick img { width:100%; aspect-ratio:1; object-fit:cover; display:block; }
+  .pick span { display:block; font-size:11px; color:var(--muted); padding:3px 4px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .pick em { position:absolute; right:5px; top:5px; background:var(--accent); font-style:normal; font-size:11px; padding:1px 7px; border-radius:999px; }
+  .pick .other { position:absolute; left:5px; top:5px; background:rgba(0,0,0,.75); font-size:10px; padding:1px 6px; border-radius:999px; color:var(--warn); }
+  .log { position:fixed; left:0; right:0; bottom:0; max-height:40vh; overflow:auto; background:#0a0a0c; border-top:1px solid var(--line); padding:10px 20px; font:12px ui-monospace,Consolas,monospace; white-space:pre-wrap; display:none; z-index:60; }
+  .log.on { display:block; }
+</style>
+</head>
+<body class="blur">
+<header>
+  <div class="row">
+    <h1><b>Wave</b>Cloud Pairing</h1>
+    <span class="saved" id="saved">—</span>
+    <label class="ctl">Time source <select id="timeSrc"><option value="birth">Created</option><option value="mtime">Modified</option></select></label>
+    <label class="ctl">Suggest pairs within <input id="maxDelta" type="number" min="1" value="45"> min</label>
+    <button id="suggestBtn" title="Fills in artwork for songs/images that are still unpaired. Never touches pairs you already made.">Suggest pairs</button>
+    <button id="resetBtn" class="danger" title="Forget every pair and start from the suggestions">Reset pairs…</button>
+    <button id="anaBtn" title="Reads every song for length, tempo, key and spectrum so versions of the same song can be grouped. Resumes where it stopped.">Analyse songs</button>
+    <span class="ctl" id="anaTxt" style="font-size:12px"></span>
+    <span style="flex:1"></span>
+    <div class="ctl"><div class="meter" id="meter"><i></i></div><span id="meterTxt"></span></div>
+    <button id="exportBtn" class="primary">Import</button>
+  </div>
+  <div class="row">
+    <label class="ctl">Sort <select id="sortSel">
+      <option value="time">Newest first</option><option value="name">Title A–Z</option><option value="len">Length</option>
+      <option value="bitrate">Bitrate (kbps)</option><option value="size">File size</option>
+      <option value="bpm">BPM</option><option value="key">Key (Camelot)</option><option value="tag">Tag</option></select></label>
+    <label class="ctl">Show <select id="showSel"><option value="all">All songs</option><option value="new">Not imported yet</option><option value="done">Already imported</option></select></label>
+    <label class="ctl" title="Import runs only for songs that are not imported yet. Tick this to redo already imported ones too."><input id="reimport" type="checkbox"> include already imported</label>
+    <label class="ctl">Tag <select id="tagFilter"><option value="">All</option></select></label>
+    <input id="qBox" type="search" placeholder="Filter by title, file, tag, key …" style="width:230px">
+    <label class="ctl"><input id="groupChk" type="checkbox" checked> Group versions, newest first</label>
+    <label class="ctl">Similarity ≥ <input id="simThr" type="number" min="0.5" max="1" step="0.01" value="0.82"></label>
+    <label class="ctl"><input id="convert" type="checkbox" checked> WAV → MP3 320 kbps</label>
+    <label class="ctl">Skip songs over <input id="maxMb" type="number" min="1" value="50"> MB</label>
+    <label class="ctl"><input id="optimize" type="checkbox" checked> Optimise artwork</label>
+    <label class="ctl"><input id="blurChk" type="checkbox" checked> Blur thumbnails</label>
+  </div>
+</header>
+<main>
+  <p class="hint" id="info">Scanning…</p>
+  <div id="songs"></div>
+  <h2>Unpaired artwork <small id="unCount"></small></h2>
+  <div class="thumbs" id="unpaired"></div>
+</main>
+
+<div class="modal" id="modal"><div class="modal-card">
+  <div class="modal-head"><h3 id="modalTitle"></h3><input id="pickQ" type="search" placeholder="Filter images…" style="width:200px"><button id="modalDone" class="primary">Done</button></div>
+  <div class="modal-body"><div class="pickgrid" id="pickGrid"></div></div>
+</div></div>
+<datalist id="tagList"></datalist>
+<pre class="log" id="log"></pre>
+
+<script src="/analyze.js"></script>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+const state = {
+  files: [], folder: '', cpus: 4,
+  assign: new Map(),          // image -> audio | null   (your pairs; never reset by changing a setting)
+  order: new Map(),           // audio -> [images]       (custom artwork order, first = cover)
+  include: new Map(),         // audio -> bool           (explicit import choice)
+  meta: new Map(),            // audio -> { title, artist, tags[], scramble }
+  imported: new Map(),        // audio -> ISO date it was imported into songs/
+  feat: new Map(), groups: [], older: new Set(), newestOf: new Map(), simTo: new Map(),
+};
+const url = (n) => '/file?name=' + encodeURIComponent(n);
+const t = (f) => f[$('#timeSrc').value];
+const fmtDate = (ms) => new Date(ms).toLocaleString([], { year:'numeric', month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' });
+const fmtMB = (b) => (b / 1048576).toFixed(b > 10485760 ? 0 : 1) + ' MB';
+const fmtDur = (s) => Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0').replace(/^60$/, '59');
+const fkey = (a) => a.name + '|' + a.size + '|' + a.mtime;
+function fmtDelta(ms) {
+  const sign = ms < 0 ? '−' : '+', m = Math.round(Math.abs(ms) / 60000);
+  if (m < 1) return '±0m'; if (m < 90) return `${sign}${m}m`;
+  const h = m / 60; return h < 48 ? `${sign}${h.toFixed(1)}h` : `${sign}${(h / 24).toFixed(1)}d`;
+}
+const effSize = (a) => ($('#convert').checked && a.ext === '.wav') ? Math.round(a.size * 320 / 1411) : a.size;
+const audioFiles = () => state.files.filter((f) => f.kind === 'audio');
+const imageFiles = () => state.files.filter((f) => f.kind === 'image').sort((a, b) => t(a) - t(b));
+const byName = (n) => state.files.find((f) => f.name === n);
+
+// ---------------------------------------------------------------- names, tags, scramble
+function parseName(file) {
+  const base = file.split('/').pop().replace(/\.[^.]+$/, '').replace(/^\d{1,3}\s*[-._)]\s*/, '').trim();
+  const i = base.indexOf(' - ');
+  return i > 0 ? { artist: base.slice(0, i).trim(), title: base.slice(i + 3).trim() } : { artist: '', title: base };
+}
+const metaOf = (a) => state.meta.get(a.name) || {};
+const titleOf = (a) => metaOf(a).title ?? parseName(a.name).title;
+const artistOf = (a) => metaOf(a).artist ?? parseName(a.name).artist;
+const tagsOf = (a) => metaOf(a).tags || [];
+const scrambledOf = (a) => !!metaOf(a).scramble;
+function setMeta(a, patch) { state.meta.set(a.name, { ...metaOf(a), ...patch }); save(); }
+
+const hash32 = (s) => { let h = 2166136261; for (const c of s) { h ^= c.codePointAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
+const mulberry32 = (a) => () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let x = Math.imul(a ^ (a >>> 15), 1 | a); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+/** Deterministic letter shuffle (spaces stay put): same input -> same output, but it will not match a search for the real name. */
+function scrambleText(text, seed) {
+  const chars = [...text], idx = chars.map((c, i) => (/\s/.test(c) ? -1 : i)).filter((i) => i >= 0);
+  if (idx.length < 2) return text;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const letters = idx.map((i) => chars[i]), rnd = mulberry32(hash32('wc|' + seed + '|' + attempt));
+    for (let i = letters.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [letters[i], letters[j]] = [letters[j], letters[i]]; }
+    const out = [...chars]; idx.forEach((i, k) => { out[i] = letters[k]; });
+    if (out.join('') !== text) return out.join('');
+  }
+  return text;
+}
+const opaqueBase = (name) => hash32('f|' + name).toString(16).padStart(8, '0') + hash32('g|' + name).toString(16).padStart(8, '0').slice(0, 4);
+function camelot(keyIdx) {
+  const minor = keyIdx >= 12, tonic = keyIdx % 12, rel = minor ? (tonic + 3) % 12 : tonic;
+  return (((rel * 7) % 12) + 7) % 12 + 1 + (minor ? 'A' : 'B');
+}
+/** Average bitrate in kbps: the header value when it is exact (WAV/CBR), otherwise size / length from the analysis. */
+function avgKbps(a) {
+  const f = state.feat.get(a.name);
+  if (f && f.dur) return Math.round((a.size * 8) / f.dur / 1000);
+  return a.info && a.info.bitrate ? a.info.bitrate : 0;
+}
+function techChips(a) {
+  const i = a.info || {}, f = state.feat.get(a.name), avg = avgKbps(a), out = [];
+  const label = i.codec === 'MP3' ? `MP3 ${i.vbr ? 'VBR ~' : ''}${i.bitrate || avg || '?'} kbps${i.vbr ? '' : ' CBR'}`
+    : i.codec && i.codec.startsWith('WAV') ? `${i.codec}${i.bits ? ' ' + i.bits + '-bit' : ''} · ${i.bitrate || avg} kbps` : `${i.codec || a.ext.slice(1).toUpperCase()}${avg ? ' ~' + avg + ' kbps' : ''}`;
+  out.push(`<span class="chip tech" title="Format and bitrate read from the file header${f ? '; average over the whole song: ' + avg + ' kbps' : ''}">${esc(label)}</span>`);
+  if (i.sampleRate) out.push(`<span class="chip tech">${(i.sampleRate / 1000).toFixed(i.sampleRate % 1000 ? 1 : 0)} kHz</span>`);
+  if (i.channels) out.push(`<span class="chip tech">${i.channels === 1 ? 'mono' : i.channels === 2 ? 'stereo' : i.channels + ' ch'}</span>`);
+  if (i.lossless) out.push('<span class="chip tech">lossless</span>');
+  else if (i.codec === 'MP3' && (i.bitrate || avg) && (i.bitrate || avg) < 160) out.push('<span class="chip dim" title="Low bitrate: quality may be audibly reduced">low quality</span>');
+  return out.join('');
+}
+const camelotSort = (keyIdx) => { const c = camelot(keyIdx); return parseInt(c) * 2 + (c.endsWith('B') ? 1 : 0); };
+
+// ---------------------------------------------------------------- pairs
+function imgsOf(audioName) {
+  const set = state.files.filter((f) => f.kind === 'image' && state.assign.get(f.name) === audioName);
+  const ord = state.order.get(audioName) || [];
+  return set.sort((a, b) => {
+    const ia = ord.indexOf(a.name), ib = ord.indexOf(b.name);
+    return (ia < 0 ? 1e9 : ia) - (ib < 0 ? 1e9 : ib) || t(a) - t(b);
+  });
+}
+function assignImage(img, audio) {
+  const old = state.assign.get(img);
+  state.assign.set(img, audio || null);
+  if (old && state.order.has(old)) state.order.set(old, state.order.get(old).filter((n) => n !== img));
+  if (audio) { const cur = imgsOf(audio).map((f) => f.name).filter((n) => n !== img); state.order.set(audio, [...cur, img]); }
+  save();
+}
+function moveImg(audio, img, dir) {
+  const list = imgsOf(audio).map((f) => f.name), i = list.indexOf(img), j = i + dir;
+  if (i < 0 || j < 0 || j >= list.length) return;
+  [list[i], list[j]] = [list[j], list[i]];
+  state.order.set(audio, list); save(); render();
+}
+
+// fuzzy name match (second signal for suggestions)
+const tokens = (n) => n.replace(/\.[^.]+$/, '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 4 && !/^\d+$/.test(w));
+function lev(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+const nameCache = new Map();
+function nameMatch(audio, img) {
+  const key = audio.name + '\0' + img.name;
+  if (nameCache.has(key)) return nameCache.get(key);
+  const ta = tokens(audio.name), ti = tokens(img.name);
+  const hit = ta.some((x) => ti.some((y) => x === y || (x.length >= 6 && y.length >= 6 && lev(x, y) <= Math.floor(Math.max(x.length, y.length) / 4))));
+  nameCache.set(key, hit); return hit;
+}
+
+/** Fill in artwork for images that have no pair yet. Existing pairs are never touched. */
+function suggestPairs({ all = false } = {}) {
+  const A = audioFiles(), max = Number($('#maxDelta').value) * 60000, nameWindow = 30 * 86400000;
+  for (const img of imageFiles()) {
+    if (!all && state.assign.get(img.name)) continue;
+    let best = null, bd = Infinity, byNm = false;
+    for (const a of A) {
+      const d = Math.abs(t(a) - t(img)), nm = nameMatch(a, img) && d <= nameWindow;
+      if ((nm && !byNm) || (nm === byNm && d < bd)) { bd = d; best = a; byNm = nm; }
+    }
+    let pick = best && (byNm || bd <= max) ? best.name : null;
+    if (pick && state.newestOf.has(pick)) pick = state.newestOf.get(pick);
+    if (pick) assignImage(img.name, pick); else if (!state.assign.has(img.name)) state.assign.set(img.name, null);
+  }
+  save(); render();
+}
+
+// ---------------------------------------------------------------- version groups (grouping only changes the view, never your pairs)
+function nameSim(a, b) {
+  const ta = new Set(tokens(a.name)), tb = tokens(b.name);
+  return !ta.size || !tb.length ? 0 : tb.filter((w) => ta.has(w)).length / Math.min(ta.size, tb.length);
+}
+const newestFirst = (x, y) => (t(y) - t(x)) || (y.size - x.size);
+function computeGroups() {
+  state.groups = []; state.older = new Set(); state.newestOf = new Map(); state.simTo = new Map();
+  if (!$('#groupChk').checked) return;
+  const A = audioFiles().filter((a) => state.feat.has(a.name)), thr = Number($('#simThr').value) || 0.82;
+  const parent = new Map(A.map((a) => [a.name, a.name]));
+  const find = (x) => { while (parent.get(x) !== x) { parent.set(x, parent.get(parent.get(x))); x = parent.get(x); } return x; };
+  const pair = new Map();
+  for (let i = 0; i < A.length; i++) for (let j = i + 1; j < A.length; j++) {
+    const fa = state.feat.get(A[i].name), fb = state.feat.get(A[j].name);
+    if (Math.min(fa.dur, fb.dur) / Math.max(fa.dur, fb.dur) < 0.45) continue;
+    const r = WCAnalyze.similarity(fa, fb), ns = nameSim(A[i], A[j]), score = 0.85 * r.score + 0.15 * ns;
+    pair.set(A[i].name + '\0' + A[j].name, { score, parts: r.parts, ns });
+    if (score >= thr) parent.set(find(A[i].name), find(A[j].name));
+  }
+  const groups = new Map();
+  for (const a of A) { const g = find(a.name); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(a); }
+  for (const m of groups.values()) {
+    if (m.length < 2) continue;
+    m.sort(newestFirst);
+    state.groups.push(m);
+    for (const x of m.slice(1)) {
+      state.older.add(x.name); state.newestOf.set(x.name, m[0].name);
+      state.simTo.set(x.name, pair.get(x.name + '\0' + m[0].name) || pair.get(m[0].name + '\0' + x.name) || null);
+    }
+  }
+}
+const recompute = () => { computeGroups(); render(); save(); };
+
+// ---------------------------------------------------------------- sorting / filtering
+function sortValue(a) {
+  const f = state.feat.get(a.name);
+  switch ($('#sortSel').value) {
+    case 'name': return titleOf(a).toLowerCase();
+    case 'len': return f ? f.dur : 1e9;
+    case 'bpm': return f ? f.bpm : 1e9;
+    case 'bitrate': return -(avgKbps(a) || 0);
+    case 'size': return -a.size;
+    case 'key': return f ? camelotSort(f.keyIdx) : 1e9;
+    case 'tag': return tagsOf(a).slice().sort()[0]?.toLowerCase() ?? '￿';
+    default: return -t(a);
+  }
+}
+const cmp = (x, y) => (typeof x === 'string' ? x.localeCompare(y) : x - y);
+function matches(a) {
+  const show = $('#showSel').value;
+  if (show === 'new' && state.imported.has(a.name)) return false;
+  if (show === 'done' && !state.imported.has(a.name)) return false;
+  const q = $('#qBox').value.trim().toLowerCase(), tag = $('#tagFilter').value, f = state.feat.get(a.name);
+  if (tag === '__none' && tagsOf(a).length) return false;
+  if (tag && tag !== '__none' && !tagsOf(a).includes(tag)) return false;
+  if (!q) return true;
+  return `${a.name} ${titleOf(a)} ${artistOf(a)} ${tagsOf(a).join(' ')} ${f ? f.key + ' ' + camelot(f.keyIdx) + ' ' + f.bpm : ''}`.toLowerCase().includes(q);
+}
+function refreshTagUI() {
+  const all = new Map();
+  for (const a of audioFiles()) for (const g of tagsOf(a)) all.set(g, (all.get(g) || 0) + 1);
+  const cur = $('#tagFilter').value;
+  $('#tagFilter').innerHTML = `<option value="">All</option><option value="__none">Untagged</option>` + [...all.entries()].sort().map(([g, n]) => `<option value="${esc(g)}">${esc(g)} (${n})</option>`).join('');
+  $('#tagFilter').value = [...$('#tagFilter').options].some((o) => o.value === cur) ? cur : '';
+  $('#tagList').innerHTML = [...all.keys()].sort().map((g) => `<option value="${esc(g)}">`).join('');
+}
+
+// ---------------------------------------------------------------- rendering
+function render() {
+  const A = audioFiles(), I = imageFiles(), maxMb = Number($('#maxMb').value) * 1048576;
+  const unpaired = I.filter((im) => !state.assign.get(im.name) || !byName(state.assign.get(im.name)));
+  refreshTagUI();
+
+  const options = (img) => {
+    const rank = (x) => Math.abs(t(x) - t(img)) - (nameMatch(x, img) ? 1e15 : 0);
+    const near = [...A].sort((x, y) => rank(x) - rank(y)).slice(0, 25);
+    return `<option value="">Assign to song…</option>` + near.map((a) => `<option value="${esc(a.name)}">${nameMatch(a, img) ? '★ ' : ''}${esc(titleOf(a).slice(0, 34))} (${fmtDelta(t(img) - t(a))})</option>`).join('');
+  };
+  const thumbAssigned = (img, a, i) => `<div class="thumb">
+      <div class="img"><img loading="lazy" decoding="async" src="${url(img.name)}" alt=""><span class="badge${i === 0 ? ' cover' : ''}">${i === 0 ? 'cover' : '#' + (i + 1)}</span>
+        <div class="tools"><button data-mv="-1" data-song="${esc(a.name)}" data-img="${esc(img.name)}" title="Earlier">◀</button><button data-rm="${esc(img.name)}" title="Unpair" class="danger">✕</button><button data-mv="1" data-song="${esc(a.name)}" data-img="${esc(img.name)}" title="Later">▶</button></div></div>
+      <div class="t"><b title="${esc(img.name)}">${esc(img.name)}</b>${fmtDate(t(img))} · ${fmtDelta(t(img) - t(a))}${nameMatch(a, img) ? ' · <span style="color:var(--ok)">name ✓</span>' : ''}</div></div>`;
+  const thumbFree = (img) => `<div class="thumb"><div class="img"><img loading="lazy" decoding="async" src="${url(img.name)}" alt=""></div>
+      <div class="t"><b title="${esc(img.name)}">${esc(img.name)}</b>${fmtDate(t(img))}</div><select data-free="${esc(img.name)}">${options(img)}</select></div>`;
+
+  const chipsFor = (a) => {
+    const f = state.feat.get(a.name);
+    if (!f) return techChips(a);
+    const newest = state.newestOf.get(a.name), nf = newest && state.feat.get(newest), sim = state.simTo.get(a.name), dd = nf ? f.dur - nf.dur : 0;
+    const tip = sim ? `length ${Math.round(sim.parts.dur * 100)}% · structure ${Math.round(sim.parts.seq * 100)}% · harmony ${Math.round(sim.parts.chroma * 100)}% · spectrum ${Math.round(sim.parts.ltas * 100)}% · key ${Math.round(sim.parts.key * 100)}% · tempo ${Math.round(sim.parts.bpm * 100)}% · name ${Math.round(sim.ns * 100)}%` : '';
+    return techChips(a) + `<span class="chip">${fmtDur(f.dur)}${nf ? ` <span class="dim">(${dd >= 0 ? '+' : '−'}${fmtDur(Math.abs(dd))} vs newest)</span>` : ''}</span>
+      <span class="chip">${f.bpm} BPM</span>
+      <span class="chip${f.keyConf < 0.45 ? ' dim' : ''}" title="key confidence ${f.keyConf}">${esc(f.key)} · ${camelot(f.keyIdx)}${f.keyConf < 0.45 ? '?' : ''}</span>
+      ${sim ? `<span class="chip match" title="${esc(tip)}">${Math.round(sim.score * 100)}% same song</span>` : ''}`;
+  };
+
+  const songRow = (a, tag) => {
+    const imgs = imgsOf(a.name), big = effSize(a) > maxMb, scr = scrambledOf(a);
+    const on = state.include.has(a.name) ? state.include.get(a.name) : !big && !state.older.has(a.name);
+    const title = titleOf(a), artist = artistOf(a), tags = tagsOf(a);
+    const done = state.imported.has(a.name);
+    return `<div class="song${on ? '' : ' off'}${done ? ' done' : ''}" data-song="${esc(a.name)}">
+      <div class="song-head">
+        <input type="checkbox" data-inc="${esc(a.name)}" ${on ? 'checked' : ''} title="Import this song">
+        <div class="fields"><input type="text" class="f-title" data-f="title" data-song="${esc(a.name)}" value="${esc(title)}" placeholder="Title"><input type="text" class="f-artist" data-f="artist" data-song="${esc(a.name)}" value="${esc(artist)}" placeholder="Artist"></div>
+        ${done ? '<span class="chip imported" title="Imported ' + esc(state.imported.get(a.name)) + '">✓ imported</span>' : ''}
+        ${tag === 'newest' ? '<span class="chip newest">NEWEST</span>' : tag === 'older' ? '<span class="chip older">older version</span>' : ''}
+        ${big ? '<span class="pill warn">large</span>' : ''}
+        ${imgs.length ? `<span class="pill ok">${imgs.length} artwork${imgs.length > 1 ? 's' : ''}</span>` : '<span class="pill">no artwork</span>'}
+        <label class="scr${scr ? ' on' : ''}" title="Hides this track from search: the name is shuffled and the file gets an opaque name"><input type="checkbox" data-scramble="${esc(a.name)}" ${scr ? 'checked' : ''}> 🔒 scramble name</label>
+        <span class="meta">${fmtDate(t(a))} · ${fmtMB(a.size)}${$('#convert').checked && a.ext === '.wav' ? ' → ~' + fmtMB(effSize(a)) + ' mp3' : ''}</span>
+      </div>
+      <div class="file" title="${esc(a.name)}">${esc(a.name)}</div>
+      <div class="player"><audio controls preload="none" src="${url(a.name)}"></audio></div>
+      ${scr ? `<div class="scr-prev" data-prev="${esc(a.name)}">publishes as: ${esc(scrambleText(title, a.name))}${artist ? ' — ' + esc(scrambleText(artist, a.name + '#a')) : ''}  ·  file ${esc(opaqueBase(a.name))}${a.ext === '.wav' && $('#convert').checked ? '.mp3' : a.ext}</div>` : ''}
+      <div class="row2">
+        <input type="text" class="f-tags" data-f="tags" data-song="${esc(a.name)}" list="tagList" value="${esc(tags.join(', '))}" placeholder="tags, comma separated">
+        <div class="chips">${tags.map((g) => `<span class="chip tag">${esc(g)}</span>`).join('')}${chipsFor(a)}</div>
+      </div>
+      <div class="thumbs">${imgs.map((im, i) => thumbAssigned(im, a, i)).join('')}<button class="addart" data-pick="${esc(a.name)}">＋ Choose artwork</button></div>
+    </div>`;
+  };
+
+  const inGroup = new Set(state.groups.flat().map((a) => a.name));
+  const blocks = [
+    ...state.groups.filter((m) => m.some(matches)).map((m) => ({ key: sortValue(m[0]), html: `<div class="group"><div class="group-head"><b>Same song? ${m.length} versions</b> newest first
+        <button class="small" data-keepnewest="${esc(m[0].name)}">Import only the newest</button><button class="small" data-keepall="${esc(m[0].name)}">Import all</button><button class="small" data-tonewest="${esc(m[0].name)}" title="Moves artwork of older versions onto the newest">Move artwork to newest</button></div>
+        ${m.map((a, i) => songRow(a, i === 0 ? 'newest' : 'older')).join('')}</div>` })),
+    ...A.filter((a) => !inGroup.has(a.name) && matches(a)).map((a) => ({ key: sortValue(a), html: songRow(a, '') })),
+  ].sort((x, y) => cmp(x.key, y.key));
+
+  const scrollY = window.scrollY;
+  $('#songs').innerHTML = blocks.map((b) => b.html).join('') || '<p class="empty">No songs match.</p>';
+  $('#unpaired').innerHTML = unpaired.map(thumbFree).join('');
+  window.scrollTo(0, scrollY);
+  $('#unCount').textContent = `${unpaired.length} of ${I.length} images`;
+  $('#info').textContent = `${state.folder} — ${A.length} audio files, ${I.length} images, ${I.length - unpaired.length} paired${state.groups.length ? `, ${state.groups.length} version groups (${state.older.size} older versions skipped by default)` : ''}. Everything is saved automatically.`;
+  updateMeter();
+}
+
+function selected() {
+  const redo = $('#reimport').checked;
+  return audioFiles().filter((a) => (redo || !state.imported.has(a.name))).filter((a) => state.include.has(a.name) ? state.include.get(a.name) : effSize(a) <= Number($('#maxMb').value) * 1048576 && !state.older.has(a.name))
+    .sort((x, y) => t(y) - t(x));
+}
+function updateMeter() {
+  const sel = selected(), bytes = sel.reduce((s, a) => s + effSize(a), 0);
+  const art = sel.reduce((s, a) => s + imgsOf(a.name).length, 0);
+  $('#meter').classList.toggle('over', bytes > 900 * 1048576);
+  $('#meter i').style.width = Math.min(100, bytes / (1024 * 1048576) * 100) + '%';
+  const done = state.imported.size;
+  $('#meterTxt').textContent = `${sel.length} to import · ${art} art · ${fmtMB(bytes)}${done ? ` · ${done} already imported` : ''}`;
+  $('#exportBtn').disabled = !sel.length;
+}
+
+// ---------------------------------------------------------------- artwork picker
+let pickSong = null;
+function openPicker(name) {
+  pickSong = name; $('#pickQ').value = '';
+  $('#modalTitle').textContent = `Artwork for “${titleOf(byName(name))}” – click to add / remove`;
+  $('#modal').classList.add('on'); renderPicker();
+}
+function renderPicker() {
+  const a = byName(pickSong), q = $('#pickQ').value.trim().toLowerCase();
+  const all = imageFiles().filter((im) => !q || im.name.toLowerCase().includes(q));
+  const rank = (im) => (state.assign.get(im.name) === pickSong ? 0 : !state.assign.get(im.name) ? 1 : 2) * 1e15 + Math.abs(t(im) - t(a));
+  all.sort((x, y) => rank(x) - rank(y));
+  $('#pickGrid').innerHTML = all.map((im) => {
+    const owner = state.assign.get(im.name), mine = owner === pickSong;
+    return `<button class="pick${mine ? ' sel' : ''}" data-pickimg="${esc(im.name)}"><img loading="lazy" decoding="async" src="${url(im.name)}" alt="">
+      ${mine ? '<em>✓</em>' : owner ? `<div class="other">on “${esc(titleOf(byName(owner) || { name: owner }).slice(0, 18))}”</div>` : ''}<span>${esc(im.name)} · ${fmtDelta(t(im) - t(a))}</span></button>`;
+  }).join('') || '<p class="empty">No images.</p>';
+}
+$('#pickQ').addEventListener('input', () => renderPicker());
+$('#modalDone').onclick = () => { $('#modal').classList.remove('on'); pickSong = null; render(); };
+$('#pickGrid').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-pickimg]'); if (!b) return;
+  const img = b.dataset.pickimg;
+  assignImage(img, state.assign.get(img) === pickSong ? null : pickSong);   // toggle; picking an image from another song moves it
+  renderPicker();
+});
+
+// ---------------------------------------------------------------- events
+document.addEventListener('input', (e) => {
+  const el = e.target, f = el.dataset && el.dataset.f;
+  if (f) {                                   // typing: update state only (no re-render, so the cursor never jumps)
+    const a = byName(el.dataset.song); if (!a) return;
+    if (f === 'tags') setMeta(a, { tags: el.value.split(',').map((x) => x.trim()).filter(Boolean) });
+    else setMeta(a, { [f]: el.value });
+    const prev = document.querySelector(`[data-prev="${CSS.escape(a.name)}"]`);
+    if (prev) prev.textContent = `publishes as: ${scrambleText(titleOf(a), a.name)}${artistOf(a) ? ' — ' + scrambleText(artistOf(a), a.name + '#a') : ''}  ·  file ${opaqueBase(a.name)}`;
+  } else if (el.id === 'qBox') render();
+});
+document.addEventListener('change', (e) => {
+  const el = e.target, d = el.dataset || {};
+  if (d.f === 'tags') { refreshTagUI(); render(); return; }
+  if (d.f) return;
+  if (d.free !== undefined) { if (el.value) assignImage(d.free, el.value); render(); }
+  else if (d.inc !== undefined) { state.include.set(d.inc, el.checked); save(); render(); }
+  else if (d.scramble !== undefined) { setMeta(byName(d.scramble), { scramble: el.checked }); render(); }
+  else if (el.id === 'groupChk' || el.id === 'simThr') recompute();
+  else if (['timeSrc', 'maxMb', 'convert', 'sortSel', 'tagFilter', 'showSel', 'reimport', 'maxDelta', 'optimize'].includes(el.id)) { save(); render(); }
+  else if (el.id === 'blurChk') { document.body.classList.toggle('blur', el.checked); save(); }
+});
+document.addEventListener('click', (e) => {
+  const d = e.target.dataset || {};
+  if (d.pick) openPicker(d.pick);
+  else if (d.mv) moveImg(d.song, d.img, Number(d.mv));
+  else if (d.rm) { assignImage(d.rm, null); render(); }
+  else if (d.keepnewest !== undefined || d.keepall !== undefined) {
+    const g = state.groups.find((m) => m[0].name === (d.keepnewest ?? d.keepall)); if (!g) return;
+    g.forEach((a, i) => state.include.set(a.name, d.keepall !== undefined ? true : i === 0)); save(); render();
+  } else if (d.tonewest !== undefined) {
+    const g = state.groups.find((m) => m[0].name === d.tonewest); if (!g) return;
+    for (const a of g.slice(1)) for (const im of imgsOf(a.name)) assignImage(im.name, g[0].name);
+    render();
+  }
+});
+$('#suggestBtn').onclick = () => suggestPairs();
+$('#resetBtn').onclick = () => {
+  if (!confirm('Forget ALL pairs (including the ones you made by hand) and start again from the suggestions?')) return;
+  state.assign.clear(); state.order.clear(); suggestPairs({ all: true });
+};
+
+// ---------------------------------------------------------------- autosave
+const SETTINGS = ['timeSrc', 'maxDelta', 'convert', 'maxMb', 'optimize', 'blurChk', 'groupChk', 'simThr', 'sortSel', 'tagFilter', 'showSel', 'reimport', 'qBox'];
+const getSettings = () => Object.fromEntries(SETTINGS.map((id) => { const el = $('#' + id); return [id, el.type === 'checkbox' ? el.checked : el.value]; }));
+const sessionBody = () => JSON.stringify({ v: 1, assign: [...state.assign], order: [...state.order], include: [...state.include], meta: [...state.meta], imported: [...state.imported], settings: getSettings() });
+let saveTimer, ready = false;
+function save() {
+  if (!ready) return;
+  clearTimeout(saveTimer);
+  $('#saved').textContent = 'Saving…'; $('#saved').className = 'saved busy';
+  saveTimer = setTimeout(async () => {
+    try { await fetch('/api/session', { method: 'POST', body: sessionBody() }); $('#saved').textContent = 'Progress saved ✓ ' + new Date().toLocaleTimeString(); $('#saved').className = 'saved'; }
+    catch { $('#saved').textContent = 'Could not save!'; }
+  }, 500);
+}
+addEventListener('beforeunload', () => { if (ready) navigator.sendBeacon('/api/session', sessionBody()); });
+
+function restore(s) {
+  const has = (n) => !!byName(n);
+  for (const [img, a] of s.assign || []) if (has(img)) state.assign.set(img, a && has(a) ? a : null);
+  for (const [a, list] of s.order || []) if (has(a)) state.order.set(a, list.filter(has));
+  for (const [a, v] of s.include || []) if (has(a)) state.include.set(a, v);
+  for (const [a, m] of s.meta || []) if (has(a)) state.meta.set(a, m);
+  for (const [a, d] of s.imported || []) if (has(a)) state.imported.set(a, d);
+  for (const [id, v] of Object.entries(s.settings || {})) { const el = $('#' + id); if (!el) continue; if (el.type === 'checkbox') el.checked = !!v; else el.value = v; }
+  document.body.classList.toggle('blur', $('#blurChk').checked);
+}
+
+// ---------------------------------------------------------------- export
+const log = (s) => { const l = $('#log'); l.classList.add('on'); l.textContent += s + '\n'; l.scrollTop = l.scrollHeight; };
+
+async function optimise(name) {
+  const blob = await (await fetch(url(name))).blob();
+  if (!$('#optimize').checked) return { blob, ext: name.split('.').pop().toLowerCase() };
+  const bmp = await createImageBitmap(blob), k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0, c.width, c.height);
+  return { blob: await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.88)), ext: 'jpg' };
+}
+const post = async (u, opts) => { const r = await (await fetch(u, { method: 'POST', ...opts })).json(); if (!r.ok) throw new Error(r.error || 'request failed'); return r; };
+
+$('#exportBtn').onclick = async () => {
+  const sel = selected();
+  $('#exportBtn').disabled = true; $('#log').textContent = '';
+  try {
+    const job = async (a, i) => {
+      const scr = scrambledOf(a), def = parseName(a.name);
+      log(`[${i + 1}/${sel.length}] ${scr ? '🔒 (scrambled) ' : ''}${a.name}`);
+      let r = await post('/api/copy-audio?name=' + encodeURIComponent(a.name) + ($('#convert').checked ? '&convert=1' : '') + (scr ? '&as=' + opaqueBase(a.name) : ''));
+      if (r.info) log('    ' + r.info);
+      const file = r.file;
+      for (const [n, im] of imgsOf(a.name).entries()) {
+        const { blob, ext } = await optimise(im.name);
+        r = await post(`/api/save-art?audio=${encodeURIComponent(file)}&n=${n}&ext=${ext}&orig=${encodeURIComponent(scr ? 'art' : im.name.split('/').pop())}`, { body: blob });
+        log(`    + artwork ${n + 1}: ${r.dest} (${fmtMB(blob.size)})`);
+      }
+      // names + tags (merged into index.json by the site build)
+      const title = titleOf(a), artist = artistOf(a), meta = {};
+      if (scr) { meta.title = scrambleText(title, a.name); meta.artist = artist ? scrambleText(artist, a.name + '#a') : ''; meta.scrambled = true; }
+      else { if (title !== def.title) meta.title = title; if (artist !== def.artist) meta.artist = artist; }
+      if (tagsOf(a).length) meta.tags = tagsOf(a);
+      await post('/api/save-meta', { body: JSON.stringify({ file, meta: Object.keys(meta).length ? meta : null }) });
+    };
+    let next = 0;
+    const lane = async () => { while (next < sel.length) { const i = next++; await job(sel[i], i); } };
+    const lanes = Math.max(1, Math.min(4, (state.cpus || 4) - 1));
+    log(`Importing ${sel.length} songs (${lanes} at a time) …`);
+    await Promise.all(Array.from({ length: lanes }, lane));
+    log('Building songs/index.json (precomputing waveform, spectrogram, BPM …)');
+    const b = await post('/api/build');
+    log(b.log); log('\nDone. Start the site with:  node tools/serve.mjs   then commit & push the songs/ folder.');
+    const when = new Date().toISOString().slice(0, 16).replace('T', ' ');
+    for (const a of sel) state.imported.set(a.name, when);
+    $('#reimport').checked = false; $('#showSel').value = 'new'; save(); render();
+  } catch (e) { log('ERROR: ' + e.message); }
+  $('#exportBtn').disabled = false;
+};
+
+// ---------------------------------------------------------------- analysis (resumes; results are cached on disk)
+let analysing = false;
+async function runAnalysis() {
+  if (analysing) return;
+  analysing = true; $('#anaBtn').disabled = true;
+  const todo = audioFiles().filter((a) => !state.feat.has(a.name)), total = audioFiles().length;
+  try {
+    for (const [i, a] of todo.entries()) {
+      $('#anaTxt').textContent = `Analysing ${total - todo.length + i + 1}/${total}: ${a.name.slice(0, 36)}`;
+      try {
+        const features = await WCAnalyze.analyseBuffer(await (await fetch(url(a.name))).arrayBuffer());
+        state.feat.set(a.name, features);
+        fetch('/api/analysis', { method: 'POST', body: JSON.stringify({ key: fkey(a), features }) });
+      } catch (e) { console.warn('analysis failed', a.name, e); }
+      if ((i + 1) % 15 === 0) recompute();
+    }
+  } finally { analysing = false; $('#anaBtn').disabled = false; }
+  $('#anaTxt').textContent = `Analysed ${state.feat.size}/${total} songs`;
+  recompute();
+}
+$('#anaBtn').onclick = runAnalysis;
+
+// ---------------------------------------------------------------- start
+Promise.all([fetch('/api/scan').then((r) => r.json()), fetch('/api/analysis').then((r) => r.json()), fetch('/api/session').then((r) => r.json()).catch(() => ({}))]).then(([d, cache, session]) => {
+  state.files = d.files; state.folder = d.folder; state.cpus = d.cpus;
+  for (const a of audioFiles()) if (cache[fkey(a)]) state.feat.set(a.name, cache[fkey(a)]);
+  const n = audioFiles().length;
+  $('#anaTxt').textContent = state.feat.size ? `${state.feat.size}/${n} songs analysed${state.feat.size < n ? ' – click “Analyse songs” to continue' : ''}` : 'Click “Analyse songs” to find versions of the same song';
+  const restored = session && session.v === 1;
+  if (restored) restore(session);
+  computeGroups();
+  ready = true;
+  if (!restored) suggestPairs({ all: true });          // first run only: suggestions for everything
+  else { for (const im of imageFiles()) if (!state.assign.has(im.name)) state.assign.set(im.name, null); render(); }
+  $('#saved').textContent = restored ? 'Restored your saved progress ✓' : 'Autosave on';
+  $('#saved').className = 'saved';
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>WaveCloud</title>
+  <meta name="description" content="WaveCloud – stream, preview and share tracks hosted on GitHub Pages.">
+  <meta name="theme-color" content="#ff5500">
+  <meta name="color-scheme" content="light dark">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="WaveCloud">
+  <link rel="modulepreload" href="js/app.js">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="app">
+
+  <header class="topbar">
+    <a class="brand" href="#/" aria-label="WaveCloud home">
+      <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#ff5500"/><g fill="#fff"><rect x="5" y="12" width="2.6" height="8" rx="1.3"/><rect x="9.6" y="8" width="2.6" height="16" rx="1.3"/><rect x="14.2" y="4.5" width="2.6" height="23" rx="1.3"/><rect x="18.8" y="9" width="2.6" height="14" rx="1.3"/><rect x="23.4" y="12.5" width="2.6" height="7" rx="1.3"/></g></svg>
+      <span>WaveCloud</span>
+    </a>
+    <form class="topsearch" id="bar-search" role="search">
+      <input id="q" type="search" placeholder="Search tracks, artists, playlists  ( / )" autocomplete="off" aria-label="Search">
+    </form>
+    <button class="icon-btn theme-btn" id="themeBtn" aria-label="Change theme" title="Change theme"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3a9 9 0 100 18 9 9 0 000-18zm0 16V5a7 7 0 010 14z"/></svg></button>
+  </header>
+
+  <aside class="side" aria-label="Navigation">
+    <a class="side-link" data-nav="home" href="#/"><svg class="ic" viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg><span>Stream</span></a>
+    <a class="side-link" data-nav="search" href="#/search"><svg class="ic" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg><span>Search</span></a>
+    <a class="side-link" data-nav="library" href="#/library"><svg class="ic" viewBox="0 0 24 24"><path d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-1 9H9V9h10v2zm-4 4H9v-2h6v2zm4-8H9V5h10v2z"/></svg><span>Library</span></a>
+    <a class="side-link" data-nav="likes" href="#/likes"><svg class="ic" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg><span>Likes</span></a>
+    <div class="side-sep">Playlists</div>
+    <div id="side-pl"></div>
+    <div class="side-foot">Space play · ←/→ seek · B bass · S spectrogram</div>
+  </aside>
+
+  <main id="view" tabindex="-1"><div class="loading">Loading…</div></main>
+
+  <!-- Persistent player: mini bar on mobile, full-width bar on desktop -->
+  <div id="bar" class="bar" role="region" aria-label="Player">
+    <canvas class="bar-bg" id="barBg" aria-hidden="true"></canvas>
+    <canvas class="bar-mini-wave" id="barMini" aria-hidden="true"></canvas>
+    <div class="bar-progress"><i></i></div>
+    <button class="bar-open" data-act="open-sheet" aria-label="Open player">
+      <span class="bar-art"></span>
+      <span class="bar-text"><b class="bar-title"></b><span class="bar-artist"></span></span>
+    </button>
+    <div class="bar-controls">
+      <button class="icon-btn desk" data-act="shuffle" aria-label="Shuffle"></button>
+      <button class="icon-btn desk" data-act="prev" aria-label="Previous"><svg class="ic" viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg></button>
+      <button class="icon-btn play-btn" data-act="toggle" aria-label="Play"></button>
+      <button class="icon-btn" data-act="next" aria-label="Next"><svg class="ic" viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg></button>
+      <button class="icon-btn desk" data-act="repeat" aria-label="Repeat"></button>
+    </div>
+    <div class="bar-wave desk">
+      <span class="t-cur">0:00</span>
+      <canvas id="barWave" aria-label="Seek"></canvas>
+      <span class="t-dur">–:––</span>
+    </div>
+    <div class="bar-right desk">
+      <button class="bass-btn" data-act="bass" aria-pressed="false" title="Bass Boost (B)"><svg class="ic" viewBox="0 0 24 24"><path d="M3 10v4h2v-4H3zm4-3v10h2V7H7zm4-4v18h2V3h-2zm4 4v10h2V7h-2zm4 3v4h2v-4h-2z"/></svg><span>Bass</span></button>
+      <button class="icon-btn" data-act="mute" aria-label="Mute"></button>
+      <input id="vol" class="vol" type="range" min="0" max="1" step="0.01" aria-label="Volume">
+      <button class="icon-btn" data-act="open-sheet" aria-label="Expand player"><svg class="ic" viewBox="0 0 24 24"><path d="M7.41 15.41L12 10.83l4.59 4.58L18 14l-6-6-6 6z"/></svg></button>
+    </div>
+  </div>
+
+  <nav class="tabbar" aria-label="Main">
+    <a data-nav="home" href="#/"><svg class="ic" viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg><span>Home</span></a>
+    <a data-nav="search" href="#/search"><svg class="ic" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg><span>Search</span></a>
+    <a data-nav="library" href="#/library"><svg class="ic" viewBox="0 0 24 24"><path d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-1 9H9V9h10v2zm-4 4H9v-2h6v2zm4-8H9V5h10v2z"/></svg><span>Library</span></a>
+  </nav>
+
+  <!-- Full player: artwork fills the screen, only a zoomed window of the waveform scrolls under a fixed playhead -->
+  <section id="sheet" class="sheet" aria-hidden="true" aria-label="Now playing">
+    <canvas id="sheetBg" class="sheet-bg" aria-hidden="true"></canvas>
+    <canvas id="sheetDisco" class="sheet-disco" aria-hidden="true"></canvas>
+    <div class="disco-top"><div id="discoBpm" class="disco-bpm" aria-hidden="true"></div><button id="discoLink" class="disco-link" title="Bass Boost pumps with the kick">Bass link · on</button></div>
+    <header class="sheet-head">
+      <button class="icon-btn" data-act="close-sheet" aria-label="Close player"><svg class="ic" viewBox="0 0 24 24"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/></svg></button>
+      <span>Now playing</span>
+      <button class="icon-btn queue-toggle" data-act="queue-toggle" aria-label="Queue"><svg class="ic" viewBox="0 0 24 24"><path d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></svg></button>
+    </header>
+    <div class="sheet-body">
+      <div class="sheet-main">
+        <div class="sheet-info"><a class="s-title" href="#/"></a><p class="s-artist"></p></div>
+        <div class="s-tabs" role="tablist"><button role="tab" data-stage="wave" class="on">Waveform</button><button role="tab" data-stage="spec">Spectrogram</button><button role="tab" data-stage="disco">Disco</button></div>
+        <div class="s-wave"><canvas id="sheetWave" aria-label="Drag to scrub"></canvas><div class="s-axis"></div><div class="s-msg"></div></div>
+        <div class="s-seek" id="sheetSeek" role="slider" aria-label="Seek"><i id="sheetSeekFill"></i></div>
+        <div class="s-times"><span class="t-cur">0:00</span><span class="t-left">–:––</span></div>
+        <div class="s-controls">
+          <button class="icon-btn" data-act="shuffle" aria-label="Shuffle"></button>
+          <button class="icon-btn big" data-act="prev" aria-label="Previous"><svg class="ic" viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg></button>
+          <button class="icon-btn play-big" data-act="toggle" aria-label="Play"></button>
+          <button class="icon-btn big" data-act="next" aria-label="Next"><svg class="ic" viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg></button>
+          <button class="icon-btn" data-act="repeat" aria-label="Repeat"></button>
+        </div>
+        <div class="s-extra">
+          <button class="chip like" data-act="like" data-bind="track-id" aria-label="Like"></button>
+          <button class="bass-btn" data-act="bass" aria-pressed="false" title="Bass Boost (B)"><svg class="ic" viewBox="0 0 24 24"><path d="M3 10v4h2v-4H3zm4-3v10h2V7H7zm4-4v18h2V3h-2zm4 4v10h2V7h-2zm4 3v4h2v-4h-2z"/></svg><span>Bass Boost</span></button>
+          <button class="chip" data-act="share" data-bind="track-id" aria-label="Share"></button>
+        </div>
+      </div>
+      <aside class="sheet-queue">
+        <h3>Up next</h3>
+        <ol id="queueList"></ol>
+      </aside>
+    </div>
+  </section>
+
+  <div id="modal" class="modal"></div>
+  <div id="toast" role="status" aria-live="polite"></div>
+</div>
+<noscript><p style="padding:2rem">WaveCloud needs JavaScript.</p></noscript>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

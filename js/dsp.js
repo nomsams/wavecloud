@@ -1,0 +1,165 @@
+// Audio analysis shared by the build step (Node, tools/build-manifest.mjs) and the browser fallback (spectro-worker.js).
+// DOM-free. Input: mono Float32Array + sample rate. Output (all small):
+//   spectro   log-frequency magnitude spectrogram, data[col*rows + row], row 0 = lowest frequency
+//   key       musical key (Krumhansl-Schmuckler on a chroma vector)
+//   bpm       tempo (70-180), beatOffset = time of a beat in seconds (beats at offset + k * 60/bpm), bpmConf
+//
+// The point of running this at build time: phones never have to decode a whole song just to draw a spectrogram.
+
+const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const MAJOR = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
+const MINOR = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
+
+function makeFFT(N, windowed = true) {
+  const cosT = new Float32Array(N / 2), sinT = new Float32Array(N / 2), rev = new Uint32Array(N), win = new Float32Array(N);
+  for (let i = 0; i < N / 2; i++) { cosT[i] = Math.cos((2 * Math.PI * i) / N); sinT[i] = -Math.sin((2 * Math.PI * i) / N); }
+  const bits = Math.log2(N);
+  let wsum = 0;
+  for (let i = 0; i < N; i++) {
+    let r = 0, x = i;
+    for (let b = 0; b < bits; b++) { r = (r << 1) | (x & 1); x >>= 1; }
+    rev[i] = r;
+    win[i] = windowed ? 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (N - 1)) : 1;
+    wsum += win[i];
+  }
+  const re = new Float32Array(N), im = new Float32Array(N);
+  return {
+    N, norm: (wsum * wsum) / 4, re, im,
+    /** windowed FFT of x[start .. start+N) into re/im */
+    run(x, start) {
+      for (let i = 0; i < N; i++) { const s = start + i; re[rev[i]] = s >= 0 && s < x.length ? x[s] * win[i] : 0; im[rev[i]] = 0; }
+      for (let size = 2; size <= N; size <<= 1) {
+        const half = size >> 1, step = N / size;
+        for (let i = 0; i < N; i += size) {
+          for (let j = 0, k = 0; j < half; j++, k += step) {
+            const a = i + j, b = a + half;
+            const tr = re[b] * cosT[k] - im[b] * sinT[k], ti = re[b] * sinT[k] + im[b] * cosT[k];
+            re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti;
+          }
+        }
+      }
+    },
+  };
+}
+
+function pearson(a, b) {
+  const n = a.length; let ma = 0, mb = 0;
+  for (let i = 0; i < n; i++) { ma += a[i]; mb += b[i]; }
+  ma /= n; mb /= n;
+  let num = 0, da = 0, db = 0;
+  for (let i = 0; i < n; i++) { const x = a[i] - ma, y = b[i] - mb; num += x * y; da += x * x; db += y * y; }
+  return da && db ? num / Math.sqrt(da * db) : 0;
+}
+
+function detectKey(chroma) {
+  let best = -2, idx = 0;
+  for (let t = 0; t < 12; t++) {
+    const maj = MAJOR.map((_, i) => MAJOR[(i - t + 12) % 12]), min = MINOR.map((_, i) => MINOR[(i - t + 12) % 12]);
+    const cM = pearson(chroma, maj), cm = pearson(chroma, min);
+    if (cM > best) { best = cM; idx = t; }
+    if (cm > best) { best = cm; idx = 12 + t; }
+  }
+  return { idx, name: NOTES[idx % 12] + (idx >= 12 ? ' minor' : ' major'), conf: Math.round(best * 100) / 100 };
+}
+
+/** Spectrogram + chroma in one FFT pass. */
+function spectrogramPass(x, sr, cols, rows, onProgress) {
+  const N = 4096, fft = makeFFT(N), len = x.length, hop = len / cols;
+  const fmin = 40, fmax = Math.min(16000, sr * 0.49), ratio = fmax / fmin;
+  const lo = new Float32Array(rows), hi = new Float32Array(rows);
+  for (let r = 0; r < rows; r++) {
+    lo[r] = (fmin * Math.pow(ratio, (r - 0.5) / (rows - 1)) * N) / sr;
+    hi[r] = (fmin * Math.pow(ratio, (r + 0.5) / (rows - 1)) * N) / sr;
+  }
+  const kLo = Math.ceil((65 * N) / sr), kHi = Math.floor((2000 * N) / sr);
+  const pc = new Int8Array(N / 2);
+  for (let k = kLo; k <= kHi; k++) pc[k] = ((Math.round(12 * Math.log2((k * sr) / N / 440) + 69) % 12) + 12) % 12;
+  const data = new Uint8Array(cols * rows), pw = new Float32Array(N / 2 + 1), chroma = new Float64Array(12), fr = new Float64Array(12);
+  const FLOOR = -95, CEIL = -25;
+  let used = 0;
+  for (let c = 0; c < cols; c++) {
+    fft.run(x, Math.round((c + 0.5) * hop - N / 2));
+    fr.fill(0);
+    for (let k = 0; k <= N / 2; k++) {
+      pw[k] = fft.re[k] * fft.re[k] + fft.im[k] * fft.im[k];
+      if (k >= kLo && k <= kHi) fr[pc[k]] += Math.sqrt(pw[k]);
+    }
+    let sum = 0;
+    for (let i = 0; i < 12; i++) sum += fr[i];
+    if (sum > 1e-6) { for (let i = 0; i < 12; i++) chroma[i] += fr[i] / sum; used++; }
+    const o = c * rows;
+    for (let r = 0; r < rows; r++) {
+      let p;
+      const a = lo[r], b = hi[r];
+      if (b - a < 1) { const m = (a + b) / 2, i = Math.floor(m), f = m - i; p = pw[i] * (1 - f) + pw[Math.min(i + 1, N / 2)] * f; }
+      else { const i0 = Math.max(0, Math.ceil(a)), i1 = Math.min(N / 2, Math.floor(b)); let s = 0, n = 0; for (let k = i0; k <= i1; k++) { s += pw[k]; n++; } p = n ? s / n : 0; }
+      const db = 10 * Math.log10(p / fft.norm + 1e-12);
+      data[o + r] = Math.max(0, Math.min(255, Math.round(((db - FLOOR) / (CEIL - FLOOR)) * 255)));
+    }
+    if (onProgress && c % 64 === 0) onProgress((c / cols) * 0.7);
+  }
+  for (let i = 0; i < 12; i++) chroma[i] /= used || 1;
+  return { spectro: { cols, rows, fmin, fmax, data }, key: detectKey(chroma) };
+}
+
+/** Tempo + beat grid from the onset envelope (low band weighted double, so kicks dominate). */
+function rhythmPass(x, sr, onProgress) {
+  const N = 1024, hop = 512, fft = makeFFT(N), frames = Math.floor((x.length - N) / hop);
+  if (frames < 300) return { bpm: 0, beatOffset: 0, bpmConf: 0 };
+  const fps = sr / hop, kLow = Math.floor((300 * N) / sr), kMax = Math.min(N / 2 - 1, Math.floor((5000 * N) / sr));
+  const env = new Float32Array(frames), prev = new Float32Array(N / 2);
+  for (let f = 0; f < frames; f++) {
+    fft.run(x, f * hop);
+    let flux = 0;
+    for (let k = 1; k <= kMax; k++) {
+      const m = Math.sqrt(fft.re[k] * fft.re[k] + fft.im[k] * fft.im[k]), d = m - prev[k];
+      if (d > 0) flux += k < kLow ? 2 * d : d;
+      prev[k] = m;
+    }
+    env[f] = Math.sqrt(flux);
+    if (onProgress && f % 2000 === 0) onProgress(0.7 + (f / frames) * 0.3);
+  }
+  // remove the slow trend (0.5 s moving average) and keep only positive peaks
+  const w = Math.max(2, Math.round(fps * 0.5)), pre = new Float64Array(frames + 1);
+  for (let i = 0; i < frames; i++) pre[i + 1] = pre[i] + env[i];
+  for (let i = 0; i < frames; i++) {
+    const a = Math.max(0, i - w), b = Math.min(frames, i + w), m = (pre[b] - pre[a]) / (b - a);
+    env[i] = Math.max(0, env[i] - m);
+  }
+  // autocorrelation over the beat range 70-180 BPM
+  const lmin = Math.floor((60 * fps) / 180), lmax = Math.ceil((60 * fps) / 70);
+  const ac = new Float64Array(lmax + 2);
+  let zero = 0;
+  for (let i = 0; i < frames; i++) zero += env[i] * env[i];
+  if (!zero) return { bpm: 0, beatOffset: 0, bpmConf: 0 };
+  for (let lag = lmin - 1; lag <= lmax + 1; lag++) { let s = 0; for (let i = 0; i + lag < frames; i++) s += env[i] * env[i + lag]; ac[lag] = s / zero; }
+  let best = lmin;
+  for (let l = lmin; l <= lmax; l++) if (ac[l] > ac[best]) best = l;
+  const half = Math.round(best / 2);
+  if (half >= lmin && ac[half] >= 0.85 * ac[best]) best = half;                 // prefer the beat over the bar
+  const a = ac[best - 1], b = ac[best], c = ac[best + 1], den = a - 2 * b + c;
+  const lag = den ? best + (0.5 * (a - c)) / den : best;
+  const bpm0 = (60 * fps) / lag;
+  // refine: pick the tempo + phase whose beat grid collects the most onset energy over the WHOLE song
+  let bestScore = -1, bestBpm = bpm0, bestPhase = 0, mean = 0;
+  for (let i = 0; i < frames; i++) mean += env[i];
+  mean /= frames;
+  for (let bpm = bpm0 - 1.5; bpm <= bpm0 + 1.5; bpm += 0.05) {
+    const P = (60 * fps) / bpm;
+    for (let ph = 0; ph < P; ph += 1) {
+      let s = 0, n = 0;
+      for (let t = ph; t < frames - 1; t += P) { const i = Math.floor(t), f = t - i; s += env[i] * (1 - f) + env[i + 1] * f; n++; }
+      s /= n;
+      if (s > bestScore) { bestScore = s; bestBpm = bpm; bestPhase = ph; }
+    }
+  }
+  return { bpm: Math.round(bestBpm * 100) / 100, beatOffset: Math.round(((bestPhase * hop + N / 2) / sr) * 1000) / 1000, bpmConf: Math.round((bestScore / (mean || 1)) * 100) / 100 };
+}
+
+export function analyzeAudio(x, sr, { cols, rows = 64, onProgress } = {}) {
+  const duration = x.length / sr;
+  cols = cols || Math.max(400, Math.min(4800, Math.round(duration * 10)));
+  const s = spectrogramPass(x, sr, cols, rows, onProgress);
+  const r = rhythmPass(x, sr, onProgress);
+  return { duration: Math.round(duration * 100) / 100, spectro: s.spectro, key: s.key, bpm: r.bpm, beatOffset: r.beatOffset, bpmConf: r.bpmConf };
+}
