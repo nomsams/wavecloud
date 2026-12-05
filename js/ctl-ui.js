@@ -293,6 +293,34 @@ export function initController({ player, loader, library, dj }) {
   const peakAt = (peaks, dur, t) => { const n = peaks.length, f = (t / dur) * n - 0.5, i = Math.floor(f), k = f - i; const a = peaks[clamp(i, 0, n - 1)] / 255, b = peaks[clamp(i + 1, 0, n - 1)] / 255; return a + (b - a) * k; };
 
   /**
+   * Colour of a detailed column from what is in it (like the Serato colour waveform): the spectral centre of low / mid / high picks the hue,
+   * red for bass and kicks, through yellow and green for the mids, to blue for hats and cymbals. A brighter core grows with the bass.
+   */
+  const detHue = (lo, mi, hi) => {
+    const a = 2 * lo * lo, b = mi * mi, c = hi * hi, s = a + b + c || 1;
+    return Math.round(((b * 0.5 + c) / s) * 215);
+  };
+  const drawCol = (c, x, mid, amp, wd, dcol, dim) => {
+    const v = Math.pow(dcol[0] / 255, 0.95) * amp, hue = detHue(dcol[1], dcol[2], dcol[3]);
+    c.fillStyle = 'hsl(' + hue + ',' + (dim ? 50 : 85) + '%,' + (dim ? 27 : 46) + '%)'; c.fillRect(x, mid - v, wd, 2 * v);                  // the whole sound
+    const q = v * (0.22 + 0.55 * dcol[1] / 255);                                                                                            // the core grows with the bass: kicks stand out
+    c.fillStyle = 'hsl(' + hue + ',' + (dim ? 55 : 90) + '%,' + (dim ? 38 : 66) + '%)'; c.fillRect(x, mid - q, wd, 2 * q);
+  };
+  /** strongest peak and the average [low, mid, high] of the detailed columns between t1 and t2 (a few are sampled when many fall in one pixel) */
+  const detMax = (det, t1, t2, out) => {
+    const i0 = Math.max(0, Math.floor(t1 * det.perSec) - 1), i1 = Math.min(det.cols - 1, Math.max(i0 + 2, Math.ceil(t2 * det.perSec)));
+    out[0] = out[1] = out[2] = out[3] = 0;
+    if (i0 > det.cols - 1) return false;
+    const st = Math.max(1, Math.ceil((i1 - i0 + 1) / 10)), dd = det.data;
+    let n = 0;
+    for (let i = i0; i <= i1; i += st) { const o = i * 4; if (dd[o] > out[0]) out[0] = dd[o]; out[1] += dd[o + 1]; out[2] += dd[o + 2]; out[3] += dd[o + 3]; n++; }
+    out[1] /= n; out[2] /= n; out[3] /= n;
+    return true;
+  };
+  const SEC = { i: ['INTRO', '#6aa9ff'], d: ['MAIN', '#ff5a5a'], m: ['MELODY', '#b58cff'], b: ['BREAK', '#3ddc84'], o: ['OUTRO', '#ffb347'] };
+  const dcol = [0, 0, 0, 0];
+
+  /**
    * the scrolling waveform of a deck: `wz` seconds around the playhead (zoomable), the beat grid, cue points, loop, and the whole song underneath.
    * With OVL on, the other deck's waveform (and its beat ticks) is drawn over it, each song at its own speed, so you can see the kicks of the
    * song you are cueing in against the one that plays.
@@ -309,7 +337,15 @@ export function initController({ player, loader, library, dj }) {
     const ovH = 16 * r, top = 26 * r, mid = top + (h - ovH - top) / 2, amp = (h - ovH - top) / 2 * 0.95, ph = 0.4;
     const rate = d.el.playbackRate || 1, win = wz[d.i] * rate;                                 // seconds of the song across the window (wz is real time)
     const t0 = p - win * ph, tx = (t) => ((t - t0) / win) * w;
-    if (peaks) {
+    const det = loader.detail(d.track), mixi = d.mix;
+    const step = Math.max(1, Math.round(r)), bot = h - ovH;
+    if (det) {
+      for (let x = 0; x < w; x += step) {
+        const t = t0 + (x / w) * win;
+        if (t < 0 || t > dur || !detMax(det, t, t + (step / w) * win, dcol)) continue;
+        drawCol(c, x, mid, amp, step, dcol, x < w * ph);
+      }
+    } else if (peaks) {
       c.lineWidth = Math.max(1, r);
       for (let x = 0; x < w; x += 2 * r) {
         const t = t0 + (x / w) * win;
@@ -318,7 +354,7 @@ export function initController({ player, loader, library, dj }) {
         c.strokeStyle = x < w * ph ? col + '77' : col;
         c.beginPath(); c.moveTo(x, mid - v * amp); c.lineTo(x, mid + v * amp); c.stroke();
       }
-    } else { c.fillStyle = '#ffffff55'; c.font = `${11 * r}px sans-serif`; c.fillText('Loading waveform…', 12 * r, mid); }
+    } else { c.fillStyle = '#ffffff55'; c.font = (11 * r) + 'px sans-serif'; c.fillText('Loading waveform…', 12 * r, mid); }
     const g = d.grid(p);
     if (g) {
       const b0 = Math.ceil((t0 - g.o) / g.P), b1 = Math.floor((t0 + win - g.o) / g.P);
@@ -352,6 +388,29 @@ export function initController({ player, loader, library, dj }) {
         }
       }
     }
+    // what is happening in the song: the parts (intro, main, melody, break, outro) as a ribbon, drops, and how long until the next part
+    if (mixi?.secs?.length) {
+      const secs = mixi.secs;
+      c.font = '600 ' + (8 * r) + 'px sans-serif'; c.textBaseline = 'top';
+      for (let n = 0; n < secs.length; n++) {
+        const s0 = n === 0 ? 0 : secs[n][0], s1 = n + 1 < secs.length ? secs[n + 1][0] : dur;
+        if (s1 < t0 || s0 > t0 + win) continue;
+        const x0 = tx(s0), x1 = tx(s1), info = SEC[secs[n][1]] || SEC.d;
+        c.fillStyle = info[1] + 'cc'; c.fillRect(Math.max(0, x0), top, Math.min(w, x1) - Math.max(0, x0) - r, 3 * r);
+        if (x1 - Math.max(0, x0) > 46 * r) { c.fillStyle = info[1]; c.fillText(info[0], Math.max(x0, 0) + 3 * r, top + 5 * r); }
+      }
+      for (const t of mixi.drops || []) if (t >= t0 && t <= t0 + win) {
+        const x = tx(t); c.fillStyle = '#ff5a5a'; c.beginPath(); c.moveTo(x - 4 * r, bot - 8 * r); c.lineTo(x + 4 * r, bot - 8 * r); c.lineTo(x, bot - 1 * r); c.fill();
+        c.fillStyle = '#ffd0d0'; c.fillText('DROP', x + 5 * r, bot - 10 * r);
+      }
+      let cur = 0; while (cur + 1 < secs.length && secs[cur + 1][0] <= p) cur++;
+      const nx = secs[cur + 1], bar = g ? 4 * g.P : (mixi.bpm ? 240 / mixi.bpm : 0);
+      if (nx && bar) {
+        const nb = Math.round((nx[0] - p) / bar), nm = (SEC[nx[1]] || SEC.d)[0];
+        if (nb >= 1 && nb <= 64) { c.textAlign = 'left'; c.fillStyle = '#ffffffcc'; c.font = '600 ' + (9 * r) + 'px sans-serif'; c.fillText(nm + ' in ' + nb + (nb === 1 ? ' bar' : ' bars'), 4 * r, bot - 11 * r); c.textAlign = 'left'; }
+      }
+      c.textBaseline = 'alphabetic';
+    }
     if (d.loop) { c.fillStyle = '#3ddc8433'; c.fillRect(tx(d.loop.a), top, tx(d.loop.b) - tx(d.loop.a), h - ovH - top); }
     const mark = (t, color) => { if (t == null || t < t0 || t > t0 + win) return; const x = tx(t); c.fillStyle = color; c.beginPath(); c.moveTo(x - 5 * r, top); c.lineTo(x + 5 * r, top); c.lineTo(x, top + 8 * r); c.fill(); c.fillRect(x - 0.5 * r, top, r, h - ovH - top); };
     mark(d.cue, '#ff9a1f');
@@ -360,7 +419,17 @@ export function initController({ player, loader, library, dj }) {
     // overview of the whole song
     const oy = h - ovH + 2 * r, oh = ovH - 4 * r;
     c.fillStyle = '#ffffff12'; c.fillRect(0, oy, w, oh);
-    if (peaks) { const n = peaks.length; for (let x = 0; x < w; x += 2 * r) { const v = peaks[Math.floor((x / w) * n)] / 255; c.fillStyle = col + '88'; c.fillRect(x, oy + oh * (1 - v), r, oh * v); } }
+    if (det) {
+      for (let x = 0; x < w; x += step) {
+        if (!detMax(det, (x / w) * dur, ((x + step) / w) * dur, dcol)) continue;
+        const v = Math.pow(dcol[0] / 255, 0.95) * (oh - 3 * r);
+        c.fillStyle = 'hsl(' + detHue(dcol[1], dcol[2], dcol[3]) + ',85%,50%)'; c.fillRect(x, oy + oh - 3 * r - v, step, v);
+      }
+    } else if (peaks) { const n = peaks.length; for (let x = 0; x < w; x += 2 * r) { const v = peaks[Math.floor((x / w) * n)] / 255; c.fillStyle = col + '88'; c.fillRect(x, oy + oh * (1 - v), r, oh * v); } }
+    if (mixi?.secs?.length) for (let n = 0; n < mixi.secs.length; n++) {
+      const s0 = n === 0 ? 0 : mixi.secs[n][0], s1 = n + 1 < mixi.secs.length ? mixi.secs[n + 1][0] : dur;
+      c.fillStyle = (SEC[mixi.secs[n][1]] || SEC.d)[1]; c.fillRect((s0 / dur) * w, oy + oh - 2.5 * r, Math.max(r, ((s1 - s0) / dur) * w - r), 2.5 * r);
+    }
     d.hot.forEach((t, n) => { if (t != null) { c.fillStyle = HOT[n]; c.fillRect((t / dur) * w, oy, 2 * r, oh); } });
     c.fillStyle = '#fff'; c.fillRect((p / dur) * w - r, oy - r, 2 * r, oh + 2 * r);
   }

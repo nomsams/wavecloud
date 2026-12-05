@@ -2,6 +2,14 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '2.7.0', date: '2026-12-05', title: 'DJ controller: detailed colour waveform',
+    items: [
+      'The controller waveforms are now much more detailed: 100 columns per second instead of a few, coloured by what is in the sound. Bass and kick drums are red, vocals and synths green, hats and cymbals blue. A brighter core grows with the bass, so every kick stands out.',
+      'Small info on the waveform: a ribbon with the parts of the song (INTRO, MAIN, MELODY, BREAK, OUTRO), DROP markers, and a counter in the corner (for example BREAK in 8 bars). The overview strip at the bottom has the same colours and the same part ribbon.',
+      'All songs were analysed again to add the detail. Songs from this device (without precomputed data) keep the simple waveform.',
+    ],
+  },
+  {
     v: '2.6.0', date: '2026-12-05', title: 'Auto-DJ: bass swap with jerks, pre-roll buttons',
     items: [
       'New Auto-DJ transition, in the Auto-DJ of the player and in AUTO on the controller: the next song is queued in with its bass removed, then the bass is handed over at the swap. Before the drop the incoming song grabs the bass for a split second a few times (three patterns: accelerating, breathing, stutter), with a sudden lift of its level, then takes over for good. After the drop the outgoing song takes the bass back for a beat or two, then it is gone and every knob returns to normal.',

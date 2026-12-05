@@ -20,6 +20,7 @@ export class Loader extends EventTarget {
     this.analyses = new Map();  // trackId -> Promise<{peaks,duration,spectro}|null>
     this.pre = new Map();       // trackId -> Promise<wcdata|null>
     this.peaksNow = new Map();  // trackId -> Uint8Array   (sync lookup for rendering)
+    this.detailNow = new Map(); // trackId -> detailed waveform (100 columns / s, [peak, low, mid, high]) for the DJ controller
     this.spectroNow = new Map();// trackId -> spectro      (sync lookup, a few recent ones)
     this.progress = new Map();  // trackId -> 0..1
   }
@@ -56,6 +57,9 @@ export class Loader extends EventTarget {
     this.emit('peaks', { track });
   }
 
+  /** the detailed waveform of a track, once its .wcdata has been loaded (null before / when there is none) */
+  detail(track) { return this.detailNow.get(track.id) || null; }
+
   // ---------------------------------------------------------------- precomputed data (.wcdata)
   precomputed(track) {
     if (!track.dataUrl) return Promise.resolve(null);
@@ -66,6 +70,7 @@ export class Loader extends EventTarget {
       const wc = await decodeWC(await r.arrayBuffer());
       this.setPeaks(track, wc.peaks, wc.header.duration);
       this.rememberSpectro(track.id, wc.spectro);
+      if (wc.detail) { this.detailNow.delete(track.id); this.detailNow.set(track.id, wc.detail); while (this.detailNow.size > 4) this.detailNow.delete(this.detailNow.keys().next().value); }
       track.bpm = wc.header.bpm; track.beatOffset = wc.header.beatOffset; track.keyName = wc.header.key;
       this.emit('pre', { track });
       return wc;

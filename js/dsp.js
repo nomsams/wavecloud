@@ -329,10 +329,36 @@ export function loudnessDb(x, sr) {
   return n ? Math.round(10 * Math.log10(sum / n) * 10) / 10 : -60;
 }
 
+/**
+ * Detailed waveform for the DJ controller: 100 columns per second, 4 bytes each: [peak, low, mid, high], 0..255.
+ * The bands come from simple filters (low < 150 Hz, high > 2.5 kHz, the rest is mid); every band is scaled by its own 99th percentile and
+ * compressed, so the colour shows what is in the song (kick and bass red, vocals / synths green, hats and cymbals blue) whatever the mastering.
+ */
+export function detailPass(x, sr, perSec = 100) {
+  const n = Math.max(1, Math.ceil((x.length / sr) * perSec)), k = perSec / sr;
+  const aL = 1 - Math.exp((-2 * Math.PI * 150) / sr), aH = 1 - Math.exp((-2 * Math.PI * 2500) / sr);
+  const pk = new Float32Array(n), lo = new Float32Array(n), mi = new Float32Array(n), hi = new Float32Array(n);
+  let l1 = 0, l2 = 0, h1 = 0, h2 = 0;
+  for (let i = 0; i < x.length; i++) {
+    const v = x[i];
+    l1 += aL * (v - l1); l2 += aL * (l1 - l2);
+    h1 += aH * (v - h1); h2 += aH * (h1 - h2);
+    const c = Math.floor(i * k), hp = v - h2, md = h2 - l2;
+    const a = v < 0 ? -v : v, b = l2 < 0 ? -l2 : l2, m = md < 0 ? -md : md, h = hp < 0 ? -hp : hp;
+    if (a > pk[c]) pk[c] = a; if (b > lo[c]) lo[c] = b; if (m > mi[c]) mi[c] = m; if (h > hi[c]) hi[c] = h;
+  }
+  const out = new Uint8Array(n * 4);
+  [pk, lo, mi, hi].forEach((arr, ch) => {
+    const s = Array.from(arr).sort((p, q) => p - q), p99 = s[Math.floor(s.length * 0.99)] || s[s.length - 1] || 1e-6;
+    for (let c = 0; c < n; c++) out[c * 4 + ch] = Math.round(255 * Math.pow(Math.min(1, arr[c] / p99), 0.65));
+  });
+  return { perSec, cols: n, data: out };
+}
+
 export function analyzeAudio(x, sr, { cols, rows = 64, onProgress } = {}) {
   const duration = x.length / sr;
   cols = cols || Math.max(400, Math.min(4800, Math.round(duration * 10)));
   const s = spectrogramPass(x, sr, cols, rows, onProgress);
   const r = rhythmPass(x, sr, onProgress);
-  return { duration: Math.round(duration * 100) / 100, spectro: s.spectro, key: s.key, bpm: r.bpm, beatOffset: r.beatOffset, bpmConf: r.bpmConf, dIn: r.dIn, dOut: r.dOut, gridOk: r.gridOk, gridMs: r.gridMs, rmsDb: loudnessDb(x, sr) };
+  return { duration: Math.round(duration * 100) / 100, spectro: s.spectro, key: s.key, bpm: r.bpm, beatOffset: r.beatOffset, bpmConf: r.bpmConf, dIn: r.dIn, dOut: r.dOut, gridOk: r.gridOk, gridMs: r.gridMs, rmsDb: loudnessDb(x, sr), detail: detailPass(x, sr) };
 }

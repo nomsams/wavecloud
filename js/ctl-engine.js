@@ -234,7 +234,7 @@ export class Controller extends EventTarget {
     if (m) { const P = 60 / m.bpm, c = (m.bar0 + (m.dIn || 0)) % (4 * P); d.cue = c < 0 ? c + 4 * P : c; }
     d.hot = (Prefs.get('ctlCues') || {})[track.id]?.slice(0, 4) || [null, null, null, null];
     while (d.hot.length < 4) d.hot.push(null);
-    if (!this.loader.peaks(track)) this.loader.precomputed?.(track);
+    this.loader.precomputed?.(track);                                                       // peaks, and the detailed waveform
     this.emit('load', { i });
     this.record(i, 'load', track.id);
     return new Promise((res) => {

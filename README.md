@@ -64,6 +64,10 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
     beat grid onto your taps; the ◂ ▸ buttons in the waveform corner nudge the grid by 5 ms steps. Pinch (or − / +) zooms a waveform and *OVL* draws
     the other deck's waveform over it. **BPM − / +** change the grid tempo in 0.1 steps (hold to repeat) around the beat under the
     playhead. Saved per song. Hold a hot cue pad to remove it. Loop buttons are off by default (*Settings → Loop buttons*).
+  - **Detailed colour waveform**: `detailPass` in `js/dsp.js` stores 100 columns per second (peak, low, mid, high; low < 150 Hz, high > 2.5 kHz,
+    each band scaled by its own 99th percentile) at the end of every `.wcdata`. The deck waveform colours them like Serato (bass red, mids green, highs blue,
+    a brighter core that grows with the bass) and shows what happens in the song: a ribbon with intro / main / melody / break / outro, DROP markers
+    and a counter such as *BREAK in 8 bars* (from `mix.secs` / `mix.drops` in `js/mixinfo.js`). Songs without `.wcdata` keep the plain peak waveform.
   - **Kick-based sync**: the beat grid is fitted to the kick drum (a low-band transient followed by bass, `kickGrid` in `js/dsp.js`), so synced
     songs line their kicks up. It falls back to the spectral grid when a song has no clear kick pulse.
   - **Pre-roll** (⟲4 / ⟲8 / ⟲16 / ⟲32 under the hot cues): takes the point where the deck is (snapped to the beat grid), jumps that many beats before it and plays,
