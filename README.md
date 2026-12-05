@@ -56,8 +56,9 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
     **SYNC** (tempo + beat phase, half / double time), CUE, PLAY, 4 hot cues (saved per song), beat loops 1 / 2 / 4 / 8.
   - Mixer: GAIN, FILTER (one knob, low-pass / high-pass), HIGH / MID / LOW (LOW fully down = kill), meter and channel fader per deck,
     crossfader, master knob. Double tap resets a knob or fader. *LOAD* opens a track picker with *Best match* sorting by key and tempo.
-  - **TAP** (per deck): tap on the beat, 4 taps or more, and it works out the tempo (line fit, snapped to a round BPM when close) and, when the
-    analysis had no reliable grid, the beat position too. **BPM − / +** change the grid tempo in 0.1 steps (hold to repeat) around the beat under the
+  - **TAP** (per deck): tap on the beat, 4 taps or more, and it works out the tempo (robust line fit, snapped to a round BPM when close) and moves the
+    beat grid onto your taps; the ◂ ▸ buttons in the waveform corner nudge the grid by 5 ms steps. Pinch (or − / +) zooms a waveform and *OVL* draws
+    the other deck's waveform over it. **BPM − / +** change the grid tempo in 0.1 steps (hold to repeat) around the beat under the
     playhead. Saved per song. Hold a hot cue pad to remove it. Loop buttons are off by default (*Settings → Loop buttons*).
   - **Kick-based sync**: the beat grid is fitted to the kick drum (a low-band transient followed by bass, `kickGrid` in `js/dsp.js`), so synced
     songs line their kicks up. It falls back to the spectral grid when a song has no clear kick pulse.

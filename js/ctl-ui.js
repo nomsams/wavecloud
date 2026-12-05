@@ -29,7 +29,8 @@ export function initController({ player, loader, library, dj }) {
     return `<div class="a c-deckbg" ${pos(X, 38, 358, 402, `--c:${c}`)}></div>
       <div class="a c-wave" ${pos(X + 4, 42, 350, 100, `--c:${c}`)} data-ctl="wave" data-d="${i}"><canvas data-f="wave${i}"></canvas>
         <div class="c-wi"><b data-f="title${i}">Load a song</b><span data-f="info${i}"></span></div><div class="c-wt" data-f="time${i}"></div>
-        <div class="c-load" data-ctl="btn" data-a="load" data-d="${i}">LOAD</div></div>
+        <div class="c-load" data-ctl="btn" data-a="load" data-d="${i}">LOAD</div>
+        ${btn('c-wb', 'gridL', i, 178, 3, 24, 20, '◂')}${btn('c-wb', 'gridR', i, 204, 3, 24, 20, '▸')}${btn('c-wb', 'zout', i, 236, 3, 24, 20, '−')}${btn('c-wb', 'zin', i, 262, 3, 24, 20, '+')}</div>
       ${btn('c-sm', 'range', i, tx, Y0, 56, 26, '±8%')}
       <div class="a c-fd c-tempo" ${pos(tx, Y0 + 30, 56, 116)} data-ctl="fader" data-d="${i}" data-k="tempo" data-def="0.5" data-map="tempo"><u></u><i></i></div>
       ${btn('c-sm c-bend', 'bend-', i, tx, Y0 + 150, 27, 32, '−')}${btn('c-sm c-bend', 'bend+', i, tx + 29, Y0 + 150, 27, 32, '+')}
@@ -64,7 +65,7 @@ export function initController({ player, loader, library, dj }) {
       <div class="a c-meter h" ${pos(504, 13, 66, 10)} data-f="vuM"><i></i></div>
       <div class="a c-lab" ${pos(574, 12, 58, 14)}>CUE LVL</div>
       ${knob(-1, 'hp', '', 636, 0, 0.8, 46, 36).replace('<b></b>', '')}
-      ${btn('c-top-b', 'auto', -1, 690, 4, 82, 28, 'AUTO')}${btn('c-top-b c-rec', 'rec', -1, 776, 4, 82, 28, '● REC')}${btn('c-top-b', 'seq', -1, 862, 4, 82, 28, 'SEQ')}
+      ${btn('c-top-b', 'auto', -1, 690, 4, 82, 28, 'AUTO')}${btn('c-top-b c-rec', 'rec', -1, 776, 4, 82, 28, '● REC')}${btn('c-top-b', 'seq', -1, 862, 4, 82, 28, 'SEQ')}${btn('c-top-b c-ovl', 'ovl', -1, 948, 4, 48, 28, 'OVL')}
       ${deckHTML(0)}${deckHTML(1)}
       <div class="a c-mixbg" ${pos(362, 38, 276, 402)}></div>
       ${stripHTML(0)}${stripHTML(1)}
@@ -109,6 +110,7 @@ export function initController({ player, loader, library, dj }) {
       fEl('info' + d.i).textContent = t ? [m ? `${(m.bpm * d.el.playbackRate).toFixed(1)} BPM` : '', m && m.keyConf >= 0.5 ? camelotOf(m.key) : '', t.artist || ''].filter(Boolean).join(' · ') : '';
     }
     $('[data-a="auto"]', stage).classList.toggle('on', eng.auto.on);
+    $('[data-a="ovl"]', stage).classList.toggle('on', overlayOn);
     $('[data-a="split"]', stage).classList.toggle('on', eng.split);
     stage.classList.toggle('split', eng.split);
     $('[data-a="rec"]', stage).classList.toggle('on', eng.rec.on);
@@ -118,7 +120,8 @@ export function initController({ player, loader, library, dj }) {
   for (const t of ['state', 'load', 'rec', 'auto', 'seq']) eng.addEventListener(t, () => { if (!root.hidden) syncState(); });
 
   // ------------------------------------------------------------------ touch handling (every finger is its own pointer)
-  const touches = new Map();                                                                 // pointerId -> what it is doing
+  const touches = new Map();
+  const pinch = new Map();                                                                 // pointerId -> what it is doing
   const px = () => stage.getBoundingClientRect().width / 1000;
   stage.addEventListener('pointerdown', (e) => {
     const el = e.target.closest('[data-ctl]');
@@ -136,8 +139,10 @@ export function initController({ player, loader, library, dj }) {
       const dk = eng.decks[d];
       if (!dk?.track) return;
       const r = el.getBoundingClientRect(), over = (e.clientY - r.top) > r.height - 17 * px();
-      const tc = { kind, el, d, x: e.clientX, t0: dk.pos, w: r.width, over, moved: false, wasPlaying: dk.playing, last: 0, to: dk.pos };
+      const tc = { kind, el, d, x: e.clientX, t0: dk.pos, w: r.width, over, moved: false, wasPlaying: dk.playing, last: 0, to: dk.pos, px: e.clientX, py: e.clientY };
       touches.set(e.pointerId, tc);
+      const other = [...touches.values()].find((x) => x.kind === 'wave' && x.d === d && x !== tc && !x.over);
+      if (other && !over) { pinch.set(d, { dist0: Math.hypot(other.px - tc.px, other.py - tc.py) || 1, w0: wz[d], a: other, b: tc }); other.pinch = tc.pinch = true; return; }   // two fingers on one waveform: pinch to zoom
       if (over) { tc.to = clamp((e.clientX - r.left) / r.width, 0, 1) * dk.dur; tc.moved = true; if (tc.wasPlaying) eng.pause(d); eng.seek(d, tc.to, { quiet: true }); }
     } else if (kind === 'jog') {
       const r = el.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2, rad = Math.hypot(e.clientX - cx, e.clientY - cy) / (r.width / 2);
@@ -174,10 +179,13 @@ export function initController({ player, loader, library, dj }) {
       eng.set(tc.d, tc.key, tc.tempo ? v * 2 - 1 : v);
     } else if (tc.kind === 'wave') {
       const dk = eng.decks[tc.d], dx = e.clientX - tc.x;
+      tc.px = e.clientX; tc.py = e.clientY;
+      const pn = pinch.get(tc.d);
+      if (tc.pinch) { if (pn && pn.a.pinch && pn.b.pinch) wz[tc.d] = clamp(pn.w0 * pn.dist0 / (Math.hypot(pn.a.px - pn.b.px, pn.a.py - pn.b.py) || 1), 1.2, 40); return; }
       if (!tc.moved && Math.abs(dx) < 4 * px()) return;
       if (!tc.moved) { tc.moved = true; if (tc.wasPlaying) eng.pause(tc.d); }
       const dur = dk.dur || 1;
-      tc.to = clamp(tc.over ? ((e.clientX - tc.el.getBoundingClientRect().left) / tc.w) * dur : tc.t0 - (dx / tc.w) * 9, 0, dur);   // the waveform follows the finger (9 s across)
+      tc.to = clamp(tc.over ? ((e.clientX - tc.el.getBoundingClientRect().left) / tc.w) * dur : tc.t0 - (dx / tc.w) * wz[tc.d] * (dk.el.playbackRate || 1), 0, dur);   // the waveform follows the finger
       const now = performance.now();
       if (now - tc.last > 45) { tc.last = now; eng.seek(tc.d, tc.to, { quiet: true }); }
     } else if (tc.kind === 'jog') {
@@ -193,7 +201,7 @@ export function initController({ player, loader, library, dj }) {
     touches.delete(e.pointerId);
     tc.el.classList.remove('hold', 'down', 'scratch', 'bend');
     if ((tc.kind === 'knob' || tc.kind === 'fader') && !tc.moved) tc.el._tap = performance.now();
-    if (tc.kind === 'wave') { if (tc.moved) { eng.seek(tc.d, tc.to); if (tc.wasPlaying) eng.play(tc.d); } }
+    if (tc.kind === 'wave') { if (tc.pinch) pinch.delete(tc.d); else if (tc.moved) { eng.seek(tc.d, tc.to); if (tc.wasPlaying) eng.play(tc.d); } }
     else if (tc.kind === 'jog') eng.jogEnd(tc.d);
     else if (tc.kind === 'btn') unpress(tc.a, tc.d, tc.n, tc);
   };
@@ -202,12 +210,18 @@ export function initController({ player, loader, library, dj }) {
   stage.addEventListener('contextmenu', (e) => e.preventDefault());
 
   let hintCue = false;
+  const wz = [9, 9];                                                                          // seconds across a waveform (zoom)
+  let overlayOn = !!Prefs.get('ctlOverlay');
+  const zoomBy = (d, k) => { wz[d] = clamp(wz[d] * k, 1.2, 40); };
   function press(a, d, n, tc) {
     if (a === 'close') return close();
     if (a === 'load') return;                                                               // opens on release (see unpress)
     if (a === 'auto') { eng.setAuto(!eng.auto.on); if (eng.auto.on) toast('Auto: the controller picks songs and mixes them', 2200); return; }
     if (a === 'rec') { if (eng.rec.on) { eng.stopRec(); } else { eng.startRec(); toast('Recording: every move is saved with its place in the song', 2400); } return; }
     if (a === 'seq') return toggleSeq();
+    if (a === 'ovl') { overlayOn = !overlayOn; Prefs.set('ctlOverlay', overlayOn); syncState(); if (overlayOn) toast('Overlay: the other deck\'s waveform is drawn over this one', 2200); return; }
+    if (a === 'zin' || a === 'zout') { const go = (k) => { zoomBy(d, a === 'zin' ? 1 / 1.12 : 1.12); tc.rep = setTimeout(() => go(k + 1), k > 0 ? 45 : 380); }; go(0); return; }
+    if (a === 'gridL' || a === 'gridR') { const step = a === 'gridL' ? -0.005 : 0.005; const go = (k) => { const s = eng.shiftGrid(d, step * (k > 14 ? 3 : 1)); if (s != null) toast('Grid ' + (s >= 0 ? '+' : '−') + Math.abs(Math.round(s * 1000)) + ' ms', 600); if (s != null) tc.rep = setTimeout(() => go(k + 1), k > 0 ? 70 : 380); }; go(0); return; }
     if (a === 'split') { eng.setSplit(!eng.split); if (eng.split) toast('Split on: left ear = preview of the deck that is not playing live (or the HEAD buttons), right ear = main mix. Use headphones.', 4200); return; }
     if (a === 'hp') { eng.togglePfl(d); return; }
     const dk = eng.decks[d];
@@ -243,7 +257,7 @@ export function initController({ player, loader, library, dj }) {
     if (a === 'load') { openPicker(d); return; }
     if (a === 'cue') eng.cueUp(d);
     else if (a === 'hot') { clearTimeout(tc.long); clearTimeout(tc.vis); tc.el.classList.remove('clearing'); eng.hotUp(d); }
-    else if (a === 'bpm-' || a === 'bpm+') clearTimeout(tc.rep);
+    else if (a === 'bpm-' || a === 'bpm+' || a === 'zin' || a === 'zout' || a === 'gridL' || a === 'gridR') clearTimeout(tc.rep);
     else if (a === 'bend-' || a === 'bend+') eng.nudge(d, 0);
   }
 
@@ -272,7 +286,14 @@ export function initController({ player, loader, library, dj }) {
     if (!seqEl.hidden) drawSeq();
   }
 
-  /** the scrolling waveform of a deck: 9 seconds around the playhead, the beat grid, cue points, loop, and the whole song underneath */
+  /** amplitude 0..1 of a song's peaks at time t (linear between the bars) */
+  const peakAt = (peaks, dur, t) => { const n = peaks.length, f = (t / dur) * n - 0.5, i = Math.floor(f), k = f - i; const a = peaks[clamp(i, 0, n - 1)] / 255, b = peaks[clamp(i + 1, 0, n - 1)] / 255; return a + (b - a) * k; };
+
+  /**
+   * the scrolling waveform of a deck: `wz` seconds around the playhead (zoomable), the beat grid, cue points, loop, and the whole song underneath.
+   * With OVL on, the other deck's waveform (and its beat ticks) is drawn over it, each song at its own speed, so you can see the kicks of the
+   * song you are cueing in against the one that plays.
+   */
   function drawWave(d) {
     const cv = waves[d.i], r = dpr(), w = cv.clientWidth * r, h = cv.clientHeight * r;
     if (!w) return;
@@ -282,15 +303,15 @@ export function initController({ player, loader, library, dj }) {
     const col = COLORS[d.i];
     if (!d.track) return;
     const peaks = loader.peaks(d.track), dur = d.dur || d.track.duration || 1, p = d.pos;
-    const ovH = 16 * r, top = 22 * r, mid = top + (h - ovH - top) / 2, amp = (h - ovH - top) / 2 * 0.95, win = 9, ph = 0.4;
+    const ovH = 16 * r, top = 26 * r, mid = top + (h - ovH - top) / 2, amp = (h - ovH - top) / 2 * 0.95, ph = 0.4;
+    const rate = d.el.playbackRate || 1, win = wz[d.i] * rate;                                 // seconds of the song across the window (wz is real time)
     const t0 = p - win * ph, tx = (t) => ((t - t0) / win) * w;
     if (peaks) {
-      const n = peaks.length, at = (t) => { const f = (t / dur) * n - 0.5, i = Math.floor(f), k = f - i; const a = peaks[clamp(i, 0, n - 1)] / 255, b = peaks[clamp(i + 1, 0, n - 1)] / 255; return a + (b - a) * k; };
       c.lineWidth = Math.max(1, r);
       for (let x = 0; x < w; x += 2 * r) {
         const t = t0 + (x / w) * win;
         if (t < 0 || t > dur) continue;
-        const v = Math.pow(at(t), 0.9);
+        const v = Math.pow(peakAt(peaks, dur, t), 0.9);
         c.strokeStyle = x < w * ph ? col + '77' : col;
         c.beginPath(); c.moveTo(x, mid - v * amp); c.lineTo(x, mid + v * amp); c.stroke();
       }
@@ -298,10 +319,34 @@ export function initController({ player, loader, library, dj }) {
     const g = d.grid(p);
     if (g) {
       const b0 = Math.ceil((t0 - g.o) / g.P), b1 = Math.floor((t0 + win - g.o) / g.P);
-      for (let b = b0; b <= b1; b++) {
+      if (b1 - b0 < 400) for (let b = b0; b <= b1; b++) {
         const x = tx(g.o + b * g.P), bar = ((b % 4) + 4) % 4 === 0;
-        c.fillStyle = bar ? '#ffffff88' : '#ffffff26';
+        c.fillStyle = bar ? '#ffffff88' : '#ffffff30';
         c.fillRect(x, top, bar ? 1.5 * r : r, h - ovH - top);
+      }
+    }
+    // the other deck on top of it
+    const o = eng.decks[1 - d.i];
+    if (overlayOn && o.track && o.track !== d.track) {
+      const oc = COLORS[o.i], orate = o.el.playbackRate || 1, owin = wz[d.i] * orate, ot0 = o.pos - owin * ph, opeaks = loader.peaks(o.track), odur = o.dur || o.track.duration || 1;
+      if (opeaks) {
+        c.lineWidth = Math.max(1, 1.2 * r); c.strokeStyle = oc + 'dd';
+        c.beginPath();
+        for (let x = 0; x < w; x += 2 * r) {
+          const t = ot0 + (x / w) * owin;
+          if (t < 0 || t > odur) continue;
+          const v = Math.pow(peakAt(opeaks, odur, t), 0.9) * 0.8;
+          c.moveTo(x, mid - v * amp); c.lineTo(x, mid + v * amp);
+        }
+        c.stroke();
+      }
+      const og = o.grid(o.pos);
+      if (og) {
+        const b0 = Math.ceil((ot0 - og.o) / og.P), b1 = Math.floor((ot0 + owin - og.o) / og.P);
+        if (b1 - b0 < 400) for (let b = b0; b <= b1; b++) {
+          const x = ((og.o + b * og.P - ot0) / owin) * w, bar = ((b % 4) + 4) % 4 === 0;
+          c.fillStyle = oc; c.fillRect(x - r, h - ovH - (bar ? 12 : 7) * r, 2 * r, (bar ? 12 : 7) * r);
+        }
       }
     }
     if (d.loop) { c.fillStyle = '#3ddc8433'; c.fillRect(tx(d.loop.a), top, tx(d.loop.b) - tx(d.loop.a), h - ovH - top); }

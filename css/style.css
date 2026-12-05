@@ -635,6 +635,9 @@ body.ctl-open { overflow: hidden; }
 .c-deckbg, .c-mixbg { background: linear-gradient(#14181d, #0e1115); border: 1px solid #222a33; border-radius: calc(10 * var(--u)); }
 .c-deckbg { border-top: calc(2 * var(--u)) solid var(--c); }
 .c-sync { font-size: calc(15 * var(--u)); }
+.c-wb { font-size: calc(13 * var(--u)); border-radius: calc(4 * var(--u)); background: #1a1f25cc; padding: 0; }
+.c-wb::before { inset: calc(-4 * var(--u)); }
+.c-ovl.on { background: #a778ff; border-color: #c4a3ff; color: #12081f; }
 .c-tap { font-size: calc(13 * var(--u)); color: #ffd23f; border-color: #5a4a18; }
 .c-bpm { font-size: calc(17 * var(--u)); }
 .c-match { font-size: calc(12 * var(--u)); color: #7fd4ff; border-color: #2a4a5e; }
@@ -691,7 +694,7 @@ body.ctl-open { overflow: hidden; }
 
 .c-wave { cursor: ew-resize; background: #0b0d11; border: 1px solid #222a33; border-radius: calc(8 * var(--u)); overflow: hidden; border-top: calc(2 * var(--u)) solid var(--c); }
 .c-wave canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.c-wi { position: absolute; left: calc(8 * var(--u)); top: calc(4 * var(--u)); right: calc(48 * var(--u)); pointer-events: none; white-space: nowrap; overflow: hidden; }
+.c-wi { position: absolute; left: calc(8 * var(--u)); top: calc(4 * var(--u)); right: calc(172 * var(--u)); pointer-events: none; white-space: nowrap; overflow: hidden; }
 .c-wi b { display: block; font-size: calc(10 * var(--u)); font-weight: 500; text-overflow: ellipsis; overflow: hidden; }
 .c-wi span { font-size: calc(8.5 * var(--u)); color: #9aa4b0; }
 .c-wt { position: absolute; right: calc(8 * var(--u)); bottom: calc(18 * var(--u)); font: 700 calc(12 * var(--u)) ui-monospace, monospace; text-shadow: 0 1px 3px #000; pointer-events: none; }

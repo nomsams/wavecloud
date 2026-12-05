@@ -2,6 +2,14 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '2.5.0', date: '2026-12-05', title: 'DJ controller: zoom, overlay, movable grid',
+    items: [
+      'Zoom the waveforms: pinch with two fingers on a waveform, or use the − and + buttons in its corner (hold to keep zooming).',
+      'New OVL button (top right): draws the other deck\'s waveform and beat ticks over each waveform, each song at its own speed, so you can see whether the kicks of the song you are cueing in line up with the one that plays.',
+      'TAP now moves the beat grid too: after 4 taps the grid lands on the beats you tapped, not just the tempo. The ◂ and ▸ buttons in the waveform corner nudge the grid earlier or later by 5 ms (hold for more) when it does not follow the kick. Saved per song.',
+    ],
+  },
+  {
     v: '2.4.0', date: '2026-12-05', title: 'Tighter sync, tap tempo, new controller layout',
     items: [
       'Sync is now aligned to the kick drum. The beat grid used to follow every sound (hats, synths), so it could sit 5-30 ms away from the kick. It is now fitted to the low-band transient of the kick (a sudden rise followed by bass), so synced songs line their kicks up. All songs were analysed again.',

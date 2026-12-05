@@ -52,7 +52,7 @@ class CDeck {
   }
   empty() {
     this.track = null; this.mix = null; this.ready = false; this.cue = 0; this.hot = [null, null, null, null]; this.loop = null;
-    this.glide = null; this.wantPlay = false; this.taps = null; this.sync = false; this.lockRate = 1; this.lockTrim = 0; this.ef = 0; this.bend = 0; this.touch = null; this.hold = 0; this._ct = 0; this._at = 0;
+    this.glide = null; this.wantPlay = false; this.taps = null; this.gridShift = 0; this.sync = false; this.lockRate = 1; this.lockTrim = 0; this.ef = 0; this.bend = 0; this.touch = null; this.hold = 0; this._ct = 0; this._at = 0;
   }
   get dur() { const d = this.el.duration; return Number.isFinite(d) && d > 0 ? d : this.track?.duration || 0; }
   get playing() { return !!this.track && !this.el.paused && !this.el.ended; }
@@ -372,16 +372,22 @@ export class Controller extends EventTarget {
     let bpm = Math.round(song);
     if (trusted && Math.abs(song / cur - 1) < 0.04) bpm = Math.abs(cur - Math.round(cur)) < 0.15 ? Math.round(cur) : Math.round(cur * 10) / 10;   // the taps agree with the analysis (taps are rough, a few %): keep its tempo, rounded   // the analysis was right: keep its round number
     else if (Math.abs(song - bpm) > Math.max(0.6, bpm * 0.005)) bpm = Math.round(song * 10) / 10;                                // not near a round number
-    const P = 60 / bpm, trust = trusted && Math.abs(cur / bpm - 1) < 0.015;
-    let bar0 = null;
-    if (!trust) {                                                                              // phase from the taps: where in the beat do they fall (circular mean)
-      let cs = 0, sn = 0;
-      for (let k = 0; k < n; k++) { const a = ((t.ps[k] - idx[k] * P) / P) * Math.PI * 2; cs += Math.cos(a); sn += Math.sin(a); }
-      const ph = ((Math.atan2(sn, cs) / (Math.PI * 2)) * P + P) % P, old = d.mix ? d.mix.bar0 : 0;
-      bar0 = ph + Math.round((old - ph) / (4 * P)) * 4 * P;                                    // the nearest bar line to the old one (keeps the downbeat)
-    }
-    this.setGrid(d, bpm, bar0, trust ? d.track.mix : d.mix);                                   // (with a trusted grid: keep the analysis phase, not an older tap)
+    const P = 60 / bpm;
+    let cs = 0, sn = 0;                                                                        // the beat position comes from the taps too (circular mean of where they fall in the beat),
+    for (let k = 0; k < n; k++) { const a = ((t.ps[k] - idx[k] * P) / P) * Math.PI * 2; cs += Math.cos(a); sn += Math.sin(a); }    // so the grid moves onto the kick you tapped
+    const ph = ((Math.atan2(sn, cs) / (Math.PI * 2)) * P + P) % P, old = d.mix ? d.mix.bar0 : 0;
+    const bar0 = ph + Math.round((old - ph) / (4 * P)) * 4 * P;                                // the nearest bar line to the old one (keeps the downbeat)
+    this.setGrid(d, bpm, bar0);
     return { n, bpm };
+  }
+  /** move the beat grid earlier (dt < 0) or later by dt seconds (the grid arrows next to the waveform); remembered per song */
+  shiftGrid(i, dt) {
+    const d = this.decks[i];
+    if (!d?.track || !d.mix) { if (d?.track) toast('No beat grid yet: tap the tempo first (TAP)', 2000); return null; }
+    const g = gridAt(d.mix, d.pos, d.dur);                                                   // (the local start / end shifts are folded into one grid)
+    d.gridShift = (d.gridShift || 0) + dt;
+    this.setGrid(d, d.mix.bpm, g.o + dt);
+    return d.gridShift;
   }
   /** BPM - / +: change the tempo of the grid by a tenth of a BPM, keeping the beat under the playhead */
   adjustBpm(i, delta) {
