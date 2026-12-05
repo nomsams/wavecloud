@@ -8,6 +8,11 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
 - **Full-screen player**: the artwork fills the screen (it drifts with the track; several artworks crossfade along the
   timeline) and under it only a zoomed window of the waveform scrolls past a fixed playhead (bright = played, dim = left),
   plus a thin whole-track bar and elapsed/remaining time. Drag the waveform to scrub.
+- **Install as an app** (Android/desktop Chrome: *Install* button on the home page and in Settings; iPhone: Safari → Share → *Add to Home Screen*).
+  Installed, it runs full screen, and the icon has long-press shortcuts (Shuffle everything, Likes, Search). It also shows up in the
+  system Share sheet: share a song title or link to WaveCloud and it opens a search for it
+- **Save offline**: the *Offline* button on any list (or *Settings → Save all*) stores songs on the device; they then play instantly
+  without internet. Installed apps also ask the browser to protect that storage from automatic clean-up
 - **Settings** has its own page (gear in the top bar): theme, **logo picker** (six logos: Cloud Wave, Pulse, Equalizer, Vinyl, W Wave, Broadcast),
   screen-on, data saver, offline cache, backup
 - **Mini player** on phones: a compact bar (maximise arrow, title, play, next) whose thin bottom line you can drag to scrub.

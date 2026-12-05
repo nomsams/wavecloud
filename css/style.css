@@ -525,3 +525,9 @@ body.embed { background: var(--bg); overflow: hidden; }
 .logo-opt b { font-size: 14px; } .logo-opt small { color: var(--muted); font-size: 11px; line-height: 1.3; }
 .logo-opt:hover { border-color: var(--muted); }
 .logo-opt.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-glow); }
+
+/* install card (home) */
+.install-card { display: flex; align-items: center; gap: 12px; margin: 4px 0 12px; padding: 10px 8px 10px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
+.install-card .logo { width: 40px; height: 40px; flex: none; }
+.install-card div { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 13px; }
+.install-card span { color: var(--muted); font-size: 12px; line-height: 1.35; }

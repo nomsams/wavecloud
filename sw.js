@@ -5,14 +5,14 @@
 //  - audio: tracks the page has stored in Cache Storage ("wavecloud-audio-v1") are served from there with proper
 //    HTTP Range support (so the <audio> element can start and seek instantly, offline too, with no blob URLs);
 //    everything else goes straight to the network.
-const VERSION = 'wavecloud-shell-v6';
+const VERSION = 'wavecloud-shell-v7';
 const AUDIO_CACHE = 'wavecloud-audio-v1';
 const TYPES = { mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', m4a: 'audio/mp4', aac: 'audio/aac', flac: 'audio/flac', weba: 'audio/webm', webm: 'audio/webm' };
 const SHELL = [
   './', 'index.html', 'embed.html', 'manifest.webmanifest', 'css/style.css',
   'js/app.js', 'js/embed.js', 'js/config.js', 'js/util.js', 'js/art.js', 'js/store.js', 'js/library.js', 'js/loader.js',
   'js/player.js', 'js/viz.js', 'js/waveform.js', 'js/icons.js', 'js/peaks.js', 'js/spectro-worker.js',
-  'js/stage.js', 'js/disco.js', 'js/dsp.js', 'js/wcdata.js', 'js/logos.js',
+  'js/stage.js', 'js/disco.js', 'js/dsp.js', 'js/wcdata.js', 'js/logos.js', 'js/pwa.js',
   'assets/icon.svg', 'assets/icon-192.png', 'assets/icon-512.png',
 ];
 const AUDIO = /\.(mp3|wav|ogg|oga|opus|m4a|aac|flac|weba|webm)$/i;

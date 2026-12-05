@@ -7,6 +7,7 @@ import { Viz } from './viz.js';
 import { SheetStage } from './stage.js';
 import { coverHTML } from './art.js';
 import { drawWave, drawBackdrop, readColors, makeSeekable } from './waveform.js';
+import { installState, install, onInstallChange, standalone, saveOffline, storageInfo } from './pwa.js';
 import { LOGOS, logoHTML, logoFile, currentLogo } from './logos.js';
 import { I } from './icons.js';
 import { CONFIG } from './config.js';
@@ -105,7 +106,7 @@ const listHTML = (tracks, empty = 'Nothing here yet.', opts = {}) =>
   tracks.length ? `<div class="list">${tracks.map((t, i) => cardHTML(t, { ...opts, first: i === 0, last: i === tracks.length - 1 })).join('')}</div>` : `<p class="empty-note">${esc(empty)}</p>`;
 const tileHTML = (t) => `<button class="tile" data-act="play-card" data-id="${esc(t.id)}">${coverHTML(t)}<b>${esc(t.title)}</b><span>${esc(t.artist || '')}</span></button>`;
 const head = (title, sub = '', actions = '') => `<div class="page-head"><div><h1>${esc(title)}</h1>${sub ? `<p class="sub">${esc(sub)}</p>` : ''}</div><div class="head-actions">${actions}</div></div>`;
-const playButtons = `<button class="btn primary" data-act="play-all">${I.play}<span>Play</span></button><button class="btn" data-act="shuffle-all">${I.shuffle}<span>Shuffle</span></button>`;
+const playButtons = `<button class="btn primary" data-act="play-all">${I.play}<span>Play</span></button><button class="btn" data-act="shuffle-all">${I.shuffle}<span>Shuffle</span></button><button class="btn" data-act="save-offline" title="Save these tracks on this device so they play without internet">${I.download}<span>Offline</span></button>`;
 
 function emptyHTML() {
   return `<div class="empty">
@@ -189,13 +190,24 @@ function renderHome() {
   const sort = Prefs.get('sort'), tag = lib.tags.some((g) => g.name === Prefs.get('tag')) ? Prefs.get('tag') : '';
   let list = tag ? lib.tracks.filter((t) => (t.tags || []).includes(tag)) : lib.tracks;
   list = sortTracks(list, sort);
-  let html = head('Stream', `${list.length} of ${lib.tracks.length} track${lib.tracks.length > 1 ? 's' : ''}`, playButtons);
+  let html = head('Stream', `${list.length} of ${lib.tracks.length} track${lib.tracks.length > 1 ? 's' : ''}`, playButtons) + '<div id="installSlot"></div>';
   html += `<div class="filters"><label>Sort <select id="sortSel">${SORTS.map(([v, l]) => `<option value="${v}"${v === sort ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
     ${lib.tags.length ? `<div class="tagchips"><button class="tchip${tag ? '' : ' on'}" data-act="tag-filter" data-tag="">All</button>${lib.tags.map((g) => `<button class="tchip${g.name === tag ? ' on' : ''}" data-act="tag-filter" data-tag="${esc(g.name)}">#${esc(g.name)} <small>${g.count}</small></button>`).join('')}</div>` : ''}</div>`;
   if (recent.length > 1 && !tag) html += `<h2 class="sec">Recently played</h2><div class="hscroll">${recent.map(tileHTML).join('')}</div>`;
   html += `<h2 class="sec">${tag ? '#' + esc(tag) : sort === 'time' ? 'Latest' : 'All tracks'}</h2>${listHTML(list, 'No tracks with this tag.')}`;
   setView(html, list, 'home');
+  updateInstallBanner();
 }
+
+/** A small "install the app" card on the home page (phones, until dismissed or installed). */
+function updateInstallBanner() {
+  const slot = $('#installSlot');
+  if (!slot) return;
+  const st = installState();
+  if (st === 'installed' || Prefs.get('installDismissed') || isDesktop() || st === 'manual') { slot.innerHTML = ''; return; }
+  slot.innerHTML = `<div class="install-card">${I.logo}<div><b>Install WaveCloud</b><span>${st === 'prompt' ? 'Add it to your home screen: full screen, lock-screen controls and offline songs.' : 'Tap Share, then “Add to Home Screen”.'}</span></div>${st === 'prompt' ? '<button class="btn primary" data-act="install">Install</button>' : ''}<button class="icon-btn" data-act="install-dismiss" aria-label="Dismiss">${I.close}</button></div>`;
+}
+onInstallChange(() => { updateInstallBanner(); if (parseHash().parts[0] === 'settings') renderSettings(); });
 
 function renderSearch(q) {
   setView(`<div class="searchbox">${I.search}<input id="q2" type="search" value="${esc(q)}" placeholder="Search tracks, artists, playlists" autocomplete="off" enterkeyhint="search"></div><div id="results"></div>`, [], 'search');
@@ -270,7 +282,14 @@ function renderLibrary() {
 
 function renderSettings() {
   const u = AudioCache.usage(), th = Prefs.get('theme'), logo = currentLogo().id;
+  const st = installState();
+  const installRow = st === 'installed' ? '<div class="set-row"><span>WaveCloud is installed on this device<small>Opened from your home screen / app list, it runs full screen.</small></span></div>'
+    : st === 'prompt' ? '<div class="set-row"><span>Install WaveCloud<small>Adds an icon, runs full screen and keeps working offline.</small></span><button class="btn primary" data-act="install">Install</button></div>'
+    : st === 'ios' ? '<div class="set-row"><span>Install on iPhone / iPad<small>In Safari tap the Share button, then “Add to Home Screen”. (Other iPhone browsers cannot install web apps.)</small></span></div>'
+    : '<div class="set-row"><span>Install WaveCloud<small>Open your browser menu (⋮) and choose “Install app” or “Add to Home screen”.</small></span></div>';
   const html = `${head('Settings')}
+    <h2 class="sec">App</h2>
+    <div class="settings">${installRow}</div>
     <h2 class="sec">Appearance</h2>
     <div class="settings">
       <label class="set-row"><span>Theme</span>
@@ -282,6 +301,7 @@ function renderSettings() {
     <div class="settings">
       ${navigator.wakeLock ? `<label class="set-row"><span>Keep screen on while playing<small>Stops the phone from locking mid-song (uses more battery). Disco mode always keeps it on.</small></span><input type="checkbox" id="set-wake" ${Prefs.get('wake') ? 'checked' : ''}></label>` : ''}
       <label class="set-row"><span>Data saver<small>No background downloads or preloading</small></span><input type="checkbox" id="set-save" ${Prefs.get('saveData') ? 'checked' : ''}></label>
+      <div class="set-row"><span>Save the whole library offline<small>${lib.tracks.length} tracks · about ${fmtBytes(lib.tracks.reduce((a, t) => a + (t.size || 0), 0))}. Songs saved on the device play without internet and start instantly.</small><small id="persist-info"></small></span><button class="btn" data-act="save-offline-all">Save all</button></div>
       <div class="set-row"><span>Offline cache<small id="cache-info">${u.count} track${u.count === 1 ? '' : 's'} · ${fmtBytes(u.bytes)} (max ${CONFIG.audioCacheMaxMB} MB)</small></span><button class="btn" data-act="clear-cache">Clear</button></div>
     </div>
     <h2 class="sec">Your data</h2>
@@ -291,6 +311,7 @@ function renderSettings() {
       <div class="set-row"><span>Library<small>${lib.tracks.length} tracks · loaded from ${lib.source === 'manifest' ? 'songs/index.json' : lib.source === 'github' ? 'the GitHub API' : 'nowhere'}</small></span><button class="btn" data-act="refresh-lib">Refresh</button></div>
     </div>`;
   setView(html, [], 'settings');
+  storageInfo().then((s) => { const el = $('#persist-info'); if (el) el.textContent = s.persisted ? 'Protected: the browser will not delete saved songs when space is low.' : s.quota ? `Device storage: ${fmtBytes(s.usage)} used of ${fmtBytes(s.quota)}. Saving songs asks the browser to protect them.` : ''; });
 }
 
 function renderTrack(id, startAt) {
@@ -519,6 +540,13 @@ function renderQueue() {
   $('.q-item.current', box)?.scrollIntoView({ block: 'nearest' });
 }
 
+/** Save tracks for offline use with a running count in the toast. */
+async function saveTracks(tracks) {
+  if (!tracks.length) return;
+  await saveOffline(tracks, (i, n, t) => toast(`Saving ${i} of ${n}: ${t.title}`, 30000));
+  if (parseHash().parts[0] === 'settings') renderSettings();
+}
+
 // ====================================================================== playlists
 function newPlaylist(name, firstId) {
   const p = { id: 'pl' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: name.trim() || 'Untitled', tracks: firstId ? [firstId] : [], created: Date.now() };
@@ -675,6 +703,10 @@ document.addEventListener('click', async (e) => {
     case 'save-queue': openNameModal('Save the queue as a playlist', player.track ? `${player.track.title} + queue` : 'My queue', 'pl-queue'); break;
     case 'backup-export': exportBackup(); break;
     case 'backup-import': $('#backup-file')?.click(); break;
+    case 'install': if (await install()) toast('Installing…'); break;
+    case 'install-dismiss': Prefs.set('installDismissed', true); updateInstallBanner(); break;
+    case 'save-offline': saveTracks(view.tracks); break;
+    case 'save-offline-all': saveTracks(lib.tracks); break;
     case 'open-sheet': openSheet(); break;
     case 'close-sheet': closeSheet(); break;
     case 'queue-toggle': sheet.classList.toggle('show-queue'); renderQueue(); break;
@@ -814,8 +846,18 @@ async function boot() {
       player.play(t, { queue: q.length ? q : lib.tracks, at: last.t || 0, autoplay: false });
     }
   }
+  // launched from an app shortcut (?play=shuffle) or via the system Share sheet (?title=&text=&url=)
+  const qs = new URLSearchParams(location.search);
+  if (qs.has('play') || qs.has('title') || qs.has('text') || qs.has('url')) history.replaceState(null, '', location.pathname + location.hash);
+  const shared = ['title', 'text', 'url'].map((k) => qs.get(k)).filter(Boolean).join(' ').trim();
+  if (shared) location.hash = '#/search?q=' + enc(shared.slice(0, 120));
   route();
   syncUI();
+  if (qs.get('play') === 'shuffle' && lib.tracks.length) player.playAll(lib.tracks, true);
+  if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+    navigator.serviceWorker.addEventListener('controllerchange', () => toast('WaveCloud was updated – reload to get the latest version', 5000));
+  }
+  if (standalone()) navigator.storage?.persist?.();
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     navigator.serviceWorker.register('sw.js').catch((e) => console.info('[WaveCloud] SW not registered', e.message));
   }
