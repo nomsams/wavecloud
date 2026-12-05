@@ -27,6 +27,10 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
     preferred, songs you skip within 25 s are avoided for a while, recently played ones are skipped, a song you add with *Play next* stays
     next, and songs with an unsure beat grid get a plain fade. Options: *Energy* (wave / keep rising / steady), *Mixes* (short / normal / long)
     and *Endless* (when the queue runs out, matching songs are added from the library).
+  - **Bass swap with jerks** (`js/jerks.js`, used by the player's Auto-DJ and the controller's AUTO): the incoming song is queued with its bass removed and its
+    filter closed; before the swap it grabs the bass in short bursts (patterns *accelerating*, *breathing*, *stutter*, each burst with a sudden lift of its level
+    and an open filter), then the swap itself is sudden, and after the drop the outgoing song takes the bass back for a beat or two; every knob then returns to
+    normal. *Settings → Auto-DJ mix style* chooses Varied / Always / Smooth only. Not used for clashing keys or when the next song starts with a melody.
   - **Song structure**: the build analyses every song into intro / drop / melodic part / break / outro, whether it starts with a melody or
     with bass and drums, and what follows the last drop. Mixing out starts after the last big drop. If that drop falls into a melodic part
     there are no bars to blend into, so the mix is a **cut** on the bar line (the next song's drop, or its first bar, lands exactly there).
@@ -62,6 +66,8 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
     playhead. Saved per song. Hold a hot cue pad to remove it. Loop buttons are off by default (*Settings → Loop buttons*).
   - **Kick-based sync**: the beat grid is fitted to the kick drum (a low-band transient followed by bass, `kickGrid` in `js/dsp.js`), so synced
     songs line their kicks up. It falls back to the spectral grid when a song has no clear kick pulse.
+  - **Pre-roll** (⟲4 / ⟲8 / ⟲16 / ⟲32 under the hot cues): takes the point where the deck is (snapped to the beat grid), jumps that many beats before it and plays,
+    in phase with the other deck (SYNC on) or on its next beat, so the point (say a drop you marked with a hot cue) lands exactly on the beat.
   - **MATCH** glides a deck's tempo fader to the other deck's tempo (no beat lock). Drag a waveform to scroll through the song, tap its
     overview strip to jump.
   - **SPLIT** (top bar, use headphones): right ear = main mix, left ear = pre-fader preview of the deck that is not playing live

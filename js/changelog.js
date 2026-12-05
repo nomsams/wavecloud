@@ -2,6 +2,15 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '2.6.0', date: '2026-12-05', title: 'Auto-DJ: bass swap with jerks, pre-roll buttons',
+    items: [
+      'New Auto-DJ transition, in the Auto-DJ of the player and in AUTO on the controller: the next song is queued in with its bass removed, then the bass is handed over at the swap. Before the drop the incoming song grabs the bass for a split second a few times (three patterns: accelerating, breathing, stutter), with a sudden lift of its level, then takes over for good. After the drop the outgoing song takes the bass back for a beat or two, then it is gone and every knob returns to normal.',
+      'Settings → Auto-DJ mix style: Varied (default, about 7 in 10 blends get jerks), Always bass swap with jerks, or Smooth only.',
+      'AUTO on the controller also matches the loudness of the next song with its GAIN knob, and resets every knob (not just two) when a mix is over.',
+      'New pre-roll buttons under the hot cues (⟲4, ⟲8, ⟲16, ⟲32): they take the point where the deck is, snap it to the beat grid and jump to that many beats before it, so the song reaches the point after exactly that many beats. When the other deck plays, the song starts on its next beat (or in phase with it when SYNC is on). Pressing another number keeps the same point.',
+    ],
+  },
+  {
     v: '2.5.0', date: '2026-12-05', title: 'DJ controller: zoom, overlay, movable grid',
     items: [
       'Zoom the waveforms: pinch with two fingers on a waveform, or use the − and + buttons in its corner (hold to keep zooming).',

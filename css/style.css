@@ -638,6 +638,7 @@ body.ctl-open { overflow: hidden; }
 .c-wb { font-size: calc(13 * var(--u)); border-radius: calc(4 * var(--u)); background: #1a1f25cc; padding: 0; }
 .c-wb::before { inset: calc(-4 * var(--u)); }
 .c-ovl.on { background: #a778ff; border-color: #c4a3ff; color: #12081f; }
+.c-lead { font-size: calc(10 * var(--u)); color: #8fd1ff; border-color: #2a4a5e; border-radius: calc(5 * var(--u)); }
 .c-tap { font-size: calc(13 * var(--u)); color: #ffd23f; border-color: #5a4a18; }
 .c-bpm { font-size: calc(17 * var(--u)); }
 .c-match { font-size: calc(12 * var(--u)); color: #7fd4ff; border-color: #2a4a5e; }

@@ -22,6 +22,7 @@
 // chosen per pair of songs, with Auto-DJ planning the order of the queue along the Camelot wheel (circle of fifths) while shaping energy.
 import { Prefs } from './store.js';
 import { camelotOf, clamp, toast } from './util.js';
+import { wantsJerk, jerkState } from './jerks.js';
 
 const KILL = -40;                                   // dB: a "killed" band
 const db = (x) => Math.pow(10, x / 20);
@@ -403,7 +404,8 @@ export class DJ extends EventTarget {
     const L = sw + R, startA = gA.o + startN * gA.P;
     const nB0 = Math.max(nSwapB - (sw * 4) / f2, firstB);                               // B is cued so that its intro / pre-drop ends at the swap
     const cueB = gB.o + nB0 * gB.P;
-    return { ...base, ...common, type, L, sw, startA, nA0: startN, nB0, cueB, lead: clamp(cueB / (tempoA / be), 0, 1.5), D: L * barA, melodic: bIk === 'm' && type === 'blend', pre: preFor(startA, 6), ge: 0.5 * sw };
+    return { ...base, ...common, type, L, sw, startA, nA0: startN, nB0, cueB, lead: clamp(cueB / (tempoA / be), 0, 1.5), D: L * barA, melodic: bIk === 'm' && type === 'blend', pre: preFor(startA, 6), ge: 0.5 * sw,
+      jerk: wantsJerk(Prefs.get('autoStyle') || 'varied', type, sw, clash || bIk === 'm'), pat: Math.floor(Math.random() * 3) };
   }
 
   // ---------------------------------------------------------------- the clock
@@ -572,14 +574,19 @@ export class DJ extends EventTarget {
     } else {
       const L = pl.L, sw = pl.sw, e = 0.14;
       // crossfader: B comes up until the swap (full at the half way point of the fader), then A is faded out
-      const u = x < sw ? 0.5 * ramp(x, 0, sw) : 0.5 + 0.5 * ramp(x, sw, L);
+      let u = x < sw ? 0.5 * ramp(x, 0, sw) : 0.5 + 0.5 * ramp(x, sw, L);
+      const jk = pl.jerk ? jerkState(x * 4, sw * 4, L * 4, pl.pat) : null;                // bass swap with jerks (js/jerks.js)
+      if (jk) u = clamp(u + (jk.stab ? 0.12 : 0) - (jk.back ? 0.1 : 0), 0, 1);
       set(o, 'cf', Math.min(1, 2 * (1 - u))); set(n, 'cf', Math.min(1, 2 * u));
       set(o, 'vol', 1 - 0.18 * ramp(x, 0, sw));                                          // A slightly down while B comes in
-      const s = ramp(x, sw - e, sw + e);                                                 // the bass swap
-      set(n, 'lo', lerp(KILL, 0, s)); set(o, 'lo', lerp(0, KILL, s));
+      const s = jk ? ramp(x, sw - 0.02, sw + 0.02) : ramp(x, sw - e, sw + e);            // the bass swap (sudden when it comes with jerks)
+      let loN = lerp(KILL, 0, s), loO = lerp(0, KILL, s);
+      if (jk && jk.stab) { loN = 1; loO = -30; }                                         // B grabs the bass for a moment
+      if (jk && jk.back) { loO = 0; loN = -30; }                                         // A takes it back after the drop
+      set(n, 'lo', loN); set(o, 'lo', loO);
       set(n, 'mi', lerp(pl.melodic ? -3 : -9, 0, ramp(x, 0, sw)));
       set(o, 'mi', pl.melodic ? lerp(0, -4, ramp(x, 0, sw * 0.5)) - 2 * ramp(x, sw, L) : lerp(0, -5, ramp(x, sw, L)));        // B's melody gets room over A's outro
-      set(n, 'hp', logLerp(pl.melodic ? 260 : 1000, 20, ramp(x, sw * 0.25, sw)));                           // B comes in on the highs and opens downwards
+      set(n, 'hp', jk && (jk.stab || x >= sw) ? 20 : logLerp(pl.melodic ? 260 : 1000, 20, ramp(x, sw * 0.25, sw)));   // B comes in on the highs and opens downwards (fully open on a jerk)
       set(o, 'lp', logLerp(20000, 4000, ramp(x, sw, L)));                                // A washes out
       set(o, 'hi', lerp(0, -6, ramp(x, sw, L)));
     }

@@ -8,6 +8,7 @@ import { Controller, RANGES, REV_SEC, KEYS } from './ctl-engine.js';
 const COLORS = ['#29b6ff', '#ff4d94'];
 const HOT = ['#ff5252', '#ffb020', '#3ddc84', '#a778ff'];
 const LOOPS = [1, 2, 4, 8];
+const LEADS = [4, 8, 16, 32];                                                              // pre-roll: beats before the point
 const KEYNAMES = { gain: 'Gain', hi: 'High', mi: 'Mid', lo: 'Low', filt: 'Filter', vol: 'Volume', tempo: 'Tempo' };
 const pos = (x, y, w, h, extra = '') => `style="--x:${x};--y:${y};--w:${w};--h:${h};${extra}"`;
 const mmss = (s) => { s = Math.max(0, s); return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`; };
@@ -43,8 +44,9 @@ export function initController({ player, loader, library, dj }) {
       ${btn('c-cue', 'cue', i, bx, Y0 + 116, 90, 50, 'CUE')}
       ${btn('c-play', 'play', i, bx, Y0 + 170, 90, 52, '▶')}
       ${[0, 1, 2, 3].map((n) => btn('c-pad', 'hot', i, jx + n * 50, Y0 + 206, 46, 30, n + 1, `--pc:${HOT[n]}`, n)).join('')}
-      ${LOOPS.map((b, n) => btn('c-pad c-loop', 'loop', i, jx + n * 50, Y0 + 240, 46, 28, b, '--pc:#3ddc84', b)).join('')}
-      ${btn('c-sm c-lo', 'loopoff', i, bx, Y0 + 240, 90, 28, 'LOOP OFF')}`;
+      ${LEADS.map((b, n) => btn('c-lead', 'lead', i, jx + n * 50, Y0 + 238, 46, 26, '⟲' + b, '', b)).join('')}
+      ${LOOPS.map((b, n) => btn('c-pad c-loop', 'loop', i, jx + n * 50, Y0 + 268, 46, 22, b, '--pc:#3ddc84', b)).join('')}
+      ${btn('c-sm c-lo', 'loopoff', i, bx, Y0 + 268, 90, 22, 'LOOP OFF')}`;
   };
   const stripHTML = (i) => {
     const x0 = i ? 504 : 366;
@@ -209,7 +211,7 @@ export function initController({ player, loader, library, dj }) {
   stage.addEventListener('pointercancel', release);
   stage.addEventListener('contextmenu', (e) => e.preventDefault());
 
-  let hintCue = false;
+  let hintCue = false, hintLead = false;
   const wz = [9, 9];                                                                          // seconds across a waveform (zoom)
   let overlayOn = !!Prefs.get('ctlOverlay');
   const zoomBy = (d, k) => { wz[d] = clamp(wz[d] * k, 1.2, 40); };
@@ -231,6 +233,7 @@ export function initController({ player, loader, library, dj }) {
     if (a === 'match') { eng.matchTempo(d); return; }
     if (a === 'tap') { const r = eng.tapTempo(d); if (r) { const sp = tc.el.firstChild; sp.textContent = r.bpm ? r.bpm.toFixed(1) : 'TAP ' + r.n; clearTimeout(tc.el._rt); tc.el._rt = setTimeout(() => { sp.textContent = 'TAP'; }, 2500); } return; }
     if (a === 'bpm-' || a === 'bpm+') { const step = a === 'bpm-' ? -0.1 : 0.1; const go = (k) => { const b = eng.adjustBpm(d, step); if (b != null) toast(b.toFixed(1) + ' BPM', 700); tc.rep = setTimeout(() => go(k + 1), k > 8 ? 60 : 130); }; go(0); return; }
+    if (a === 'lead') { if (eng.leadIn(d, n) && !hintLead) { hintLead = true; toast('Pre-roll: jumps ' + n + ' beats before this point, on the grid, so the song reaches it after ' + n + ' beats', 3400); } return; }
     if (a === 'play') eng.toggle(d);
     else if (a === 'cue') eng.cueDown(d);
     else if (a === 'sync') eng.setSync(d, !dk.sync);

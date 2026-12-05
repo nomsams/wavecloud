@@ -10,6 +10,7 @@
 import { Prefs } from './store.js';
 import { clamp, toast, camelotOf } from './util.js';
 import { camelotRelation } from './dj.js';
+import { wantsJerk, jerkState } from './jerks.js';
 
 const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
 const db = (x) => Math.pow(10, x / 20);
@@ -52,7 +53,7 @@ class CDeck {
   }
   empty() {
     this.track = null; this.mix = null; this.ready = false; this.cue = 0; this.hot = [null, null, null, null]; this.loop = null;
-    this.glide = null; this.wantPlay = false; this.taps = null; this.gridShift = 0; this.sync = false; this.lockRate = 1; this.lockTrim = 0; this.ef = 0; this.bend = 0; this.touch = null; this.hold = 0; this._ct = 0; this._at = 0;
+    this.glide = null; this.wantPlay = false; this.taps = null; this.gridShift = 0; this.leadP = null; this._ls = null; this.sync = false; this.lockRate = 1; this.lockTrim = 0; this.ef = 0; this.bend = 0; this.touch = null; this.hold = 0; this._ct = 0; this._at = 0;
   }
   get dur() { const d = this.el.duration; return Number.isFinite(d) && d > 0 ? d : this.track?.duration || 0; }
   get playing() { return !!this.track && !this.el.paused && !this.el.ended; }
@@ -271,7 +272,7 @@ export class Controller extends EventTarget {
   pause(i) {
     const d = this.decks[i];
     if (!d?.track) return;
-    d.wantPlay = false;
+    d.wantPlay = false; clearTimeout(d._ls); d._ls = null;                                    // (also cancels a pre-roll start that is waiting for the beat)
     d.el.pause();
     this.emit('state');
     this.record(i, 'pause', 0);
@@ -397,6 +398,37 @@ export class Controller extends EventTarget {
     if (bpm < 40 || bpm > 260) return null;
     this.setGrid(d, bpm);
     return bpm;
+  }
+
+  // ---------------------------------------------------------------- pre-roll: jump back N beats from a point
+  /**
+   * Take a point (where the deck is now, snapped to the beat grid; pressing again keeps the same point) and jump to N beats before it, on the grid,
+   * so the song reaches that point after exactly N beats. Typical use: find the drop with a hot cue, then press 8: the song starts 8 beats before
+   * the drop and, when the other deck plays, on the other deck's next beat (or in phase with it when SYNC is on), so the drop lands on the beat.
+   */
+  leadIn(i, beats) {
+    const d = this.decks[i];
+    if (!d?.track || !d.ready) return false;
+    const g = d.grid();
+    if (!g) { toast('No beat grid on this song: tap the tempo first (TAP)', 2000); return false; }
+    let P = d.leadP;
+    if (P == null || d.pos > P + 0.5 * g.P || d.pos < P - 70 * g.P) P = this.quant(d, d.pos);          // a new point (the same one while we are still lead-in for it)
+    let n = beats;
+    if (P - n * g.P < 0) { n = Math.floor((P - g.o) / g.P); if (n < 1) { toast('Not enough song before this point', 1600); return false; } }
+    d.leadP = P;
+    const target = P - n * g.P, m = this.other(d);
+    d.preview = false; d.loop = null;
+    clearTimeout(d._ls); d._ls = null;
+    this.seek(i, target);
+    if (d.playing) { this.emit('state'); return true; }
+    if (d.sync && m.playing) { this.play(i); return true; }                                         // synced: play() puts it in phase with the other deck
+    if (m.playing && m.grid()) {                                                                    // start on the other deck's next beat
+      const gm = m.grid(), frac = m.beat() % 1, wait = ((1 - (frac < 0 ? frac + 1 : frac)) * gm.P) / (m.el.playbackRate || 1) - 0.035;
+      d._ls = setTimeout(() => { d._ls = null; if (!d.playing) this.play(i); }, Math.max(0, wait * 1000));
+      return true;
+    }
+    this.play(i);
+    return true;
   }
 
   // ---------------------------------------------------------------- sync
@@ -704,13 +736,20 @@ export class Controller extends EventTarget {
           if (!t) { a.busy = false; return; }
           a.used.add(t.id);
           const ok = await this.load(idle.i, t, { src: 'auto' });
-          if (ok) { this.set(idle.i, 'vol', 1, { src: 'auto' }); a.state = 'cued'; a.plan = { ...this.autoPlan(lv, idle), Ai: lv.i, Bi: idle.i }; a.manual = new Set(); }
+          if (ok) { this.set(idle.i, 'vol', 1, { src: 'auto' }); this.matchGain(lv, idle); a.state = 'cued'; a.plan = { ...this.autoPlan(lv, idle), Ai: lv.i, Bi: idle.i }; a.manual = new Set(); }
         } finally { a.busy = false; }
       }
     } else if (a.state === 'idle' && !m && lv.dur && lv.dur - lv.pos < 14 && !idle.playing) {          // no beat data: a plain fade at the end
       a.busy = true;
-      try { const t = this.pickNext(lv); if (t) { a.used.add(t.id); if (await this.load(idle.i, t, { src: 'auto' })) { a.state = 'cued'; a.plan = { ...this.autoPlan(lv, idle), Ai: lv.i, Bi: idle.i }; a.manual = new Set(); } } } finally { a.busy = false; }
+      try { const t = this.pickNext(lv); if (t) { a.used.add(t.id); if (await this.load(idle.i, t, { src: 'auto' })) { this.matchGain(lv, idle); a.state = 'cued'; a.plan = { ...this.autoPlan(lv, idle), Ai: lv.i, Bi: idle.i }; a.manual = new Set(); } } } finally { a.busy = false; }
     }
+  }
+  /** trim the incoming song's GAIN knob so both songs are equally loud (the analysis stores the loudness of every song) */
+  matchGain(A, B) {
+    const la = A.mix?.loud, lb = B.mix?.loud;
+    if (la == null || lb == null) return;
+    const want = la + (A.p.gain - 0.5) * 24 - lb;                                              // dB B needs to sound like A
+    this.set(B.i, 'gain', clamp(0.5 + clamp(want, -9, 9) / 24, 0, 1), { src: 'auto' });
   }
   /** numbers for one mix, in the same terms as the DJ engine: x = bars since the mix began (on the beat grid of the leaving song) */
   autoPlan(A, B) {
@@ -739,7 +778,8 @@ export class Controller extends EventTarget {
     while (startN + (sw + R) * 4 > endBeat && R > 1) R = Math.max(1, R - 4);
     if (startN + (sw + 1) * 4 > endBeat) return fade('song too short to mix');
     const nB0 = Math.max(nSw - (sw * 4) / f2, firstB);
-    return { type: melodic ? 'cut' : 'blend', synced: true, gA, gB, f2, k, T0: tempoA, T1: be, sw, R, L: sw + R, pre, ge, startN, nB0, glide: Math.abs(tempoA / be - 1) > 0.004, startedB: false, rel };
+    const type = melodic ? 'cut' : 'blend', jerk = wantsJerk(Prefs.get('autoStyle') || 'varied', type, sw, !!rel && rel.score < 0);
+    return { type, jerk, pat: Math.floor(Math.random() * 3), synced: true, gA, gB, f2, k, T0: tempoA, T1: be, sw, R, L: sw + R, pre, ge, startN, nB0, glide: Math.abs(tempoA / be - 1) > 0.004, startedB: false, rel };
   }
   autoRun(A, B, pl) {
     const a = this.auto;
@@ -781,6 +821,18 @@ export class Controller extends EventTarget {
       put(-1, 'xf', xfAt(lerp(0.5, 1, cut)));
       put(B.i, 'filt', lerp(0.8, 0.5, cut)); put(B.i, 'lo', lerp(0, 0.5, cut)); put(A.i, 'lo', lerp(0.5, 0, cut));
       put(A.i, 'filt', lerp(0.5, 0.3, ramp(x, sw, sw + 0.7)));
+    } else if (pl.jerk) {                                                                   // bass swap with jerks (see js/jerks.js)
+      const u = x < sw ? 0.5 * ramp(x, 0, sw) : 0.5 + 0.5 * ramp(x, sw, L);
+      const { stab, back } = jerkState(x * 4, sw * 4, L * 4, pl.pat);
+      const s = ramp(x, sw - 0.02, sw + 0.02);                                              // the real swap is sudden
+      let loB = lerp(0, 0.5, s), loA = lerp(0.5, 0, s);
+      if (stab) { loB = 0.55; loA = 0.05; }                                                 // B grabs the bass for a moment, A lets go
+      if (back) { loA = 0.5; loB = 0.05; }                                                  // and after the drop A takes it back for a beat
+      put(B.i, 'lo', loB); put(A.i, 'lo', loA);
+      put(-1, 'xf', xfAt(clamp(u + (stab ? 0.12 : 0) - (back ? 0.1 : 0), 0, 1)));          // a sudden lift of B on each jerk
+      put(B.i, 'filt', stab || x >= sw ? 0.5 : lerp(0.78, 0.5, ramp(x, sw * 0.25, sw)));
+      put(B.i, 'mi', lerp(0.32, 0.5, ramp(x, sw * 0.6, sw))); put(A.i, 'mi', lerp(0.5, 0.35, ramp(x, sw, L)));
+      put(A.i, 'filt', lerp(0.5, 0.3, ramp(x, sw + 0.5, L)));
     } else {
       const u = x < sw ? 0.5 * ramp(x, 0, sw) : 0.5 + 0.5 * ramp(x, sw, L);
       put(-1, 'xf', xfAt(u));
@@ -796,7 +848,8 @@ export class Controller extends EventTarget {
     this.set(-1, 'xf', B.i === 1 ? 1 : 0, { src: 'auto' });
     this.pause(A.i); this.unload(A.i);
     this.set(A.i, 'tempo', 0, { src: 'auto' });
-    this.set(B.i, 'filt', 0.5, { src: 'auto' }); this.set(B.i, 'lo', 0.5, { src: 'auto' });
+    for (const k of ['filt', 'lo', 'mi', 'hi']) this.set(B.i, k, 0.5, { src: 'auto' });                  // every knob back to normal
+    this.set(B.i, 'vol', 1, { src: 'auto' });
     B.lockTrim = 0; B.lockRate = 1; B.p.tempo = 0; B.updateRate(); this.emit('param', { i: B.i, key: 'tempo', v: 0 });
     a.state = 'idle'; a.plan = null;
     this.emit('auto'); this.emit('state');
