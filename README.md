@@ -118,6 +118,24 @@ Nothing leaves your machine; it only copies files into `songs/` and rebuilds `so
 - **WAV → MP3 320 kbps** on import (pure JS encoder via `npm install`, several songs in parallel). Also available
   standalone: `node tools/convert-to-mp3.mjs <folder-or-file> [--delete]`.
 
+### CMS (edit songs that are already published)
+
+To change a title, artist, album, tags or the artwork of songs that are already in `songs/`, use the local CMS. It reads your
+local `songs/` folder (nothing is imported or downloaded again) and only touches the files that changed:
+
+```
+node tools/cms/server.mjs "C:\path\to\your\pictures"      # then open http://localhost:8095/   (the folder is remembered)
+```
+
+- Every song is a row with editable title / artist / album / tags (saved as you type into `<song>.meta.json`).
+- **Artwork…** opens a picker with the pictures from your folder. It shows which ones are **unused** and which are **used**
+  (hover: by which songs), so you can pick unused ones. *Replace* swaps the song's artwork, *Add as extra* adds one more
+  (several pictures crossfade along the song). You can also drop or upload a picture.
+- Which source picture went to which song is remembered in `songs/artworks.json` (pictures imported earlier are recognised by
+  file name or identical content).
+- **Rebuild index** recomputes `songs/index.json` (audio analysis is reused, so it is quick); **Publish** runs
+  `git add songs`, commit and push, and GitHub rebuilds and publishes the site.
+
 ## 3. Run locally
 
 ```powershell
@@ -171,6 +189,6 @@ js/                      app, player (queue, Bass Boost, equalizer, sleep timer,
 css/style.css            mobile first, desktop ≥ 900px
 sw.js, manifest.webmanifest, assets/   PWA
 songs/                   your music (+ generated index.json, playlist.m3u)
-tools/                   build-manifest, pairing app, serve, demo/icon generators
+tools/                   build-manifest, pairing app, CMS, serve, demo/icon generators
 .github/workflows/       build + deploy to Pages
 ```

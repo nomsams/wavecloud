@@ -8,7 +8,8 @@
     "build": "node tools/build-manifest.mjs",
     "demo": "node tools/make-demo-tracks.mjs",
     "icons": "node tools/make-icons.mjs",
-    "serve": "node tools/serve.mjs"
+    "serve": "node tools/serve.mjs",
+    "cms": "node tools/cms/server.mjs"
   },
   "devDependencies": {
     "lamejs": "^1.2.1",

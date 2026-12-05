@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WaveCloud CMS</title>
+<style>
+  :root { --bg:#0f0f12; --bg2:#18181d; --card:#1a1a20; --text:#f2f2f5; --muted:#9a9ea8; --line:#2a2a31; --accent:#ff5500; --ok:#3ecf8e; --warn:#f5b942; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  header { position:sticky; top:0; z-index:10; background:#17171a; border-bottom:1px solid var(--line); padding:10px 20px; display:flex; flex-direction:column; gap:8px; }
+  .row { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; }
+  h1 { font-size:17px; margin:0; } h1 b { color:var(--accent); }
+  input, select { background:var(--bg2); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 9px; font:inherit; }
+  input:focus { outline:1px solid var(--accent); }
+  button { font:inherit; color:var(--text); background:var(--bg2); border:1px solid var(--line); border-radius:999px; padding:5px 13px; cursor:pointer; }
+  button:hover { border-color:var(--muted); } button.primary { background:var(--accent); border-color:var(--accent); font-weight:700; } button:disabled { opacity:.5; cursor:default; }
+  button.small { padding:1px 9px; font-size:12px; }
+  .muted { color:var(--muted); } .grow { flex:1; }
+  main { max-width:1180px; margin:0 auto; padding:14px 20px 100px; }
+  .trk { display:grid; grid-template-columns:76px 1fr auto; gap:6px 14px; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin-bottom:8px; align-items:start; }
+  .trk.dirty { border-color:var(--warn); }
+  .thumb { width:76px; height:76px; border-radius:8px; overflow:hidden; background:#000; position:relative; cursor:pointer; }
+  .thumb img { width:100%; height:100%; object-fit:cover; display:block; }
+  .thumb.none { display:grid; place-items:center; background:linear-gradient(135deg,#2a2a31,#1a1a20); color:var(--muted); font-size:11px; text-align:center; }
+  .thumb .n { position:absolute; right:3px; bottom:3px; background:rgba(0,0,0,.7); border-radius:6px; font-size:10px; padding:0 5px; }
+  .fields { display:grid; grid-template-columns:2fr 1.3fr 1.3fr; gap:6px; }
+  .fields input { width:100%; min-width:0; } .fields .title { font-weight:600; } .fields .tags { grid-column:1 / -1; }
+  .info { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:5px; font-size:12px; color:var(--muted); }
+  .chip { font-size:11px; padding:1px 8px; border-radius:6px; background:var(--bg2); border:1px solid var(--line); }
+  .chip.ok { color:var(--ok); border-color:var(--ok); } .chip.warn { color:var(--warn); border-color:var(--warn); }
+  .side { display:flex; flex-direction:column; gap:6px; align-items:flex-end; font-size:12px; }
+  .saved { color:var(--ok); min-height:16px; }
+  .empty { padding:40px; text-align:center; color:var(--muted); }
+
+  .modal { position:fixed; inset:0; background:rgba(0,0,0,.75); display:none; z-index:50; }
+  .modal.open { display:block; }
+  .sheet { position:absolute; inset:24px; max-width:1100px; margin:0 auto; background:#141418; border:1px solid var(--line); border-radius:14px; display:flex; flex-direction:column; overflow:hidden; }
+  .sheet-head { padding:12px 16px; border-bottom:1px solid var(--line); display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; }
+  .sheet-head h2 { margin:0; font-size:16px; }
+  .current { display:flex; gap:10px; padding:10px 16px; border-bottom:1px solid var(--line); overflow-x:auto; min-height:92px; align-items:center; }
+  .cur { position:relative; flex:none; } .cur img { width:70px; height:70px; object-fit:cover; border-radius:8px; display:block; }
+  .cur button { position:absolute; top:-6px; right:-6px; padding:0; width:20px; height:20px; border-radius:50%; line-height:1; font-size:12px; background:#000; }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:999px; overflow:hidden; }
+  .seg button { border:0; border-radius:0; background:transparent; padding:4px 12px; } .seg button.on { background:var(--accent); font-weight:700; }
+  .grid { padding:14px 16px 20px; overflow:auto; display:grid; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); gap:10px; align-content:start; flex:1; }
+  .pick { position:relative; background:#000; border:2px solid transparent; border-radius:10px; overflow:hidden; aspect-ratio:1 / 1; width:100%; cursor:pointer; padding:0; display:block; }
+  .pick img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:block; }
+  .pick:hover { border-color:var(--accent); }
+  .pick .badge { position:absolute; left:0; right:0; bottom:0; padding:3px 6px; font-size:11px; background:rgba(0,0,0,.78); text-align:left; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .pick.used .badge { color:var(--warn); } .pick.free .badge { color:var(--ok); }
+  .drop { margin:0 16px 12px; border:1px dashed var(--line); border-radius:10px; padding:8px 12px; color:var(--muted); font-size:13px; }
+  .drop.over { border-color:var(--accent); color:var(--text); }
+  #toast { position:fixed; left:50%; bottom:22px; transform:translateX(-50%); background:#000; border:1px solid var(--line); border-radius:999px; padding:8px 18px; opacity:0; transition:opacity .2s; pointer-events:none; z-index:99; max-width:80vw; }
+  #toast.show { opacity:1; }
+  pre { white-space:pre-wrap; background:#0b0b0d; border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin:8px 0 0; font-size:12px; max-height:160px; overflow:auto; }
+</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <h1><b>WaveCloud</b> CMS</h1>
+    <input id="q" type="search" placeholder="Search title, artist, tag, file…" style="min-width:260px" autocomplete="off">
+    <select id="filter"><option value="all">All tracks</option><option value="noart">Without artwork</option><option value="art">With artwork</option><option value="dirty">Not saved yet</option></select>
+    <span id="stats" class="muted"></span>
+    <span class="grow"></span>
+    <button id="folderBtn" title="The folder that holds your source pictures">Pictures: …</button>
+    <button id="rebuild" title="Recompute songs/index.json from the files (fast: audio analysis is reused)">Rebuild index</button>
+    <button id="publish" class="primary" title="git add + commit + push for songs/: GitHub then rebuilds the site">Publish</button>
+  </div>
+  <div id="log" hidden></div>
+</header>
+<main id="list"><div class="empty">Loading…</div></main>
+
+<div class="modal" id="modal">
+  <div class="sheet">
+    <div class="sheet-head">
+      <h2 id="mTitle">Artwork</h2>
+      <div class="seg" id="mode"><button data-m="replace" class="on" title="Remove the current pictures and use the one you pick">Replace</button><button data-m="add" title="Keep the current pictures and add one more (several pictures crossfade along the song)">Add as extra</button></div>
+      <div class="seg" id="show"><button data-s="free" class="on">Unused</button><button data-s="all">All</button><button data-s="used">Used</button></div>
+      <input id="mq" type="search" placeholder="Filter by file name" autocomplete="off">
+      <span id="mCount" class="muted"></span>
+      <span class="grow"></span>
+      <label class="muted">Upload… <input type="file" id="upload" accept="image/*" hidden></label><button id="uploadBtn">Choose a picture…</button>
+      <button id="mClose">Close</button>
+    </div>
+    <div class="current" id="current"></div>
+    <div class="drop" id="drop">Drop a picture here to use it for this song, or choose one from your folder below. A picture marked <b style="color:var(--warn)">used</b> is already on other songs (hover to see which).</div>
+    <div class="grid" id="grid"></div>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const enc = encodeURIComponent;
+let S = { tracks: [], images: [], folder: '', folderOk: false };
+let cur = null;                 // song open in the artwork picker
+let mode = 'replace', show = 'free';
+const dirty = new Set();
+
+function toast(m, ms = 2400) { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), ms); }
+async function api(path, body, method = 'POST', raw) {
+  const r = await fetch(path, { method, headers: raw ? {} : { 'Content-Type': 'application/json' }, body: raw || (body ? JSON.stringify(body) : undefined) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.ok === false) throw new Error(j.error || j.log || 'Request failed');
+  return j;
+}
+async function load() {
+  S = await (await fetch('/api/state')).json();
+  $('#folderBtn').textContent = 'Pictures: ' + (S.folderOk ? S.folder.split(/[\\/]/).slice(-2).join('/') : 'not set');
+  render();
+  if ($('#modal').classList.contains('open')) renderPicker();
+}
+
+// ------------------------------------------------------------------ track list
+function render() {
+  const q = $('#q').value.trim().toLowerCase(), f = $('#filter').value;
+  const list = S.tracks.filter((t) => {
+    if (f === 'noart' && t.art.length) return false;
+    if (f === 'art' && !t.art.length) return false;
+    if (f === 'dirty' && !dirty.has(t.file)) return false;
+    return !q || `${t.title} ${t.artist} ${t.album} ${t.tags.join(' ')} ${t.file}`.toLowerCase().includes(q);
+  });
+  const noArt = S.tracks.filter((t) => !t.art.length).length;
+  $('#stats').textContent = `${list.length} of ${S.tracks.length} tracks · ${noArt} without artwork · ${S.images.filter((i) => !i.used.length).length} unused pictures`;
+  if (!list.length) { $('#list').innerHTML = '<div class="empty">No tracks match.</div>'; return; }
+  $('#list').innerHTML = list.map((t) => {
+    const cover = t.art[0] || t.cover;
+    return `<div class="trk${dirty.has(t.file) ? ' dirty' : ''}" data-file="${esc(t.file)}">
+      <div class="thumb${cover ? '' : ' none'}" data-act="art">${cover ? `<img loading="lazy" src="/img?songs=${enc(cover)}" alt="">` : 'no artwork'}${t.art.length > 1 ? `<span class="n">${t.art.length}</span>` : ''}</div>
+      <div>
+        <div class="fields">
+          <input class="title" data-k="title" value="${esc(t.title)}" placeholder="Title" aria-label="Title">
+          <input data-k="artist" value="${esc(t.artist)}" placeholder="Artist" aria-label="Artist">
+          <input data-k="album" value="${esc(t.album)}" placeholder="Album" aria-label="Album">
+          <input class="tags" data-k="tags" value="${esc(t.tags.join(', '))}" placeholder="Tags, comma separated (house, deep house)" aria-label="Tags">
+        </div>
+        <div class="info"><span title="${esc(t.file)}">${esc(t.file)}</span>${t.bpm ? `<span class="chip">${Math.round(t.bpm)} BPM</span>` : ''}${t.key ? `<span class="chip">${esc(t.key)}</span>` : ''}${t.kbps ? `<span class="chip${t.kbps < 200 ? ' warn' : ''}">${t.kbps} kbps</span>` : ''}</div>
+      </div>
+      <div class="side"><button class="small primary" data-act="art">Artwork…</button><span class="saved"></span></div>
+    </div>`;
+  }).join('');
+}
+
+const timers = new Map();
+$('#list').addEventListener('input', (e) => {
+  const row = e.target.closest('.trk'); if (!row || !e.target.dataset.k) return;
+  const file = row.dataset.file;
+  dirty.add(file); row.classList.add('dirty'); row.querySelector('.saved').textContent = '';
+  clearTimeout(timers.get(file));
+  timers.set(file, setTimeout(() => saveText(row), 700));
+});
+$('#list').addEventListener('change', (e) => { const row = e.target.closest('.trk'); if (row && e.target.dataset.k) { clearTimeout(timers.get(row.dataset.file)); saveText(row); } });
+async function saveText(row) {
+  const file = row.dataset.file, v = (k) => row.querySelector(`[data-k=${k}]`).value;
+  try {
+    await api('/api/meta', { file, title: v('title'), artist: v('artist'), album: v('album'), tags: v('tags').split(',').map((s) => s.trim()).filter(Boolean) });
+    dirty.delete(file); row.classList.remove('dirty');
+    const t = S.tracks.find((x) => x.file === file); if (t) { t.title = v('title') || t.title; t.artist = v('artist'); t.album = v('album'); t.tags = v('tags').split(',').map((s) => s.trim()).filter(Boolean); }
+    row.querySelector('.saved').textContent = 'saved ✓';
+  } catch (err) { toast('Could not save: ' + err.message, 5000); }
+}
+$('#list').addEventListener('click', (e) => {
+  if (!e.target.closest('[data-act=art]')) return;
+  openPicker(e.target.closest('.trk').dataset.file);
+});
+$('#q').addEventListener('input', render); $('#filter').addEventListener('change', render);
+
+// ------------------------------------------------------------------ artwork picker
+function openPicker(file) {
+  cur = S.tracks.find((t) => t.file === file); if (!cur) return;
+  $('#mTitle').textContent = 'Artwork for “' + cur.title + '”';
+  $('#modal').classList.add('open'); renderPicker();
+}
+function renderPicker() {
+  if (!cur) return;
+  cur = S.tracks.find((t) => t.file === cur.file) || cur;
+  $('#current').innerHTML = cur.art.length ? cur.art.map((a) => `<div class="cur"><img src="/img?songs=${enc(a)}" alt=""><button data-rm="${esc(a)}" title="Remove this picture">×</button></div>`).join('') : '<span class="muted">This song has no artwork yet.</span>';
+  const q = $('#mq').value.trim().toLowerCase();
+  const imgs = S.images.filter((i) => (show === 'all' || (show === 'free' ? !i.used.length : i.used.length)) && (!q || i.name.toLowerCase().includes(q)));
+  $('#mCount').textContent = S.folderOk ? `${imgs.length} of ${S.images.length} pictures` : '';
+  if (!S.folderOk) { $('#grid').innerHTML = '<div class="empty" style="grid-column:1/-1">Set the folder with your pictures first (button “Pictures” at the top), or drop a picture above.</div>'; return; }
+  imgs.sort((a, b) => b.mtime - a.mtime);
+  $('#grid').innerHTML = imgs.map((i) => {
+    const used = i.used.length, tip = used ? 'Used by: ' + i.used.map((u) => u.title).join(', ') : 'Not used on any song yet';
+    return `<button class="pick ${used ? 'used' : 'free'}" data-src="${esc(i.name)}" title="${esc(i.name + '\n' + tip)}"><img loading="lazy" decoding="async" src="/img?src=${enc(i.name)}" alt=""><span class="badge">${used ? 'used · ' + esc(i.used.map((u) => u.title).join(', ')) : 'unused'}</span></button>`;
+  }).join('') || '<div class="empty" style="grid-column:1/-1">Nothing here with this filter.</div>';
+}
+$('#mClose').onclick = () => { $('#modal').classList.remove('open'); cur = null; };
+$('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal') $('#mClose').click(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('#mClose').click(); });
+$('#mode').onclick = (e) => { const b = e.target.closest('[data-m]'); if (!b) return; mode = b.dataset.m; [...$('#mode').children].forEach((x) => x.classList.toggle('on', x === b)); };
+$('#show').onclick = (e) => { const b = e.target.closest('[data-s]'); if (!b) return; show = b.dataset.s; [...$('#show').children].forEach((x) => x.classList.toggle('on', x === b)); renderPicker(); };
+$('#mq').addEventListener('input', renderPicker);
+$('#current').addEventListener('click', async (e) => {
+  const rm = e.target.closest('[data-rm]'); if (!rm || !cur) return;
+  await api('/api/art-remove', { file: cur.file, art: rm.dataset.rm }); toast('Picture removed'); await load();
+});
+
+/** JPEG bytes for any picture: small JPEGs are kept as they are, everything else is resized to <= 1600 px. */
+async function toJpeg(blob) {
+  if (blob.type === 'image/jpeg' && blob.size < 900 * 1024) return blob;
+  const bmp = await createImageBitmap(blob);
+  const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0, c.width, c.height);
+  return new Promise((r) => c.toBlob(r, 'image/jpeg', 0.9));
+}
+async function assign(blob, orig, from) {
+  if (!cur) return;
+  toast('Saving artwork…', 20000);
+  try {
+    const jpg = await toJpeg(blob);
+    const qs = new URLSearchParams({ file: cur.file, mode, ext: 'jpg', orig }); if (from) qs.set('from', from);
+    await api('/api/art?' + qs, null, 'POST', jpg);
+    toast(`Artwork ${mode === 'add' ? 'added' : 'set'} for “${cur.title}”`);
+    await load();
+  } catch (err) { toast('Could not save the artwork: ' + err.message, 6000); }
+}
+$('#grid').addEventListener('click', async (e) => {
+  const b = e.target.closest('.pick'); if (!b) return;
+  const img = S.images.find((i) => i.name === b.dataset.src);
+  if (img?.used.length && !confirm(`This picture is already used by:\n${img.used.map((u) => '• ' + u.title).join('\n')}\n\nUse it for “${cur.title}” as well?`)) return;
+  const r = await fetch('/img?src=' + enc(b.dataset.src));
+  await assign(await r.blob(), b.dataset.src, b.dataset.src);
+});
+$('#uploadBtn').onclick = () => $('#upload').click();
+$('#upload').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) assign(f, f.name, ''); };
+const drop = $('#drop');
+['dragover', 'dragenter'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, () => drop.classList.remove('over')));
+drop.addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f && f.type.startsWith('image/')) assign(f, f.name, ''); });
+
+// ------------------------------------------------------------------ header buttons
+$('#folderBtn').onclick = async () => {
+  const p = prompt('Folder that holds your source pictures:', S.folder || '');
+  if (!p) return;
+  try { await api('/api/config', { folder: p }); await load(); toast('Picture folder set'); } catch (e) { toast(e.message, 5000); }
+};
+function showLog(text, ok = true) { const l = $('#log'); l.hidden = !text; l.innerHTML = text ? `<pre style="${ok ? '' : 'border-color:#e5484d'}">${esc(text)}</pre>` : ''; }
+$('#rebuild').onclick = async (e) => {
+  e.target.disabled = true; toast('Rebuilding…', 60000);
+  try { const r = await api('/api/rebuild'); showLog(r.log); toast('Index rebuilt'); await load(); } catch (err) { showLog(err.message, false); toast('Rebuild failed', 4000); }
+  e.target.disabled = false;
+};
+$('#publish').onclick = async (e) => {
+  if (dirty.size && !confirm('Some edits are still being saved. Publish anyway?')) return;
+  e.target.disabled = true; toast('Publishing… (a GitHub sign-in window may open)', 120000);
+  try { const r = await api('/api/publish'); showLog(r.log); toast(r.log.startsWith('Nothing') ? 'Nothing to publish' : 'Published. The site updates in a minute or two.', 5000); }
+  catch (err) { showLog(err.message, false); toast('Publish failed, see the log', 6000); }
+  e.target.disabled = false;
+};
+load();
+</script>
+</body>
+</html>
