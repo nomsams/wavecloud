@@ -9,6 +9,8 @@ import { coverHTML } from './art.js';
 import { drawWave, drawBackdrop, readColors, makeSeekable } from './waveform.js';
 import { installState, install, onInstallChange, standalone, saveOffline, storageInfo, trackNewOnes, clearBadge, enableAlerts, disableAlerts, alertsState, alertsAvailable, periodicSupported } from './pwa.js';
 import { EQ_BANDS, EQ_PRESETS, EQ_RANGE, eqActive, presetOf, fmtDb } from './eq.js';
+import { DJ } from './dj.js';
+import { initDjUi } from './djui.js';
 import { localTracks, allLocal, AUDIO_ACCEPT } from './local.js';
 import { LOGOS, logoHTML, logoFile, currentLogo } from './logos.js';
 import { I } from './icons.js';
@@ -317,6 +319,7 @@ function renderSettings() {
     <div class="settings">
       ${navigator.wakeLock ? `<label class="set-row"><span>Keep screen on while playing<small>${navigator.getBattery ? 'Choose “Only while charging” for a bedside / dock mode: the screen stays on while the phone is plugged in and locks normally on battery. ' : 'Stops the phone from locking mid-song (uses more battery). '}Disco mode always keeps it on.</small></span><select id="set-wake"><option value="off"${wakeMode() === 'off' ? ' selected' : ''}>Off</option>${navigator.getBattery ? `<option value="charging"${wakeMode() === 'charging' ? ' selected' : ''}>Only while charging</option>` : ''}<option value="always"${wakeMode() === 'always' ? ' selected' : ''}>Always while playing</option></select></label>` : ''}
       <div class="set-row"><span>Sleep timer<small id="sleep-info">Stop the music after a while, or at the end of the song</small></span><button class="btn" data-act="sleep">Set…</button></div>
+      <label class="set-row"><span>DJ mode<small>Mixes each song into the next on the beat: <b>Smooth</b> = tempo-matched crossfade, <b>Full DJ</b> = bass swaps, drop swaps and key-aware ordering. Open the DJ tab in the player for the decks.</small></span><select id="set-dj"><option value="off"${dj.mode === 'off' ? ' selected' : ''}>Off</option><option value="smooth"${dj.mode === 'smooth' ? ' selected' : ''}>Smooth</option><option value="full"${dj.mode === 'full' ? ' selected' : ''}>Full DJ</option></select></label>
       <a class="set-row" href="#/eq"><span>Equalizer<small>${eqActive(player.eq) ? 'On: ' + (EQ_PRESETS.find((p) => p[0] === presetOf(player.eq.gains))?.[1] || 'Custom') : 'Off'}</small></span><em class="set-go">Open</em></a>
       ${navigator.vibrate ? `<label class="set-row"><span>Vibrate on the beat<small>Disco mode makes the phone buzz on every kick</small></span><input type="checkbox" id="set-haptic" ${Prefs.get('haptic') !== false ? 'checked' : ''}></label>` : ''}
       <div class="set-row"><span>New-track alerts<small id="alerts-info">Checking…</small></span><button class="btn" id="alerts-btn" data-act="alerts-toggle" hidden>Turn on</button></div>
@@ -514,6 +517,9 @@ makeSeekable(els.barCanvas, { onScrub: (f) => { barScrub = f; schedule(); }, onS
 
 let raf = 0;
 const stage = new SheetStage({ loader, player, onChange: () => schedule() });
+const dj = new DJ(player, loader);
+dj.library = () => lib.tracks;
+initDjUi({ dj, player, loader, stage, getTrack: (id) => T(id) });
 
 // Mobile mini player: artwork backdrop behind a compact bar (no waveform: the thin line is the scrubber).
 let miniBg = 0;
@@ -775,7 +781,7 @@ document.addEventListener('click', async (e) => {
     case 'shuffle-all': player.playAll(view.tracks, true); break;
     case 'toggle': player.toggle(); break;
     case 'prev': player.prev(); break;
-    case 'next': player.next(); break;
+    case 'next': player.skipTrack(); break;
     case 'shuffle': player.setShuffle(!player.shuffle); break;
     case 'repeat': player.cycleRepeat(); break;
     case 'bass': player.toggleBass(); toast(player.bass ? 'Bass Boost on' : 'Bass Boost off', 1200); break;
@@ -846,6 +852,7 @@ document.addEventListener('change', (e) => {
   if (e.target.id === 'sortSel') { Prefs.set('sort', e.target.value); renderHome(); return; }
   if (e.target.id === 'set-theme') { Prefs.set('theme', e.target.value); applyTheme(); }
   if (e.target.id === 'set-wake') { Prefs.set('wake', e.target.value); syncWake(); toast({ always: 'Screen stays on while playing', charging: 'Screen stays on only while charging', off: 'Screen may lock normally' }[e.target.value], 2200); }
+  if (e.target.id === 'set-dj') { dj.setMode(e.target.value); toast({ off: 'DJ mode off', smooth: 'Smooth mixing on', full: 'Full DJ mode on' }[e.target.value], 2000); }
   if (e.target.id === 'set-haptic') { Prefs.set('haptic', e.target.checked); if (e.target.checked) navigator.vibrate?.(40); toast(e.target.checked ? 'Disco will buzz on the beat' : 'Haptics off', 1600); }
   if (e.target.id === 'eq-on') { player.setEq({ on: e.target.checked, gains: player.eq.gains }); renderEq(); }
   if (e.target.id === 'localFile') { openLocal(e.target.files); e.target.value = ''; }
@@ -870,7 +877,7 @@ document.addEventListener('keydown', (e) => {
     case 'ArrowLeft': player.skip(-5); break;
     case 'ArrowUp': e.preventDefault(); player.setVolume(player.audio.volume + 0.05); break;
     case 'ArrowDown': e.preventDefault(); player.setVolume(player.audio.volume - 0.05); break;
-    case 'n': case 'N': player.next(); break;
+    case 'n': case 'N': player.skipTrack(); break;
     case 'p': case 'P': player.prev(); break;
     case 'b': case 'B': player.toggleBass(); toast(player.bass ? 'Bass Boost on' : 'Bass Boost off', 1200); break;
     case 'm': case 'M': player.toggleMute(); break;
@@ -998,6 +1005,6 @@ async function boot() {
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     navigator.serviceWorker.register('sw.js').catch((e) => console.info('[WaveCloud] SW not registered', e.message));
   }
-  window.wavecloud = { player, loader, get lib() { return lib; } }; // handy for debugging / external scripting
+  window.wavecloud = { player, loader, dj, get lib() { return lib; } }; // handy for debugging / external scripting
 }
 boot();

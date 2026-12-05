@@ -32,29 +32,61 @@ export class Player extends EventTarget {
     this._lastPersist = 0;
     this._lastPos = 0;
 
-    const a = this.audio;
-    a.addEventListener('play', () => { this.ctx?.resume?.(); this.syncSession(); this.emit('state'); });
-    a.addEventListener('pause', () => { this.syncSession(); this.emit('state'); this.persist(true); });
-    a.addEventListener('playing', () => { this.loading = false; this.syncSession(); this.emit('state'); });
-    a.addEventListener('waiting', () => { this.loading = true; this.emit('state'); });
-    a.addEventListener('canplay', () => { this.loading = false; this.emit('state'); });
-    a.addEventListener('ended', () => this.onEnded());
-    a.addEventListener('timeupdate', () => { this.emit('time'); this.persist(); this.positionState(); });
+    this.decks = [this.audio];          // the DJ engine adds a second element
+    this.bindAudio(this.audio);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) this.ctx?.resume?.(); });
+    this.setupMediaSession();
+    // Background playback: tell the OS this is "playback" audio (plays with the silent switch on and keeps going when the
+    // screen locks), and keep the element in the DOM, which some mobile browsers are happier with.
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* unsupported */ }
+    try { this.audio.style.display = 'none'; (document.body || document.documentElement).appendChild(this.audio); } catch { /* ignore */ }
+    this._retried = null;
+  }
+
+  /** Attach the playback listeners to <audio> element `a` (and detach them from the previous one). */
+  bindAudio(a) {
+    this._ac?.abort();
+    const ac = (this._ac = new AbortController()), o = { signal: ac.signal };
+    a.addEventListener('play', () => { this.ctx?.resume?.(); this.syncSession(); this.emit('state'); }, o);
+    a.addEventListener('pause', () => { this.syncSession(); this.emit('state'); this.persist(true); }, o);
+    a.addEventListener('playing', () => { this.loading = false; this.syncSession(); this.emit('state'); }, o);
+    a.addEventListener('waiting', () => { this.loading = true; this.emit('state'); }, o);
+    a.addEventListener('canplay', () => { this.loading = false; this.emit('state'); }, o);
+    a.addEventListener('ended', () => this.onEnded(), o);
+    a.addEventListener('timeupdate', () => { this.emit('time'); this.persist(); this.positionState(); }, o);
     a.addEventListener('durationchange', () => {
       if (this.track && isFinite(a.duration) && a.duration > 0) {
         this.track.duration = a.duration;
         Durations.set(this.track.id, a.duration);
         this.emit('duration');
       }
-    });
-    a.addEventListener('error', () => this.onError());
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) this.ctx?.resume?.(); });
-    this.setupMediaSession();
-    // Background playback: tell the OS this is "playback" audio (plays with the silent switch on and keeps going when the
-    // screen locks), and keep the element in the DOM, which some mobile browsers are happier with.
-    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* unsupported */ }
+    }, o);
+    a.addEventListener('error', () => this.onError(), o);
+  }
+
+  /** A second <audio> element for the DJ engine (same settings as the main one). */
+  makeDeckElement() {
+    const a = new Audio();
+    a.preload = 'auto'; a.setAttribute('playsinline', ''); a.volume = Prefs.get('volume');
     try { a.style.display = 'none'; (document.body || document.documentElement).appendChild(a); } catch { /* ignore */ }
-    this._retried = null;
+    this.decks.push(a);
+    return a;
+  }
+
+  /** The DJ engine has finished bringing in `track` on element `el`: from now on that is "the player" (UI, lock screen, queue). */
+  handover(el, track) {
+    this.audio = el;
+    this.bindAudio(el);
+    this.track = track;
+    const qi = this.queue.indexOf(track);
+    if (qi >= 0) this.pos = this.order.indexOf(qi);
+    this.token++; this._retried = null; this.loading = false; this.blobUrl = null;
+    if (isFinite(el.duration) && el.duration > 0) { track.duration = el.duration; Durations.set(track.id, el.duration); }
+    this.handing = true;
+    this.emit('track'); this.emit('duration'); this.emit('state'); this.emit('time'); this.emit('queue');
+    this.handing = false;
+    this.updateMediaSession(); this.syncSession(); this.pushRecent(track);
+    this.background(this.token, this.loader.isCached(track));
   }
 
   /** A source failed. Retry once (a transient network / cache hiccup is far more likely than a broken file), then say why. */
@@ -155,6 +187,7 @@ export class Player extends EventTarget {
   }
 
   async load(track, { at = 0, atFrac = 0, autoplay = true } = {}) {
+    this.dj?.cancel();                              // a manual track change ends any mix that is running
     const token = ++this.token;
     const a = this.audio;
     this.track = track;
@@ -221,6 +254,9 @@ export class Player extends EventTarget {
     await this.loader.preload(n.track);   // the service worker serves it from the device cache the moment it starts
   }
 
+  /** Next button / lock screen: with DJ mode on this is a quick beat-synced transition, otherwise a plain skip. */
+  skipTrack() { if (this.dj?.mixNext()) return null; return this.next(); }
+
   next() {
     const n = this.nextTrack();
     if (!n) { this.audio.currentTime = 0; this.audio.pause(); this.emit('state'); return; }
@@ -246,6 +282,7 @@ export class Player extends EventTarget {
   }
 
   onEnded() {
+    if (this.dj?.endedEarly()) return;             // the outgoing deck ran out while a mix was still running: finish it now
     if (this.sleepMode === 'track') {           // sleep timer "end of this track": stop here, line up the next song
       this.setSleep(null);
       const n = this.nextTrack();
@@ -282,8 +319,8 @@ export class Player extends EventTarget {
   seekFrac(f) { this.seek(f * this.duration); }
   skip(sec) { this.seek(this.time + sec); }
 
-  setVolume(v) { this.audio.volume = clamp(v, 0, 1); this.audio.muted = false; Prefs.set('volume', this.audio.volume); this.emit('volume'); }
-  toggleMute() { this.audio.muted = !this.audio.muted; this.emit('volume'); }
+  setVolume(v) { const x = clamp(v, 0, 1); for (const a of this.decks) { a.volume = x; a.muted = false; } Prefs.set('volume', this.audio.volume); this.emit('volume'); }
+  toggleMute() { const m = !this.audio.muted; for (const a of this.decks) a.muted = m; this.emit('volume'); }
   setShuffle(on) {
     this.shuffle = !!on; Prefs.set('shuffle', this.shuffle);
     if (this.queue.length) this.buildOrder(this.track ? this.queue.indexOf(this.track) : -1);
@@ -346,7 +383,7 @@ export class Player extends EventTarget {
       out.connect(analyser);
       this.analyser = analyser;
       ctx.onstatechange = () => { if (ctx.state !== 'running' && this.playing) ctx.resume().catch(() => {}); };
-      this.ctx = ctx; this.fx = { pre, eq, low, punch, comp, out };
+      this.ctx = ctx; this.fx = { pre, eq, low, punch, comp, out, src };
       this.applyBass(true);
       return true;
     } catch (e) { console.warn('[WaveCloud] Web Audio unavailable', e); return false; }
@@ -406,7 +443,7 @@ export class Player extends EventTarget {
     h('play', () => this.toggle());
     h('pause', () => this.pause());
     h('previoustrack', () => this.prev());
-    h('nexttrack', () => this.next());
+    h('nexttrack', () => this.skipTrack());
     h('seekbackward', (d) => this.skip(-(d?.seekOffset || 10)));
     h('seekforward', (d) => this.skip(d?.seekOffset || 10));
     h('seekto', (d) => this.seek(d.seekTime));

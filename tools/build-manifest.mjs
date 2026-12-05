@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { computePeaks, peaksToB64, peaksFromB64, peakCount } from '../js/peaks.js';
 import { analyzeAudio } from '../js/dsp.js';
+import { computeMix } from '../js/mixinfo.js';
 import { encodeWC, decodeWC } from '../js/wcdata.js';
 import { decodeMono } from './lib/decode.mjs';
 
@@ -161,16 +162,17 @@ function findArtworks(file) {
 // Everything heavy is computed HERE, once, and saved next to the song as "<song>.wcdata" (waveform, spectrogram,
 // BPM + beat grid, key). The app downloads that small file lazily instead of decoding the song on the phone.
 // Files are reused as long as the audio file size is unchanged; commit them so CI doesn't have to recompute.
+const ANALYSIS = 2;   // bump when the analysis changes: older .wcdata files are then recomputed (2 = tempo octave check + loudness)
 async function wcFor(file, size) {
   const p = file + '.wcdata';
   if (fs.existsSync(p)) {
-    try { const wc = await decodeWC(fs.readFileSync(p)); if (wc.header.size === size) return wc; } catch { /* rebuild */ }
+    try { const wc = await decodeWC(fs.readFileSync(p)); if (wc.header.size === size && wc.header.an === ANALYSIS) return wc; } catch { /* rebuild */ }
   }
   const pcm = await decodeMono(file, { ffmpeg: FFMPEG });
   if (!pcm) return null;
   const a = analyzeAudio(pcm.samples, pcm.rate);
   const peaks = computePeaks(pcm.samples, peakCount(a.duration));
-  const header = { size, duration: a.duration, bpm: a.bpm, beatOffset: a.beatOffset, bpmConf: a.bpmConf, key: a.key.name, keyIdx: a.key.idx, keyConf: a.key.conf };
+  const header = { size, an: ANALYSIS, duration: a.duration, bpm: a.bpm, beatOffset: a.beatOffset, bpmConf: a.bpmConf, key: a.key.name, keyIdx: a.key.idx, keyConf: a.key.conf, rmsDb: a.rmsDb };
   fs.writeFileSync(p, await encodeWC({ header, peaks, spectro: a.spectro }));
   return { header, peaks, spectro: a.spectro, fresh: true };
 }
@@ -225,6 +227,7 @@ for (const file of files) {
     cover: artworks[0] || findCover(file),
     artworks: artworks.length > 1 ? artworks : undefined,
     data: wc ? posix(path.relative(SONGS, file)) + '.wcdata' : undefined,
+    mix: wc ? computeMix(wc.header, wc.spectro, wc.header.duration) || undefined : undefined,   // everything the DJ engine needs (see js/mixinfo.js)
     bpm: wc && wc.header.bpm ? Math.round(wc.header.bpm * 10) / 10 : undefined,
     key: wc ? wc.header.key : undefined,
     kbps: duration ? Math.round((fs.statSync(file).size * 8) / duration / 1000) : undefined,   // average bitrate

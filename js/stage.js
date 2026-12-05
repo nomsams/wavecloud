@@ -55,7 +55,7 @@ export class SheetStage {
     this.syncTabs();
   }
 
-  get mode() { const m = Prefs.get('stage'); return m === 'spec' || m === 'disco' ? m : 'wave'; }
+  get mode() { const m = Prefs.get('stage'); return m === 'spec' || m === 'disco' || m === 'dj' ? m : 'wave'; }
   get windowSec() { return this.mode === 'spec' ? SPEC_WINDOW_SEC : WINDOW_SEC; }
   get duration() { return this.player.duration || this.track?.duration || 0; }
   get isCurrent() { return !!this.track && this.player.track?.id === this.track.id; }
@@ -65,6 +65,7 @@ export class SheetStage {
     this.tabs.querySelectorAll('[data-stage]').forEach((b) => b.classList.toggle('on', b.dataset.stage === this.mode));
     this.wave.parentElement.classList.toggle('wide', this.mode === 'spec');
     this.sheetEl.classList.toggle('disco', this.mode === 'disco');
+    this.sheetEl.classList.toggle('dj', this.mode === 'dj');
     if (this.linkBtn) this.syncLink();
   }
 
@@ -97,7 +98,7 @@ export class SheetStage {
     this.linkBtn.textContent = on ? 'Bass link · on' : 'Bass link · off';
     if (this.buzzBtn) { const h = Prefs.get('haptic') !== false; this.buzzBtn.classList.toggle('on', h); this.buzzBtn.textContent = h ? 'Haptics · on' : 'Haptics · off'; }
   }
-  toggleMode() { this.setMode({ wave: 'spec', spec: 'disco', disco: 'wave' }[this.mode]); }
+  toggleMode() { this.setMode({ wave: 'spec', spec: 'disco', disco: 'dj', dj: 'wave' }[this.mode]); }
 
   /** Needs the Web Audio graph (an analyser on the output). Built lazily on the first Disco tap (a user gesture). */
   startDisco() {
@@ -215,7 +216,9 @@ export class SheetStage {
     }
     this.bg.style.transform = disco ? `scale(${(1 + 0.018 * this.disco.kickSharp).toFixed(4)})` : '';   // a small, kick-synced pulse
 
-    if (this.mode === 'spec') {
+    if (this.mode === 'dj') {                                 // the DJ console draws its own waveform lanes
+      this.onDjFrame?.(now);
+    } else if (this.mode === 'spec') {
       drawWindowSpectro(this.wave, this.spec, time, dur, SPEC_WINDOW_SEC);
       // the waveform rides on top of the spectrogram: where the energy is (dots) and how loud it is (bars)
       const [ar, ag, ab] = getAccent();

@@ -1,0 +1,99 @@
+// Everything the DJ engine needs to know about a song, computed ONCE from the analysis (tools/build-manifest.mjs stores it in
+// songs/index.json as "mix"), so nothing has to be worked out while the music plays.
+//
+//   bpm, off     tempo and the time of a beat (beats at off + k * 60/bpm)
+//   bar0         time of a bar start ("the one"): the beat phase where the music changes most often
+//   intro        where the intro ends (the first full-bass bar, snapped to 4 bars)
+//   out          where the outro starts: the earliest sensible moment to start mixing out (snapped to 4 bars)
+//   drops        times where the bass comes crashing back after a quiet part (bar aligned)
+//   breaks       times where a breakdown (no bass) starts (bar aligned)
+//   energy       how intense the song is (loudness, bass, tempo); only meaningful relative to the other songs (the app rescales it)
+//   loud         average level in dBFS (to match the levels of two songs)
+//   key, keyConf musical key (Krumhansl-Schmuckler), correlation 0..1
+//
+// DOM-free: used by the build (Node) and for files opened from the device (browser).
+
+const r3 = (v) => Math.round(v * 1000) / 1000;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+/** @param h  the analysis header { bpm, beatOffset, bpmConf, key, keyConf, rmsDb }  @param spectro { cols, rows, data } */
+export function computeMix(h, spectro, duration) {
+  const bpm = h?.bpm;
+  if (!bpm || !spectro || !duration || duration < 20) return null;
+  const P = 60 / bpm, bar = 4 * P, { cols, rows, data } = spectro, cps = cols / duration;
+
+  // per-column level of the bass (below ~150 Hz) and of everything, 0..1, with prefix sums for fast window averages
+  const LOW_ROWS = 14;
+  const lowPre = new Float64Array(cols + 1), totPre = new Float64Array(cols + 1);
+  for (let c = 0; c < cols; c++) {
+    let lo = 0, all = 0;
+    for (let r = 0; r < rows; r++) { const v = data[c * rows + r] / 255; all += v * (r < LOW_ROWS ? 1.5 : 1); if (r < LOW_ROWS) lo += v; }
+    lowPre[c + 1] = lowPre[c] + lo / LOW_ROWS;
+    totPre[c + 1] = totPre[c] + all / (rows + LOW_ROWS * 0.5);
+  }
+  const avg = (pre, a, b) => {                                       // mean over seconds [a, b)
+    const i = clamp(Math.floor(a * cps), 0, cols - 1), j = clamp(Math.ceil(b * cps), i + 1, cols);
+    return (pre[j] - pre[i]) / (j - i);
+  };
+
+  // which of the four beats is "the one"? The music changes (a new section starts) on bar starts, so the beat phase with the
+  // biggest before/after contrast wins
+  const t0 = ((h.beatOffset % P) + P) % P;
+  const nBeats = Math.floor((duration - t0) / P);
+  const W = 2 * bar, jn = [];                                        // compare two bars before and after every beat
+  for (let j = 8; j + 8 <= nBeats; j++) {
+    const t = t0 + j * P;
+    jn.push([j, Math.abs(avg(totPre, t, t + W) - avg(totPre, t - W, t)) + Math.abs(avg(lowPre, t, t + W) - avg(lowPre, t - W, t))]);
+  }
+  // only the strongest changes count (drops, new sections): they happen on bar lines, so their beat phase votes for "the one"
+  jn.sort((x, y) => y[1] - x[1]);
+  const nov = new Float64Array(4);
+  for (const [j, n] of jn.slice(0, Math.max(8, Math.round(jn.length * 0.05)))) nov[j % 4] += n;
+  let phase = 0;
+  for (let k = 1; k < 4; k++) if (nov[k] > nov[phase] * 1.05) phase = k;     // ties stay on the first beat
+  const mean4 = (nov[0] + nov[1] + nov[2] + nov[3]) / 4 || 1;
+  const bar0 = t0 + phase * P, nBars = Math.floor((duration - bar0) / bar);
+  if (nBars < 12) return null;
+
+  // one bass / total value per bar, relative to the loud parts
+  const lowB = new Float64Array(nBars), totB = new Float64Array(nBars);
+  for (let b = 0; b < nBars; b++) { const t = bar0 + b * bar; lowB[b] = avg(lowPre, t, t + bar); totB[b] = avg(totPre, t, t + bar); }
+  const p90 = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length * 0.9)] || 1;
+  const lp = p90(lowB) || 1, lowN = lowB.map((v) => v / lp);
+
+  const snap4 = (b) => Math.round(b / 4) * 4;
+  // intro: first bar where the bass is really there and stays
+  let i0 = 0;
+  for (let b = 0; b + 1 < nBars; b++) if (lowN[b] >= 0.6 && lowN[b + 1] >= 0.5) { i0 = b; break; }
+  i0 = clamp(snap4(i0), 0, Math.floor(nBars / 2));
+  // outro: where the bass stops being full on for the last time; a very short outro still gets a 16 bar mixing zone
+  let i1 = nBars - 1;
+  while (i1 > i0 && !(lowN[i1] >= 0.6 && lowN[Math.max(0, i1 - 1)] >= 0.5)) i1--;
+  let outBar = snap4(i1 + 1);
+  if (nBars - outBar < 8) outBar = Math.floor((nBars - 16) / 4) * 4;
+  outBar = clamp(outBar, i0 + 8, Math.max(i0 + 8, nBars - 8));
+
+  // drops (bass crashes back after a quiet stretch) and breaks (4+ bars without bass)
+  const drops = [], breaks = [];
+  const mean = (a, s, e) => { let x = 0; for (let i = s; i < e; i++) x += a[i]; return x / Math.max(1, e - s); };
+  for (let b = 8; b + 4 <= nBars; b++) {
+    const pre = mean(lowN, b - 4, b), post = mean(lowN, b, b + 4);
+    if (pre < 0.5 && post > 0.8 && post - pre > 0.4 && (!drops.length || b - drops[drops.length - 1] >= 16)) drops.push(b);
+  }
+  for (let b = i0; b < nBars;) {
+    let e = b; while (e < nBars && lowN[e] < 0.35) e++;
+    if (e - b >= 4) { breaks.push(b); b = e; } else b++;
+  }
+
+  // how intense is it? (the loud part of the song only)
+  let sumT = 0, sumL = 0, n = 0;
+  for (let b = i0; b < Math.max(i0 + 1, outBar); b++) { sumT += totB[b]; sumL += lowB[b]; n++; }
+  const energy = 0.5 * (sumT / n) + 0.3 * (sumL / n) + 0.2 * clamp((bpm - 90) / 90, 0, 1);   // raw; the app rescales it over the whole library
+
+  return {
+    bpm: Math.round(bpm * 100) / 100, off: r3(t0), bar0: r3(bar0), conf: h.bpmConf || 0, down: r3(nov[phase] / mean4),
+    intro: r3(bar0 + i0 * bar), out: r3(bar0 + outBar * bar),
+    drops: drops.slice(0, 6).map((b) => r3(bar0 + b * bar)), breaks: breaks.slice(0, 6).map((b) => r3(bar0 + b * bar)),
+    energy: r3(energy), loud: h.rmsDb ?? null, key: h.key || '', keyConf: h.keyConf ?? 0,
+  };
+}

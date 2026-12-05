@@ -1,0 +1,123 @@
+// The DJ console (the "DJ" tab of the full player): mode, both decks (waveform lane with beat lines, tempo, high-pass, low / mid / high,
+// low-pass, volume), the crossfader and what the next transition will be. The sliders follow the automation while a mix runs and
+// can be grabbed at any time.
+import { $, $$, fmtTime, clamp } from './util.js';
+import { drawWindowWave } from './waveform.js';
+import { camelotOf } from './util.js';
+
+// slider value <-> real value
+const EQ = { toVal: (s) => (s < 0 ? 40 * s : 6 * s), toSlider: (db) => (db < 0 ? db / 40 : db / 6) };
+const KNOBS = [
+  { k: 'hp', label: 'High-pass', min: 0, max: 1, step: 0.005, toVal: (s) => 20 * Math.pow(100, s), toSlider: (v) => Math.log(v / 20) / Math.log(100), fmt: (v) => (v < 30 ? 'off' : Math.round(v) + ' Hz') },
+  { k: 'lo', label: 'Low', min: -1, max: 1, step: 0.01, ...EQ, fmt: (v) => (v <= -30 ? 'kill' : (v > 0 ? '+' : '') + v.toFixed(0) + ' dB') },
+  { k: 'mi', label: 'Mid', min: -1, max: 1, step: 0.01, ...EQ, fmt: (v) => (v <= -30 ? 'kill' : (v > 0 ? '+' : '') + v.toFixed(0) + ' dB') },
+  { k: 'hi', label: 'High', min: -1, max: 1, step: 0.01, ...EQ, fmt: (v) => (v <= -30 ? 'kill' : (v > 0 ? '+' : '') + v.toFixed(0) + ' dB') },
+  { k: 'lp', label: 'Low-pass', min: 0, max: 1, step: 0.005, toVal: (s) => 20000 * Math.pow(0.025, s), toSlider: (v) => Math.log(v / 20000) / Math.log(0.025), fmt: (v) => (v > 15000 ? 'off' : Math.round(v) + ' Hz') },
+  { k: 'vol', label: 'Volume', min: 0, max: 1, step: 0.01, toVal: (s) => s, toSlider: (v) => v, fmt: (v) => Math.round(v * 100) + '%' },
+];
+
+export function initDjUi({ dj, player, loader, stage, getTrack }) {
+  const panel = $('#djPanel');
+  if (!panel) return;
+  const deckHTML = (i) => `<section class="dj-deck" data-d="${i}">
+      <header><b class="dj-name">Deck ${'AB'[i]}</b><span class="dj-title" data-f="title">–</span></header>
+      <div class="dj-stats"><span data-f="bpm">– BPM</span><span data-f="key"></span><span data-f="time"></span></div>
+      <canvas class="dj-lane" data-f="lane"></canvas>
+      <label class="dj-k"><span>Tempo</span><input type="range" data-k="rate" min="0.88" max="1.12" step="0.001"><output data-o="rate">0%</output></label>
+      ${KNOBS.map((n) => `<label class="dj-k"><span>${n.label}</span><input type="range" data-k="${n.k}" min="${n.min}" max="${n.max}" step="${n.step}"><output data-o="${n.k}"></output></label>`).join('')}
+    </section>`;
+  panel.innerHTML = `
+    <div class="dj-top">
+      <div class="seg" id="djMode" role="group" aria-label="DJ mode"><button data-m="off">Off</button><button data-m="smooth" title="Tempo-matched, beat-aligned crossfade">Smooth</button><button data-m="full" title="Bass swaps, drop swaps, key-aware ordering">Full DJ</button></div>
+      <label class="dj-order" title="Pick the next song from the queue by key (Camelot wheel), tempo and rising energy"><input type="checkbox" id="djOrder"> Auto-DJ order</label>
+      <button class="btn small" id="djMix">Mix now</button>
+    </div>
+    <p class="dj-info" id="djInfo"></p>
+    <div class="dj-decks">${deckHTML(0)}${deckHTML(1)}</div>
+    <div class="dj-cf"><b>A</b><input type="range" id="djCf" min="0" max="1" step="0.005" aria-label="Crossfader"><b>B</b></div>`;
+
+  const decks = [0, 1].map((i) => panel.querySelector(`.dj-deck[data-d="${i}"]`));
+  const f = (d, name) => d.querySelector(`[data-f=${name}]`);
+  const active = () => document.activeElement;
+
+  // ---- controls
+  $('#djMode', panel).addEventListener('click', (e) => { const b = e.target.closest('[data-m]'); if (b) dj.setMode(b.dataset.m); });
+  $('#djOrder', panel).addEventListener('change', (e) => dj.setOrder(e.target.checked));
+  $('#djMix', panel).addEventListener('click', () => { if (!dj.mixNext()) player.skipTrack(); });
+  panel.addEventListener('input', (e) => {
+    const input = e.target;
+    if (input.id === 'djCf') { dj.setCrossfader(Number(input.value)); return; }
+    const d = input.closest('.dj-deck'), k = input.dataset.k;
+    if (!d || !k) return;
+    const i = Number(d.dataset.d), v = Number(input.value);
+    if (k === 'rate') dj.setRate(i, v);
+    else dj.setParam(i, k, KNOBS.find((n) => n.k === k).toVal(v));
+  });
+  panel.addEventListener('dblclick', (e) => {                              // double tap a slider: back to its resting position
+    const input = e.target.closest('input[data-k]');
+    if (!input) return;
+    const i = Number(input.closest('.dj-deck').dataset.d), k = input.dataset.k;
+    if (k === 'rate') dj.setRate(i, 1); else dj.setParam(i, k, { hp: 20, lp: 20000, vol: 1 }[k] ?? 0);
+  });
+
+  function sync() {
+    $$('#djMode [data-m]', panel).forEach((b) => b.classList.toggle('on', b.dataset.m === dj.mode));
+    $('#djOrder', panel).checked = dj.order; $('#djOrder', panel).disabled = dj.mode !== 'full';
+    $('#djMix', panel).disabled = dj.mode === 'off';
+    $('#djInfo', panel).textContent = dj.mode === 'off' ? 'Turn on Smooth or Full DJ: the next song is lined up on the beat and mixed in while this one plays.' : dj.describe() || 'Waiting for the next song…';
+    panel.classList.toggle('off', dj.mode === 'off');
+  }
+  dj.addEventListener('change', sync);
+  sync();
+
+  /** Called every animation frame while the DJ tab is open. */
+  function frame() {
+    if (!dj.ready) { for (const d of decks) { const t = d === decks[0] ? player.track : null; f(d, 'title').textContent = t ? t.title : '–'; } return; }
+    const cur = dj.curIdx, tx = dj.tx;
+    decks.forEach((d, i) => {
+      const deck = dj.decks[i], el = deck.el;
+      const track = i === cur ? player.track : (tx && tx.n === deck ? tx.pl.B : getTrack(el.dataset.tid || '') || null);
+      d.classList.toggle('live', i === cur || (!!tx && tx.n === deck));
+      d.classList.toggle('on-air', i === cur);
+      f(d, 'title').textContent = track ? track.title : '–';
+      const m = track?.mix, rate = el.playbackRate || 1;
+      f(d, 'bpm').textContent = m ? `${(m.bpm * rate).toFixed(1)} BPM` : '– BPM';
+      f(d, 'key').textContent = m?.key && m.keyConf >= 0.5 ? `${camelotOf(m.key)} · ${m.key}` : '';
+      f(d, 'time').textContent = track && el.currentTime ? fmtTime(el.currentTime) : '';
+      // waveform lane with beat lines (bar lines brighter)
+      const lane = f(d, 'lane');
+      if (track && lane.clientWidth) {
+        const peaks = loader.peaks(track), dur = el.duration || track.duration || 0, time = el.currentTime || 0;
+        drawWindowWave(lane, peaks, time, dur, { windowSec: 10, barW: 2, gap: 1.5, played: i === cur ? '#fff' : 'rgba(255,255,255,.9)', unplayed: 'rgba(255,255,255,.4)' });
+        if (m) beatLines(lane, m, time, 10, rate);
+      } else if (lane.clientWidth) { const g = lane.getContext('2d'); g.clearRect(0, 0, lane.width, lane.height); }
+      // sliders follow the automation (but not while a finger is on them)
+      for (const n of KNOBS) {
+        const inp = d.querySelector(`[data-k=${n.k}]`);
+        if (active() !== inp) { inp.value = clamp(n.toSlider(deck.p[n.k]), n.min, n.max); }
+        d.querySelector(`[data-o=${n.k}]`).textContent = n.fmt(deck.p[n.k]);
+      }
+      const r = d.querySelector('[data-k=rate]');
+      if (active() !== r) r.value = clamp(rate, 0.88, 1.12);
+      d.querySelector('[data-o=rate]').textContent = (rate >= 1 ? '+' : '') + ((rate - 1) * 100).toFixed(1) + '%';
+    });
+    const cf = $('#djCf', panel);
+    if (active() !== cf) cf.value = dj.crossfader;
+  }
+  stage.onDjFrame = frame;
+}
+
+/** Beat lines over a waveform lane (the playhead is the centre line). */
+function beatLines(canvas, m, time, windowSec, rate) {
+  const g = canvas.getContext('2d'), w = canvas.width, h = canvas.height, pps = w / windowSec, cx = w / 2, P = 60 / m.bpm;
+  const t0 = time - cx / pps, t1 = time + (w - cx) / pps;
+  const k0 = Math.ceil((t0 - m.off) / P), k1 = Math.floor((t1 - m.off) / P);
+  g.save();
+  for (let k = k0; k <= k1; k++) {
+    const t = m.off + k * P, x = Math.round(cx + (t - time) * pps);
+    const bar = Math.abs(((t - m.bar0) / (4 * P)) - Math.round((t - m.bar0) / (4 * P))) < 0.02;
+    g.fillStyle = bar ? 'rgba(255,85,0,.95)' : 'rgba(255,255,255,.28)';
+    g.fillRect(x, bar ? 0 : h * 0.28, bar ? 2 : 1, bar ? h : h * 0.44);
+  }
+  g.restore();
+}

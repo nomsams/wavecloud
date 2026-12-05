@@ -13,6 +13,22 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
   system Share sheet: share a song title or link to WaveCloud and it opens a search for it
 - **Save offline**: the *Offline* button on any list (or *Settings → Save all*) stores songs on the device; they then play instantly
   without internet. Installed apps also ask the browser to protect that storage from automatic clean-up
+- **DJ mode** (the *DJ* tab in the full player, or *Settings → DJ mode*): the next song is lined up on a second deck and mixed in
+  on the beat while the current one plays. Two decks, each with tempo, high-pass, low / mid / high, low-pass and volume, plus a crossfader;
+  the sliders move by themselves while a mix runs and can be grabbed any time, and the *Next* button becomes a quick synced cut.
+  - **Smooth**: tempo-matched (pitch preserved) crossfade with the beats lined up.
+  - **Full DJ**: the second song comes in on the highs with its bass cut, the fader rises slowly while the first song dips a little, then
+    a **bass swap** on a bar line (first song's lows out, second song's in) and the first song fades out. If the next song has a drop,
+    its pre-drop plays under the outgoing song and the **drops are switched**; clashing keys get a short cut instead of a long blend.
+    **Auto-DJ order** picks the next song from your queue by Camelot key (same key, ±1 = energy up/down, relative major/minor),
+    close tempo (half / double time counts) and an energy arc that builds up and comes back down.
+  - A **master level tracker** remembers how loud the music was before a mix and holds the sum of both songs at that level (plus a
+    limiter and loudness matching of the two songs), so two songs adding up never cause a volume jump.
+  - Everything is worked out beforehand: the build stores beat grid, bar line, intro / outro, drops, energy, loudness and key per song
+    (`mix` in `songs/index.json`, see `js/mixinfo.js`). The tempo detection also fixes half-time mistakes (a 176 BPM track read as 88);
+    old `.wcdata` files are recomputed automatically once (`ANALYSIS` in `tools/build-manifest.mjs`).
+  - Limits: it needs Web Audio, so on iPhone it stops when the screen locks (like Bass Boost); beat sync is within a few milliseconds
+    in the browser tests, but tempo-matching only works within about ±12 % (otherwise it falls back to a plain crossfade).
 - **Sleep timer**: the moon button in the full player (or *Settings*) stops the music after 10-60 minutes, fading out over the last
   20 seconds (not on iPhone, which ignores web volume), or at the end of the current song
 - **Equalizer** (sidebar / *Library* / *Settings*): five bands (60 Hz - 14 kHz, ±12 dB) with presets (Flat, Bass, Club, Vocal, Treble, Late night).

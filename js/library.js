@@ -37,6 +37,7 @@ function normalize(raw) {
     tags: raw.tags || [],
     artworkUrls: (raw.artworks || []).map((a) => new URL(encPath(a), base).href),
     peaks: peaksFromB64(raw.peaks),
+    mix: raw.mix || null,                                    // beat grid, phrases, drops, energy, loudness, key (see js/mixinfo.js)
   };
   return t;
 }

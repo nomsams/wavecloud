@@ -102,8 +102,8 @@ function spectrogramPass(x, sr, cols, rows, onProgress) {
   return { spectro: { cols, rows, fmin, fmax, data }, key: detectKey(chroma) };
 }
 
-/** Tempo + beat grid from the onset envelope (low band weighted double, so kicks dominate). */
-function rhythmPass(x, sr, onProgress) {
+/** Tempo + beat grid from the onset envelope (low band weighted double, so kicks dominate). opts.noOctave keeps the old picker (for comparisons). */
+export function rhythmPass(x, sr, onProgress, opts = {}) {
   const N = 1024, hop = 512, fft = makeFFT(N), frames = Math.floor((x.length - N) / hop);
   if (frames < 300) return { bpm: 0, beatOffset: 0, bpmConf: 0 };
   const fps = sr / hop, kLow = Math.floor((300 * N) / sr), kMax = Math.min(N / 2 - 1, Math.floor((5000 * N) / sr));
@@ -126,7 +126,7 @@ function rhythmPass(x, sr, onProgress) {
     const a = Math.max(0, i - w), b = Math.min(frames, i + w), m = (pre[b] - pre[a]) / (b - a);
     env[i] = Math.max(0, env[i] - m);
   }
-  // autocorrelation over the beat range 70-180 BPM
+  // autocorrelation over the beat range 70-180 BPM (the base estimate)
   const lmin = Math.floor((60 * fps) / 180), lmax = Math.ceil((60 * fps) / 70);
   const ac = new Float64Array(lmax + 2);
   let zero = 0;
@@ -140,11 +140,35 @@ function rhythmPass(x, sr, onProgress) {
   const a = ac[best - 1], b = ac[best], c = ac[best + 1], den = a - 2 * b + c;
   const lag = den ? best + (0.5 * (a - c)) / den : best;
   const bpm0 = (60 * fps) / lag;
+  // Octave check. The estimate above can be half or double the tempo you would tap (a 176 BPM drum & bass track read as 88).
+  // For each of x0.5, x1, x2: how much stronger are the beats than the points halfway between them? Taken together with a
+  // preference for 90-175 BPM, that picks the tempo a person would count.
+  let bpmBase = bpm0;
+  if (!opts.noOctave) {
+    const cands = [bpm0 / 2, bpm0, bpm0 * 2].filter((b) => b >= 66 && b <= 200);
+    const stats = cands.map((b) => {
+      const P = (60 * fps) / b; let on = -1, at = 0;
+      for (let ph = 0; ph < P; ph += 1) {
+        let s = 0, n = 0;
+        for (let t = ph; t < frames - 2; t += P) { const i = Math.floor(t), fr = t - i; s += env[i] * (1 - fr) + env[i + 1] * fr; n++; }
+        s /= n || 1; if (s > on) { on = s; at = ph; }
+      }
+      let off = 0, n = 0;
+      for (let t = at + P / 2; t < frames - 2; t += P) { const i = Math.floor(t), fr = t - i; off += env[i] * (1 - fr) + env[i + 1] * fr; n++; }
+      off /= n || 1;
+      const ratio = on / (on + off + 1e-9), prior = Math.exp(-0.5 * Math.pow(Math.log2(b / 128) / 0.6, 2));
+      return { bpm: b, ratio, prior, score: Math.pow(ratio, 3) * prior };
+    });
+    let pick = stats[0];
+    for (const c of stats) if (c.score > pick.score) pick = c;
+    if (opts.debug) opts.debug.push(stats.map((c) => ({ bpm: Math.round(c.bpm * 10) / 10, ratio: Math.round(c.ratio * 100) / 100, prior: Math.round(c.prior * 100) / 100, score: Math.round(c.score * 1000) / 1000 })));
+    bpmBase = pick.bpm;
+  }
   // refine: pick the tempo + phase whose beat grid collects the most onset energy over the WHOLE song
-  let bestScore = -1, bestBpm = bpm0, bestPhase = 0, mean = 0;
+  let bestScore = -1, bestBpm = bpmBase, bestPhase = 0, mean = 0;
   for (let i = 0; i < frames; i++) mean += env[i];
   mean /= frames;
-  for (let bpm = bpm0 - 1.5; bpm <= bpm0 + 1.5; bpm += 0.05) {
+  for (let bpm = bpmBase - 1.5; bpm <= bpmBase + 1.5; bpm += 0.05) {
     const P = (60 * fps) / bpm;
     for (let ph = 0; ph < P; ph += 1) {
       let s = 0, n = 0;
@@ -156,10 +180,23 @@ function rhythmPass(x, sr, onProgress) {
   return { bpm: Math.round(bestBpm * 100) / 100, beatOffset: Math.round(((bestPhase * hop + N / 2) / sr) * 1000) / 1000, bpmConf: Math.round((bestScore / (mean || 1)) * 100) / 100 };
 }
 
+/** Average level in dBFS of everything louder than -50 dB (so silence and fade tails do not drag it down). */
+export function loudnessDb(x, sr) {
+  const win = Math.max(1, Math.round(sr * 0.05));
+  let sum = 0, n = 0;
+  for (let i = 0; i + win <= x.length; i += win) {
+    let s = 0;
+    for (let k = 0; k < win; k++) s += x[i + k] * x[i + k];
+    const ms = s / win;
+    if (ms > 1e-5) { sum += ms; n++; }           // -50 dBFS
+  }
+  return n ? Math.round(10 * Math.log10(sum / n) * 10) / 10 : -60;
+}
+
 export function analyzeAudio(x, sr, { cols, rows = 64, onProgress } = {}) {
   const duration = x.length / sr;
   cols = cols || Math.max(400, Math.min(4800, Math.round(duration * 10)));
   const s = spectrogramPass(x, sr, cols, rows, onProgress);
   const r = rhythmPass(x, sr, onProgress);
-  return { duration: Math.round(duration * 100) / 100, spectro: s.spectro, key: s.key, bpm: r.bpm, beatOffset: r.beatOffset, bpmConf: r.bpmConf };
+  return { duration: Math.round(duration * 100) / 100, spectro: s.spectro, key: s.key, bpm: r.bpm, beatOffset: r.beatOffset, bpmConf: r.bpmConf, rmsDb: loudnessDb(x, sr) };
 }
