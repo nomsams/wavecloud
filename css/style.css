@@ -561,3 +561,23 @@ a.set-row:hover { text-decoration: none; background: var(--bg2); }
 .eq-row output { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
 .eq-presets { flex-wrap: wrap; margin-bottom: 10px; }
 .eq-actions { margin-top: 12px; }
+
+/* ====================== editing tracks ====================== */
+.head-r { display: flex; align-items: center; }
+.mchip.pend { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
+.edit-form { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+.edit-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.edit-form input[type=text] { height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--text); padding: 0 12px; font: inherit; font-size: 15px; font-weight: 400; }
+.edit-form input[type=text]:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.edit-art { display: flex; align-items: center; gap: 14px; }
+.edit-thumb { width: 84px; height: 84px; flex: none; border-radius: 10px; overflow: hidden; display: block; background: var(--bg2); }
+.edit-thumb .art { font-size: 15px; }
+.edit-art-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.edit-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.edit-actions .btn { flex: 1; justify-content: center; }
+.empty-note.small { padding: 0; font-size: 12px; }
+.set-row.stack { flex-direction: column; align-items: stretch; }
+.set-row small b { color: var(--text); font-weight: 600; }
+.token-field { display: flex; gap: 8px; }
+.token-field input { flex: 1; min-width: 0; height: 36px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg2); color: var(--text); padding: 0 10px; font: inherit; }
+.btn:disabled { opacity: .45; cursor: not-allowed; }

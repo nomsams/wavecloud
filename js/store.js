@@ -61,11 +61,26 @@ export async function idbSet(key, val) {
     tx.oncomplete = tx.onerror = tx.onabort = () => res();
   });
 }
+export async function idbDel(key) {
+  const d = await db(); if (!d) return;
+  return new Promise((res) => {
+    const tx = d.transaction('analysis', 'readwrite');
+    tx.objectStore('analysis').delete(key);
+    tx.oncomplete = tx.onerror = tx.onabort = () => res();
+  });
+}
+/** Forget all stored analyses (keeps "art:" entries: those are your unpublished artwork edits, not a cache). */
 export async function idbClear() {
   const d = await db(); if (!d) return;
   return new Promise((res) => {
     const tx = d.transaction('analysis', 'readwrite');
-    tx.objectStore('analysis').clear();
+    const st = tx.objectStore('analysis');
+    st.openKeyCursor().onsuccess = (e) => {
+      const c = e.target.result;
+      if (!c) return;
+      if (!String(c.key).startsWith('art:')) st.delete(c.key);
+      c.continue();
+    };
     tx.oncomplete = tx.onerror = tx.onabort = () => res();
   });
 }

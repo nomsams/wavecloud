@@ -9,6 +9,8 @@ import { coverHTML } from './art.js';
 import { drawWave, drawBackdrop, readColors, makeSeekable } from './waveform.js';
 import { installState, install, onInstallChange, standalone, saveOffline, storageInfo, trackNewOnes, clearBadge, enableAlerts, disableAlerts, alertsState, alertsAvailable, periodicSupported } from './pwa.js';
 import { EQ_BANDS, EQ_PRESETS, EQ_RANGE, eqActive, presetOf, fmtDb } from './eq.js';
+import { applyEdits, saveEdit, resetEdit, getEdits, editedCount, pendingIds, isPending, markPublished, parseTags, imageToJpegDataURL } from './edits.js';
+import { getToken, setToken, targetRepo, checkToken, publishEdits } from './publish.js';
 import { localTracks, allLocal, AUDIO_ACCEPT } from './local.js';
 import { LOGOS, logoHTML, logoFile, currentLogo } from './logos.js';
 import { I } from './icons.js';
@@ -66,6 +68,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => Pr
 /** Key (Camelot), BPM and tags as small chips; tags filter the stream when tapped. */
 function metaChips(t) {
   const cam = camelotOf(t.keyName), bits = [];
+  if (isPending(t.id)) bits.push('<span class="mchip pend" title="Saved on this device, not published yet">edited · not published</span>');
   if (t.keyName) bits.push(`<span class="mchip" title="${esc(t.keyName)}">${cam ? cam + ' · ' : ''}${esc(t.keyName)}</span>`);
   if (t.bpm) bits.push(`<span class="mchip" title="Tempo">${Math.round(t.bpm)} BPM</span>`);
   if (t.kbps && t.ext === 'mp3' && t.kbps < 200) bits.push(`<span class="mchip warn" title="This file has a low bitrate, so it can sound softer than the 320 kbps tracks">${t.kbps} kbps</span>`);
@@ -98,7 +101,8 @@ function cardHTML(t, opts = {}) {
         ${t.local ? '' : `<button class="chip like${likes.has(t.id) ? ' on' : ''}" data-act="like" data-id="${id}" aria-label="Like">${I.heart}${I.heartFill}</button>
         <button class="chip" data-act="share" data-id="${id}" aria-label="Share">${I.share}</button>`}
         <button class="chip" data-act="queue-add" data-id="${id}" aria-label="Play next">${I.queueAdd}</button>
-        ${t.local ? '' : `<button class="chip" data-act="add-to-playlist" data-id="${id}" aria-label="Add to playlist" title="Add to playlist">${I.plus}</button>`}
+        ${t.local ? '' : `<button class="chip" data-act="add-to-playlist" data-id="${id}" aria-label="Add to playlist" title="Add to playlist">${I.plus}</button>
+        <button class="chip" data-act="edit" data-id="${id}" aria-label="Edit track" title="Edit title, artwork, tags">${I.edit}</button>`}
         ${opts.plId ? `<span class="pl-ctl"><button class="chip" data-act="pl-up" data-pl="${esc(opts.plId)}" data-id="${id}" aria-label="Move up"${opts.first ? ' disabled' : ''}>${I.up}</button><button class="chip" data-act="pl-down" data-pl="${esc(opts.plId)}" data-id="${id}" aria-label="Move down"${opts.last ? ' disabled' : ''}>${I.down}</button><button class="chip danger" data-act="pl-remove" data-pl="${esc(opts.plId)}" data-id="${id}" aria-label="Remove from playlist" title="Remove from playlist">${I.close}</button></span>` : ''}
         <span class="spacer"></span>
         ${t.folder ? `<a class="tag" href="#/playlist/${enc(t.folder)}">${esc(t.folder)}</a>` : ''}
@@ -298,6 +302,7 @@ function renderLibrary() {
 
 function renderSettings() {
   const u = AudioCache.usage(), th = Prefs.get('theme'), logo = currentLogo().id;
+  const pend = pendingIds().length, edN = editedCount(), tok = !!getToken(), repoT = targetRepo();
   const st = installState();
   const installRow = st === 'installed' ? '<div class="set-row"><span>WaveCloud is installed on this device<small>Opened from your home screen / app list, it runs full screen.</small></span></div>'
     : st === 'prompt' ? '<div class="set-row"><span>Install WaveCloud<small>Adds an icon, runs full screen and keeps working offline.</small></span><button class="btn primary" data-act="install">Install</button></div>'
@@ -323,6 +328,12 @@ function renderSettings() {
       <label class="set-row"><span>Data saver<small>No background downloads or preloading</small></span><input type="checkbox" id="set-save" ${Prefs.get('saveData') ? 'checked' : ''}></label>
       <div class="set-row"><span>Save the whole library offline<small>${lib.tracks.length} tracks · about ${fmtBytes(lib.tracks.reduce((a, t) => a + (t.size || 0), 0))}. Songs saved on the device play without internet and start instantly.</small><small id="persist-info"></small></span><button class="btn" data-act="save-offline-all">Save all</button></div>
       <div class="set-row"><span>Offline cache<small id="cache-info">${u.count} track${u.count === 1 ? '' : 's'} · ${fmtBytes(u.bytes)} (max ${CONFIG.audioCacheMaxMB} MB)</small></span><button class="btn" data-act="clear-cache">Clear</button></div>
+    </div>
+    <h2 class="sec">Editing &amp; publishing</h2>
+    <div class="settings">
+      <div class="set-row"><span>Edited tracks<small>${edN ? `${edN} track${edN === 1 ? '' : 's'} edited on this device · ${pend ? pend + ' not published yet' : 'all published'}` : 'Tap the pencil on a track to change its title, artist, album, tags or artwork.'}</small></span><span class="set-btns"><button class="btn primary" data-act="publish-edits"${pend && tok ? '' : ' disabled'}>Publish</button>${edN ? '<button class="btn" data-act="edits-discard">Discard</button>' : ''}</span></div>
+      <div class="set-row stack"><span>GitHub token<small>${repoT ? `To publish edits to <b>${esc(repoT.owner)}/${esc(repoT.repo)}</b>, create a fine-grained token (GitHub → Settings → Developer settings → Personal access tokens) for just this repository with <b>Contents: Read and write</b>. It is stored only in this browser and sent only to api.github.com.` : 'Publishing works on the live github.io site (it needs to know the repository).'}</small></span>
+        <div class="token-field"><input id="gh-token" type="password" autocomplete="off" spellcheck="false" placeholder="${tok ? 'Token saved. Paste a new one to replace it' : 'github_pat_…'}"><button class="btn" data-act="token-save">Save</button>${tok ? '<button class="btn" data-act="token-remove">Remove</button>' : ''}</div></div>
     </div>
     <h2 class="sec">Your data</h2>
     <div class="settings">
@@ -404,6 +415,79 @@ function openLocal(files, from = 'picker') {
 document.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) e.preventDefault(); });
 document.addEventListener('drop', (e) => { if (e.dataTransfer?.files?.length) { e.preventDefault(); openLocal(e.dataTransfer.files, 'drop'); } });
 
+// ---- editing tracks after they are published (title, artist, album, tags, artwork)
+let editArt = 'keep';
+const thumbHTML = (t, url) => coverHTML({ ...t, coverUrl: url });
+function openEdit(id) {
+  const t = T(id);
+  if (!t) return;
+  if (t.local) { toast('Files from this device cannot be edited'); return; }
+  editArt = 'keep';
+  const edited = !!t.orig, token = !!getToken();
+  openModal(`<div class="modal-head"><h3>Edit track</h3><button class="icon-btn" data-act="close-modal" aria-label="Close">${I.close}</button></div>
+    <form class="edit-form" data-form="edit" data-id="${esc(t.id)}">
+      <div class="edit-art"><span class="edit-thumb" id="ed-thumb">${coverHTML(t)}</span>
+        <div class="edit-art-btns"><button type="button" class="btn small" data-act="edit-art">Change artwork…</button><button type="button" class="btn small" data-act="edit-art-remove">Remove</button>${edited ? `<button type="button" class="btn small" data-act="edit-art-reset" data-id="${esc(t.id)}">Undo</button>` : ''}</div></div>
+      <label>Title<input id="ed-title" type="text" maxlength="160" value="${esc(t.title)}" required autocomplete="off"></label>
+      <label>Artist<input id="ed-artist" type="text" maxlength="160" value="${esc(t.artist)}" autocomplete="off"></label>
+      <label>Album<input id="ed-album" type="text" maxlength="160" value="${esc(t.album)}" autocomplete="off"></label>
+      <label>Tags<input id="ed-tags" type="text" maxlength="200" value="${esc((t.tags || []).join(', '))}" placeholder="house, deep house, 2025" autocomplete="off"></label>
+      <input type="file" id="ed-file" accept="image/*" hidden>
+      <div class="edit-actions"><button class="btn${token ? '' : ' primary'}" type="submit">Save</button>${token ? '<button class="btn primary" type="submit" data-publish="1">Save &amp; publish</button>' : ''}${edited ? `<button type="button" class="btn danger" data-act="edit-revert" data-id="${esc(t.id)}">Revert</button>` : ''}</div>
+      <p class="empty-note small">${token ? 'Save keeps the change on this device. Save &amp; publish also commits it to GitHub so everyone sees it (the site rebuilds in about a minute).' : 'Saved on this device. To publish for everyone, add a GitHub token under Settings → Editing &amp; publishing.'}</p>
+    </form>`, 'edit');
+  setTimeout(() => $('#ed-title')?.focus(), 80);
+}
+const setEditThumb = (t, url) => { const el = $('#ed-thumb'); if (el) el.innerHTML = thumbHTML(t, url); };
+
+/** Redraw everything that shows a track after its title / artwork changed. */
+function afterEdit(t) {
+  const y = window.scrollY;
+  uiTrackId = null; syncUI();
+  player.updateMediaSession();
+  if (t && sheet.classList.contains('open') && player.track?.id === t.id) { stage.track = null; stage.setTrack(t); }
+  route(); window.scrollTo(0, y);
+}
+
+async function submitEdit(f, submitter) {
+  const t = T(f.dataset.id);
+  if (!t) return;
+  const val = (id) => $('#' + id).value;
+  const changed = await saveEdit(t, { title: val('ed-title'), artist: val('ed-artist'), album: val('ed-album'), tags: parseTags(val('ed-tags')), art: editArt });
+  closeModal();
+  afterEdit(t);
+  if (submitter?.dataset.publish && (changed || pendingIds().length)) await publishNow();
+  else toast(changed ? 'Saved on this device' : 'Nothing changed', 1800);
+}
+
+let publishing = false;
+async function publishNow() {
+  if (publishing) return;
+  const tracks = pendingIds().map(T).filter(Boolean);
+  if (!tracks.length) { toast('Nothing to publish', 1600); return; }
+  if (!getToken()) { toast('Add a GitHub token first', 3000); location.hash = '#/settings'; return; }
+  publishing = true;
+  try {
+    await publishEdits(tracks, (s) => toast(s, 60000));
+    markPublished(tracks.map((t) => t.id));
+    toast(`Published ${tracks.length} edit${tracks.length === 1 ? '' : 's'}. The site updates in a minute or two.`, 6000);
+  } catch (e) { toast('Could not publish: ' + e.message, 8000); console.warn(e); }
+  finally { publishing = false; if (parseHash().parts[0] === 'settings') renderSettings(); }
+}
+
+async function saveToken() {
+  const v = ($('#gh-token')?.value || '').trim();
+  if (!v) { toast('Paste the token first'); return; }
+  try {
+    toast('Checking the token…', 20000);
+    const i = await checkToken(v);
+    if (!i.canWrite) throw new Error('This token can only read the repository: give it “Contents: Read and write”');
+    setToken(v);
+    toast(`Connected to ${i.owner}/${i.repo}. You can publish edits now.`, 4000);
+  } catch (e) { toast(e.message, 7000); return; }
+  renderSettings();
+}
+
 function renderTrack(id, startAt) {
   const t = T(id);
   if (!t) return setView(head('Track not found') + '<p class="empty-note">This link points to a track that is not in the library.</p>', [], 'home');
@@ -422,6 +506,7 @@ function renderTrack(id, startAt) {
             <button class="chip" data-act="share" data-id="${esc(t.id)}" aria-label="Share">${I.share}</button>
             <button class="chip" data-act="queue-add" data-id="${esc(t.id)}" aria-label="Play next">${I.queueAdd}</button>
             <button class="chip" data-act="add-to-playlist" data-id="${esc(t.id)}" aria-label="Add to playlist">${I.plus}</button>
+            <button class="chip" data-act="edit" data-id="${esc(t.id)}" aria-label="Edit track" title="Edit title, artwork, tags">${I.edit}</button>
           </div>
         </div>
       </div>
@@ -820,6 +905,19 @@ document.addEventListener('click', async (e) => {
       }
       syncAlertsRow(); break;
     }
+    case 'edit': openEdit(id); break;
+    case 'edit-art': $('#ed-file')?.click(); break;
+    case 'edit-art-remove': { const t = T($('.edit-form')?.dataset.id); editArt = 'remove'; if (t) setEditThumb(t, null); break; }
+    case 'edit-art-reset': { const t = T(id); editArt = 'reset'; if (t) setEditThumb(t, t.orig?.coverUrl ?? t.coverUrl); break; }
+    case 'edit-revert': { const t = T(id); if (t) { await resetEdit(t); closeModal(); afterEdit(t); toast('Back to the published version', 1800); } break; }
+    case 'publish-edits': publishNow(); break;
+    case 'edits-discard': {
+      if (!confirm('Throw away all edits that are saved on this device?\nPublished edits are not affected.')) break;
+      for (const t of lib.tracks) if (getEdits()[t.id]) await resetEdit(t);
+      toast('Edits discarded', 1800); afterEdit(player.track); break;
+    }
+    case 'token-save': saveToken(); break;
+    case 'token-remove': setToken(''); toast('Token removed', 1600); renderSettings(); break;
     case 'open-sheet': openSheet(); break;
     case 'close-sheet': closeSheet(); break;
     case 'queue-toggle': sheet.classList.toggle('show-queue'); renderQueue(); break;
@@ -899,6 +997,7 @@ document.addEventListener('submit', (e) => {
   const f = e.target.closest?.('[data-form]');
   if (!f) return;
   e.preventDefault();
+  if (f.dataset.form === 'edit') { submitEdit(f, e.submitter); return; }
   const name = $('#pl-name').value.trim();
   if (!name) { toast('Give the playlist a name'); return; }
   const kind = f.dataset.form;
@@ -932,6 +1031,14 @@ async function syncWake() {
 player.addEventListener('state', syncWake);
 document.addEventListener('visibilitychange', syncWake);
 
+document.addEventListener('change', async (e) => {
+  if (e.target.id !== 'ed-file') return;
+  const file = e.target.files[0]; e.target.value = '';
+  if (!file) return;
+  try { editArt = await imageToJpegDataURL(file); setEditThumb(T($('.edit-form')?.dataset.id) || { id: '', title: '?' }, editArt); }
+  catch { toast('That picture could not be read'); }
+});
+
 addEventListener('hashchange', route);
 
 // coming back to the app after a while: clear the icon badge and quietly look for new tracks
@@ -945,6 +1052,7 @@ document.addEventListener('visibilitychange', () => {
 async function refreshLibrary({ quiet = false } = {}) {
   try {
     const fresh = await loadLibrary();
+    await applyEdits(fresh.tracks);
     const old = lib;
     const added = fresh.tracks.filter((t) => !old.byId.has(t.id)).length;
     lib = new Library(fresh.tracks.map((t) => (old.byId.has(t.id) ? Object.assign(old.get(t.id), t, { peaks: t.peaks || old.get(t.id).peaks }) : t)), fresh.source);
@@ -961,10 +1069,11 @@ async function refreshLibrary({ quiet = false } = {}) {
 async function boot() {
   $$('.sheet .like').forEach((b) => { b.innerHTML = I.heart + I.heartFill; });
   $$('.sheet [data-act=add-to-playlist]').forEach((b) => { b.innerHTML = I.plus; });
+  $$('.sheet [data-act=edit]').forEach((b) => { b.innerHTML = I.edit; });
   $$('.sheet [data-act=share]').forEach((b) => { b.innerHTML = I.share; });
   applyTheme();
   viewEl.innerHTML = '<div class="loading">Loading library…</div>';
-  try { lib = await loadLibrary(); }
+  try { lib = await loadLibrary(); await applyEdits(lib.tracks); }
   catch (e) { libError = e.message; console.warn('[WaveCloud] library failed', e); }
   renderSide();
   if (lib.tracks.length) newIds = trackNewOnes(lib.tracks.map((t) => t.id));

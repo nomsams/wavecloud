@@ -13,6 +13,12 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
   system Share sheet: share a song title or link to WaveCloud and it opens a search for it
 - **Save offline**: the *Offline* button on any list (or *Settings → Save all*) stores songs on the device; they then play instantly
   without internet. Installed apps also ask the browser to protect that storage from automatic clean-up
+- **Edit tracks after publishing** (pencil on a track, card or in the full player): title, artist, album, tags and artwork. An edit is saved on the
+  device and applied at once; *Save & publish* (or *Settings → Editing & publishing → Publish*) commits it to the repo in a single commit
+  (`songs/<song>.meta.json` for the text, a new picture in `songs/<song>.art/` for artwork) and the site rebuilds in about a minute.
+  Publishing needs a fine-grained GitHub token for this repository only (Contents: Read and write), pasted once under *Settings*;
+  it stays in this browser and goes only to api.github.com. Without a token, edits stay on that device. The `.meta.json` files
+  (title, artist, album, tags) can also be edited by hand
 - **Sleep timer**: the moon button in the full player (or *Settings*) stops the music after 10-60 minutes, fading out over the last
   20 seconds (not on iPhone, which ignores web volume), or at the end of the current song
 - **Equalizer** (sidebar / *Library* / *Settings*): five bands (60 Hz - 14 kHz, ±12 dB) with presets (Flat, Bass, Club, Vocal, Treble, Late night).
