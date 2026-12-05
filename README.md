@@ -64,6 +64,10 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
     beat grid onto your taps; the ◂ ▸ buttons in the waveform corner nudge the grid by 5 ms steps. Pinch (or − / +) zooms a waveform and *OVL* draws
     the other deck's waveform over it. **BPM − / +** change the grid tempo in 0.1 steps (hold to repeat) around the beat under the
     playhead. Saved per song. Hold a hot cue pad to remove it. Loop buttons are off by default (*Settings → Loop buttons*).
+  - **One brain for both Auto-DJs**: `js/automix.js` holds `planMix` (what to do for a pair of songs: blend / drop swap / cut / smooth / fade, where it starts, how long, tempo glide, cue of the next song)
+    and `mixCurves` (the wanted state of both songs at every moment: crossfade gains, EQ in dB, filters in Hz, echo-out window, jerks, riser). The player's `js/dj.js` applies them to audio nodes,
+    the controller's `js/ctl-engine.js` (`autoCurves`) maps them to its knobs (dB to EQ knob, hp / lp to the single FILTER knob, the two channel gains to one crossfader position).
+    The controller adds the tape stop for songs that cannot be tempo matched.
   - **Platter display**: each jog wheel carries a canvas with a song ring (progress, parts, cues, loop), beat dots, BPM, key and time. **÷2 / ×2** rescale the grid tempo.
     **Fine search**: dragging on a waveform or its overview strip moves the song by the distance dragged at the current magnification; holding still lets the magnification grow
     (the finger speed decides), moving fast or letting go brings it back.

@@ -2,6 +2,15 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.0.0', date: '2026-12-05', title: 'One Auto-DJ for the player and the controller',
+    items: [
+      'The Auto-DJ of the player (DJ mode) and AUTO on the DJ controller are now the same brain with two faces: the same planner decides how two songs are mixed and the same curves move the EQ, filter and fader. The player moves audio nodes, the controller moves its knobs. Every improvement now reaches both.',
+      'For AUTO on the controller this is a big step up: it now also does drop swaps (the drop of the next song lands on the bass swap), blends of 4 to 16 bars chosen from the sections, cuts into a melodic part, and it follows the mix length setting of the DJ tab. The AUTO button shows what it is doing (BLEND, DROP, CUT, FADE, BRAKE; +J = jerks, +E = echo-out).',
+      'New riser: during jerks the leaving song thins out with a rising high-pass filter in the last 2 bars before the bass swap, then opens again.',
+      'Jerks now depend on the energy: into a stronger song they are more likely (a build), into a calmer one they are less likely.',
+    ],
+  },
+  {
     v: '2.9.0', date: '2026-12-05', title: 'DJ controller: platter display, half / double, fine search',
     items: [
       'The platters show what is going on, like Serato: a ring around the platter is the whole song (played part lit, the parts of the song in colour on the outside, hot cues and the cue point as ticks, a loop as a green arc, a white dot at the playhead), and in the middle the tempo, key, the four beats of the bar (the downbeat in orange), the time played and the time left. The ring glows on every beat.',

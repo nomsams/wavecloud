@@ -113,6 +113,8 @@ export function initController({ player, loader, library, dj }) {
       fEl('info' + d.i).textContent = t ? [m ? `${(m.bpm * d.el.playbackRate).toFixed(1)} BPM` : '', m && m.keyConf >= 0.5 ? camelotOf(m.key) : '', t.artist || ''].filter(Boolean).join(' · ') : '';
     }
     $('[data-a="auto"]', stage).classList.toggle('on', eng.auto.on);
+    { const ap = eng.auto.plan, nm = { blend: 'BLEND', drop: 'DROP', cut: 'CUT', fade: 'FADE', brake: 'BRAKE', smooth: 'SMOOTH' };            // what the Auto-DJ is doing right now
+      $('[data-a="auto"] span', stage).textContent = eng.auto.on && ap && eng.auto.state === 'mix' ? (nm[ap.type] || 'MIX') + (ap.jerk ? '+J' : '') + (ap.echo ? '+E' : '') : 'AUTO'; }
     $('[data-a="ovl"]', stage).classList.toggle('on', overlayOn);
     $('[data-a="split"]', stage).classList.toggle('on', eng.split);
     stage.classList.toggle('split', eng.split);

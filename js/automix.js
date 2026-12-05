@@ -1,0 +1,186 @@
+// The brain of the Auto-DJ, shared by the player's DJ mode (js/dj.js) and the DJ controller's AUTO (js/ctl-engine.js): the same planner and the
+// same knob movements, so both mix alike; only what happens with the numbers differs (the player moves audio nodes, the controller moves its knobs).
+//
+//   planMix(env, A, B)   one transition as a short list of numbers (see the long comment in dj.js for the maths): type, where it starts, how long,
+//                        where the bass swap is, tempo glide, cue of B ...
+//     env = { now, dur, rA, mode: 'full' | 'smooth', length: 'short' | 'normal' | 'long', energyOf(track), pg, trimA, quick }
+//   mixCurves(pl, x, pr) the wanted state of both songs at x bars into the mix (pr = 0..1 over the whole mix):
+//                        { o: {...}, n: {...}, echo } with cf (channel crossfade gain), vol, lo / mi / hi (dB), hp / lp (Hz) for the song that leaves (o) and
+//                        the one that comes (n); only the keys that the technique moves are present.
+import { Prefs } from './store.js';
+import { camelotOf, clamp } from './util.js';
+import { wantsJerk, jerkState } from './jerks.js';
+
+export const KILL = -40;                            // dB: a "killed" band
+const db = (x) => Math.pow(10, x / 20);
+export const ease = (t) => t * t * t * (t * (t * 6 - 15) + 10);   // smootherstep: zero speed AND zero acceleration at both ends
+export const ramp = (x, a, b) => ease(clamp((x - a) / (b - a), 0, 1));
+export const lerp = (a, b, t) => a + (b - a) * t;
+export const logLerp = (a, b, t) => a * Math.pow(b / a, t);
+export const MAX_RATE_GAP = 0.1;                    // tempo-matching works up to +-10 % (time-stretching beyond that sounds bad)
+/** The shared tempo glide: A is stretched from its own tempo to the tempo of the next song, starting `pre` bars BEFORE the mix and ending `ge` bars into it. */
+export const glideG = (pl, x) => (pl.glide ? ease(clamp((x + pl.pre) / Math.max(0.25, pl.pre + pl.ge), 0, 1)) : 0);
+export const gridOf = (m, role) => ({ P: 60 / m.bpm, o: m.bar0 + (role === 'out' ? m.dOut || 0 : m.dIn || 0) });
+
+/**
+ * The Camelot wheel is the circle of fifths: +1 = a fifth up (clockwise), the letter is minor (A) / major (B).
+ * Relation of key b to key a: score > 0 mixes well; up = a step that raises the energy (clockwise) or lowers it (counter-clockwise).
+ */
+export function camelotRelation(a, b) {
+  if (!a || !b) return null;
+  const na = parseInt(a, 10), nb = parseInt(b, 10), la = a.slice(-1), lb = b.slice(-1);
+  const steps = ((nb - na + 18) % 12) - 6;                     // -6..5, + = clockwise
+  if (la === lb) {
+    if (steps === 0) return { score: 3, up: 0, steps, label: 'same key' };
+    if (steps === 1) return { score: 3.4, up: 1, steps, label: '+1 (a fifth up: energy up)' };
+    if (steps === -1) return { score: 2.8, up: -1, steps, label: '−1 (a fifth down: relax)' };
+    if (steps === 2) return { score: 1.7, up: 1, steps, label: '+2 (energy boost)' };
+    if (steps === -2) return { score: 1.1, up: -1, steps, label: '−2' };
+    if (steps === -5) return { score: 1.0, up: 1, steps, label: '+7 (a semitone higher)' };
+    return { score: -2.5, up: 0, steps, label: 'clashing keys' };
+  }
+  if (steps === 0) return { score: 2.8, up: 0, steps, label: 'relative key' };
+  if (Math.abs(steps) === 1) return { score: 1.2, up: steps, steps, label: 'diagonal' };
+  return { score: -2.5, up: 0, steps, label: 'clashing keys' };
+}
+
+/**
+ * @returns a plan. Times of song A are media times of the outgoing deck, beats are counted on each song's own grid (see the top).
+   *   x = 0 at the start of the mix (a bar line of A); the bass / drop swap is at x = sw; the mix is over at x = L (bars).
+   */
+export function planMix(env, A, B) {
+  const quick = !!env.quick;
+    const a = A.mix, b = B.mix, { now, dur, rA } = env;
+    const full = env.mode === 'full';
+    const base = { A, B, at: performance.now(), quick, synced: false, type: 'fade', harm: null, L: 0, sw: 0 };
+    const trimB = () => { const la = (a?.loud ?? null) + 20 * Math.log10(env.trimA || 1), lb = b?.loud ?? null; return a?.loud != null && lb != null ? clamp(db(la - lb), 0.5, 2) : 1; };
+
+    const plain = (note) => {                                      // no beat grid to rely on: an equal-power fade with a gentle filter
+      const D = quick ? 3.5 : clamp(full ? 14 : 10, 3, Math.max(3, dur - now - 1.5));
+      const startA = quick ? now + 0.2 : Math.max(now + 1.5, dur - D - 0.8);
+      return { ...base, type: 'fade', note, D, startA, cueB: 0, rB: 1, lead: 0.2, trimB: trimB() };
+    };
+    if (!a || !b || !a.bpm || !b.bpm) return plain('no beat data');
+    const pg = env.pg || null;       // the tempo glide before the mix has started: keep its start tempo
+    const tempoA = pg ? pg.T0 : a.bpm * rA, k = Math.round(Math.log2(tempoA / b.bpm)), f2 = Math.pow(2, k), be = b.bpm * f2, ratio = tempoA / be;
+    if (Math.abs(ratio - 1) > MAX_RATE_GAP) return plain('tempos too far apart');
+    const gA = gridOf(a, 'out'), gB = gridOf(b, 'in'), barA = 4 * gA.P;
+    const ca = a.keyConf >= 0.5 ? camelotOf(a.key) : '', cb = b.keyConf >= 0.5 ? camelotOf(b.key) : '';
+    const harm = ca && cb ? { ...camelotRelation(ca, cb), from: ca, to: cb } : null;
+    const clash = !!harm && harm.score < 0;
+    const pos = (g, t) => (t - g.o) / g.P;                         // beats since the grid anchor
+    const common = { synced: true, k, f2, harm, glide: Math.abs(ratio - 1) > 0.004, T0: tempoA, T1: be, gA, gB, trimB: trimB(), note: harm ? harm.label : '', rB: tempoA / be, barA };
+    const firstB = Math.ceil(pos(gB, 0) / 4 - 1e-6) * 4;           // B's first bar line (in B's own beats)
+    const trust = Math.min(a.ok ?? 0.7, b.ok ?? 0.7);
+    if (trust < 0.35) return plain('beat grid unsure: plain fade');
+
+    if (quick) {                                                   // "Next": a short beat-synced blend that starts on the next beat
+      const n0 = Math.ceil(pos(gA, now + 0.4)), startA = gA.o + n0 * gA.P, phase = ((n0 % 4) + 4) % 4;
+      const nB0 = firstB + phase / f2;                                                  // B's first bar line, plus the same place in the bar
+      const cueB = gB.o + nB0 * gB.P;
+      return { ...base, ...common, type: 'quick', pre: 0, ge: 1.5, L: 2, sw: 1, startA, nA0: n0, nB0, cueB, lead: clamp(cueB, 0, 0.8), D: (2 * barA) / rA };
+    }
+
+    // ---- the structure of both songs decides the technique
+    const aTail = a.tk || 'o', bIk = b.ik || 'd', melt = aTail === 'm' && bIk === 'm';
+    const preFor = (startA, n) => (pg ? pg.pre : Math.max(0, Math.min(n, (startA - now) / barA - 0.5)));
+    if (aTail !== 'o' && !melt) {                                  // the last drop ends in a melodic part (or the song just ends): there are no bars to blend into -> CUT
+      const dropB = (b.drops || []).find((d) => d > 12 * (240 / be)), dropOk = dropB != null && env.energyOf(B) >= env.energyOf(A) - 0.2;
+      const swc = dropOk ? 2 : 1, nSw = dropOk ? Math.round(pos(gB, dropB) / 4) * 4 : firstB + 4 / f2;       // B's drop (or its first bar) lands on the cut
+      let sN = Math.round(pos(gA, a.out) / 4) * 4 - swc * 4;
+      while (gA.o + sN * gA.P < now + 3.5) sN += 4;
+      if (sN + swc * 4 + 4 <= (dur - 1.0 - gA.o) / gA.P) {
+        const nB0c = Math.max(nSw - (swc * 4) / f2, firstB), cueBc = gB.o + nB0c * gB.P, sA = gA.o + sN * gA.P;
+        return { ...base, ...common, type: 'cut', L: swc + 1, sw: swc, startA: sA, nA0: sN, nB0: nB0c, cueB: cueBc, lead: clamp(cueBc / (tempoA / be), 0, 1.5), D: (swc + 1) * barA, pre: preFor(sA, 12), ge: 0, echo: (Prefs.get('autoStyle') || 'varied') === 'smooth' ? 0 : 'cut' };
+      }
+    }
+
+    // ---- where does the mix start? The swap lands where A's outro starts; B's intro (or its drop) ends at the same moment.
+    const swMax = { short: 8, normal: 16, long: 24 }[env.length] || 16;               // the mix length setting
+    let Rmax = env.length === 'short' ? 8 : 16;
+    let type = full ? 'blend' : 'smooth', sw = full ? swMax : Math.min(8, swMax), nSwapB = Math.round(pos(gB, b.intro ?? gB.o) / 4) * 4;
+    if (clash) { sw = 4; Rmax = 4; }                                                    // clashing keys: only a short blend
+    else if (harm && harm.score < 2.5) { sw = Math.min(sw, 8); Rmax = Math.min(Rmax, 8); }   // so-so keys: keep the overlap short
+    if (full && !clash) {
+      const dropAt = (b.drops || []).find((d) => d > 12 * (240 / be));
+      if (dropAt != null && env.energyOf(B) >= env.energyOf(A) - 0.15) {              // switch drops: the drop of B lands on the swap
+        const nDrop = Math.round(pos(gB, dropAt) / 4) * 4;
+        for (const s of [24, 16, 8]) if (s <= sw && nDrop - (s * 4) / f2 >= firstB) { type = 'drop'; sw = s; nSwapB = nDrop; break; }
+      }
+    }
+    if (melt) { type = 'smooth'; sw = Math.min(sw, 4); }                                // melody into melody: a soft crossfade
+    else if (type === 'blend') {
+      if (bIk === 'd') sw = Math.min(sw, 8);                                            // two drum parts at once: keep the overlap short
+      else { const mx = Math.floor(((nSwapB - firstB) * f2) / 16) * 4; if (mx >= 4) sw = Math.min(sw, mx); }   // B starts with a melody: it plays over A's outro, up to where its intro ends
+    }
+    const wallBar = barA / rA;
+    if (sw * wallBar * 2 > 75) sw = 8;                                                  // very slow songs: keep the whole mix near a minute
+    const nOut = Math.round(pos(gA, a.out) / 4) * 4;                                    // A's outro start, on A's own grid (beats)
+    const tmin = now + 3.5, endT = dur - 1.0;                                           // time to line the next song up; A must still play when the mix ends
+    let startN, R;
+    for (;;) {
+      startN = nOut - sw * 4;
+      while (gA.o + startN * gA.P < tmin) startN += 4;                                  // too late for the ideal start: swap a bit later in the outro
+      R = Math.min(Rmax, Math.floor((endT - (gA.o + (startN + sw * 4) * gA.P)) / barA / 4) * 4);
+      if (R >= 4 || sw <= 4) break;
+      sw -= 4;
+    }
+    if (R < 4) return plain('song too short to mix');
+    if (type === 'smooth') R = Math.min(R, melt ? 4 : 8);
+    const L = sw + R, startA = gA.o + startN * gA.P;
+    const nB0 = Math.max(nSwapB - (sw * 4) / f2, firstB);                               // B is cued so that its intro / pre-drop ends at the swap
+    const cueB = gB.o + nB0 * gB.P;
+    return { ...base, ...common, type, L, sw, startA, nA0: startN, nB0, cueB, lead: clamp(cueB / (tempoA / be), 0, 1.5), D: L * barA, melodic: bIk === 'm' && type === 'blend', pre: preFor(startA, 6), ge: 0.5 * sw,
+      jerk: wantsJerk(Prefs.get('autoStyle') || 'varied', type, sw, clash || bIk === 'm', env.energyOf(B) - env.energyOf(A)), pat: Math.floor(Math.random() * 3), echo: type === 'blend' && (Prefs.get('autoStyle') || 'varied') !== 'smooth' && Math.random() < 0.4 ? 'end' : 0 };
+}
+
+  /** The knob movements of a transition. x = bars since the start, pr = 0..1 over the whole mix. */
+export function mixCurves(pl, x, pr) {
+  const o = 'o', n = 'n', out = { o: {}, n: {}, echo: false };
+  const set = (d, k, v) => { out[d][k] = v; };
+    if (!pl.synced || pl.type === 'smooth') {                                           // equal-power crossfade, mild filter movement
+      const u = ease(pr);
+      set(o, 'cf', Math.cos(u * Math.PI / 2)); set(n, 'cf', Math.sin(u * Math.PI / 2));
+      if (!pl.synced) {
+        set(o, 'lp', logLerp(20000, 3500, ramp(pr, 0.35, 1))); set(o, 'hp', logLerp(20, 260, ramp(pr, 0.5, 1)));
+        set(n, 'hp', logLerp(700, 20, ramp(pr, 0, 0.55))); set(n, 'lp', logLerp(5000, 20000, ramp(pr, 0, 0.7)));
+        set(o, 'lo', lerp(0, -16, ramp(pr, 0.3, 0.7))); set(n, 'lo', lerp(-16, 0, ramp(pr, 0.35, 0.8)));            // the bass changes hands, never two at once
+      }
+      else {
+        set(n, 'lo', lerp(-14, 0, ramp(x, pl.L * 0.35, pl.L * 0.6))); set(o, 'lo', lerp(0, -14, ramp(x, pl.L * 0.4, pl.L * 0.65)));    // bass handed over in the middle
+        set(n, 'hp', logLerp(250, 20, ramp(pr, 0, 0.4)));
+      }
+    } else if (pl.type === 'cut') {                                                     // drop -> melodic part: B builds up filtered, then a clean cut on the bar line
+      const sw = pl.sw, h = 0.12, cut = ramp(x, sw - h / 2, sw + h / 2);
+      set(n, 'cf', lerp(0.8 * ramp(x, 0, sw), 1, cut)); set(o, 'cf', Math.cos(ramp(x, sw, sw + 0.7) * Math.PI / 2));
+      set(n, 'hp', logLerp(1500, 20, cut)); set(n, 'lo', lerp(KILL, 0, cut)); set(o, 'lo', lerp(0, KILL, cut));
+      set(o, 'lp', logLerp(20000, 1500, ramp(x, sw, sw + 0.6)));
+    } else if (pl.type === 'quick') {
+      const u = ramp(x, 0, 1.7);
+      set(o, 'cf', Math.cos(u * Math.PI / 2)); set(n, 'cf', Math.sin(u * Math.PI / 2));
+      const s = ramp(x, 0.3, 0.9);
+      set(n, 'lo', lerp(-24, 0, s)); set(o, 'lo', lerp(0, -24, s));
+      set(n, 'hp', logLerp(400, 20, ramp(x, 0, 0.9)));
+    } else {
+      const L = pl.L, sw = pl.sw, e = 0.14;
+      // crossfader: B comes up until the swap (full at the half way point of the fader), then A is faded out
+      let u = x < sw ? 0.5 * ramp(x, 0, sw) : 0.5 + 0.5 * ramp(x, sw, L);
+      const jk = pl.jerk ? jerkState(x * 4, sw * 4, L * 4, pl.pat) : null;                // bass swap with jerks (js/jerks.js)
+      if (jk) u = clamp(u + (jk.stab ? 0.12 : 0) - (jk.back ? 0.1 : 0), 0, 1);
+      set(o, 'cf', Math.min(1, 2 * (1 - u))); set(n, 'cf', Math.min(1, 2 * u));
+      set(o, 'vol', 1 - 0.18 * ramp(x, 0, sw));                                          // A slightly down while B comes in
+      const s = jk ? ramp(x, sw - 0.02, sw + 0.02) : ramp(x, sw - e, sw + e);            // the bass swap (sudden when it comes with jerks)
+      let loN = lerp(KILL, 0, s), loO = lerp(0, KILL, s);
+      if (jk && jk.stab) { loN = 1; loO = -30; }                                         // B grabs the bass for a moment
+      if (jk && jk.back) { loO = 0; loN = -30; }                                         // A takes it back after the drop
+      set(n, 'lo', loN); set(o, 'lo', loO);
+      if (jk) set(o, 'hp', x < sw ? logLerp(20, 500, ramp(x, sw - 2, sw - 0.05)) : 20);                  // riser: A thins out in the last 2 bars before the swap (the filter resonance sings), then it is open again
+      set(n, 'mi', lerp(pl.melodic ? -3 : -9, 0, ramp(x, 0, sw)));
+      set(o, 'mi', pl.melodic ? lerp(0, -4, ramp(x, 0, sw * 0.5)) - 2 * ramp(x, sw, L) : lerp(0, -5, ramp(x, sw, L)));        // B's melody gets room over A's outro
+      set(n, 'hp', jk && (jk.stab || x >= sw) ? 20 : logLerp(pl.melodic ? 260 : 1000, 20, ramp(x, sw * 0.25, sw)));   // B comes in on the highs and opens downwards (fully open on a jerk)
+      set(o, 'lp', logLerp(20000, 4000, ramp(x, sw, L)));                                // A washes out
+      set(o, 'hi', lerp(0, -6, ramp(x, sw, L)));
+    }
+    if (pl.echo && pl.synced) out.echo = pl.echo === 'cut' ? x >= pl.sw - 0.03 && x < pl.sw + 0.3 : x >= pl.L - 0.5 && x < pl.L - 0.02;     // echo-out window
+    return out;
+}

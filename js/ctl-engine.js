@@ -9,8 +9,7 @@
 // autopilot can do it. All knob values are normalised: knobs 0..1 (0.5 = centre), faders 0..1, tempo -1..1 (times the range of the fader).
 import { Prefs } from './store.js';
 import { clamp, toast, camelotOf } from './util.js';
-import { camelotRelation } from './dj.js';
-import { wantsJerk, jerkState } from './jerks.js';
+import { planMix, mixCurves, glideG } from './automix.js';
 
 const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
 const db = (x) => Math.pow(10, x / 20);
@@ -776,47 +775,34 @@ export class Controller extends EventTarget {
     const want = la + (A.p.gain - 0.5) * 24 - lb;                                              // dB B needs to sound like A
     this.set(B.i, 'gain', clamp(0.5 + clamp(want, -9, 9) / 24, 0, 1), { src: 'auto' });
   }
-  /** numbers for one mix, in the same terms as the DJ engine: x = bars since the mix began (on the beat grid of the leaving song) */
+  /**
+   * One mix, planned by the same planner as the player's DJ mode (js/automix.js), fed with the state of the decks (their own beat grids: a grid
+   * set by tapping counts). A plain fade becomes a tape stop now and then; everything else (blend, drop swap, cut, jerks, echo-out) is the planner's.
+   */
   autoPlan(A, B) {
-    const a = A.mix, b = B.mix, dur = A.dur;
-    const D = 10, startAt = Math.max(A.pos + 2, a ? Math.min(a.out + 2, dur - D - 1) : dur - D - 1);          // a plain fade starts where the outro does
-    const style = Prefs.get('autoStyle') || 'varied';
-    const fade = (note) => {
-      const sA = Math.max(A.pos + 2, Math.min(a ? a.out + 2 : dur - 12, dur - 4.5));
-      if (style !== 'smooth' && dur - sA > 3.2 && Math.random() < (style === 'jerk' ? 0.7 : 0.45)) return { type: 'brake', brakeT: 1.5, startAt: sA, note, synced: false };   // tempos that cannot be matched: a tape stop into the next song
-      return { type: 'fade', D, startAt, note, synced: false };
-    };
-    if (!a || !b) return fade('no beat data');
-    const tempoA = a.bpm * A.baseRate, k = Math.round(Math.log2(tempoA / b.bpm)), f2 = Math.pow(2, k), be = b.bpm * f2;
-    if (Math.abs(tempoA / be - 1) > 0.1) return fade('tempos too far apart');
-    if (Math.min(a.ok ?? 0.7, b.ok ?? 0.7) < 0.35) return fade('beat grid unsure');
-    const gA = gridAt(a, a.out, dur), gB = gridAt(b, b.intro || 0, B.dur);
-    const rel = a.keyConf >= 0.5 && b.keyConf >= 0.5 ? camelotRelation(camelotOf(a.key), camelotOf(b.key)) : null;
-    const melodic = a.tk === 'm' || a.tk === 'e';
-    let sw = melodic ? 1 : 8, R = melodic ? 1 : 8;
-    // the length follows the sections (as in Mixxx: the shorter of the leaving outro and the entering intro): 4, 8 or 16 bars
-    const barsA = (dur - 1 - a.out) / (4 * gA.P), barsB = Math.max(0, (Math.round((((b.intro || 0) - gB.o) / gB.P) / 4) * 4 - Math.max(0, Math.ceil(((0 - gB.o) / gB.P) / 4 - 1e-6) * 4)) / 4);
-    if (!melodic) {
-      const room = Math.min(barsA, barsB || 8);
-      sw = R = room >= 16 && barsA >= 24 && Math.random() < 0.45 ? 16 : room >= 8 ? 8 : 4;
-      if (rel && rel.score < 0) sw = R = 4;
+    const style = Prefs.get('autoStyle') || 'varied', dj = this.dj;
+    const tr = (d) => ({ ...d.track, mix: d.mix, duration: d.dur });
+    const pl = planMix({ now: A.pos, dur: A.dur, rA: A.el.playbackRate || 1, mode: 'full', length: Prefs.get('djLength') || 'normal', energyOf: (t) => (dj ? dj.energyOf(t) : 0.5), pg: null, trimA: db((A.p.gain - 0.5) * 24), quick: false }, tr(A), tr(B));
+    if (pl.type === 'fade' && style !== 'smooth') {
+      const sA = Math.max(A.pos + 2, Math.min(A.mix ? A.mix.out + 2 : A.dur - 12, A.dur - 4.5));
+      if (A.dur - sA > 3.2 && Math.random() < (style === 'jerk' ? 0.7 : 0.45)) return { ...pl, type: 'brake', brakeT: 1.5, startA: sA, synced: false };   // tempos that cannot be matched: a tape stop into the next song
     }
-    const bar = 4 * gA.P, now = A.pos;
-    const firstB = Math.ceil(((0 - gB.o) / gB.P) / 4 - 1e-6) * 4, nSwapB = Math.max(firstB, Math.round((((b.intro || 0) - gB.o) / gB.P) / 4) * 4);
-    const dropB = (b.drops || []).find((x) => x > 12 * (240 / be));
-    let nSw = nSwapB;
-    if (melodic && dropB != null) { sw = 2; nSw = Math.round(((dropB - gB.o) / gB.P) / 4) * 4; }
-    else if (melodic) nSw = firstB + 4;
-    let startN = Math.round((a.out - gA.o) / gA.P / 4) * 4 - sw * 4;
-    const pre = melodic ? 12 : 6, ge = melodic ? 0 : 0.5 * sw;
-    while (gA.o + startN * gA.P < now + (pre + 1) * bar) startN += 4;                          // not enough time for the tempo glide: swap a bit later
-    const endBeat = (dur - 1 - gA.o) / gA.P;
-    while (startN + (sw + R) * 4 > endBeat && R > 1) R = Math.max(1, R - 4);
-    if (startN + (sw + 1) * 4 > endBeat) return fade('song too short to mix');
-    const nB0 = Math.max(nSw - (sw * 4) / f2, firstB);
-    const type = melodic ? 'cut' : 'blend', jerk = wantsJerk(style, type, sw, !!rel && rel.score < 0);
-    const echo = style === 'smooth' ? 0 : type === 'cut' ? 'cut' : !jerk && Math.random() < 0.4 ? 'end' : 0;                // echo-out: the leaving song trails off in echoes
-    return { type, jerk, echo, pat: Math.floor(Math.random() * 3), synced: true, gA, gB, f2, k, T0: tempoA, T1: be, sw, R, L: sw + R, pre, ge, startN, nB0, glide: Math.abs(tempoA / be - 1) > 0.004, startedB: false, rel };
+    return pl;
+  }
+  /** the knobs of a mix: the shared curves (dB, Hz, gains) turned into the positions of this controller's knobs and faders */
+  autoCurves(A, B, pl, x, pr) {
+    const a = this.auto, put = (i, key, v) => { if (!a.manual.has(i + '.' + key)) this.set(i, key, v, { src: 'auto' }); };
+    const cv = mixCurves(pl, x, pr);
+    for (const [d, c] of [[A, cv.o], [B, cv.n]]) {
+      for (const k of ['lo', 'mi', 'hi']) if (c[k] != null) put(d.i, k, dbToV(c[k]));
+      if (c.hp != null || c.lp != null) {                                                    // one FILTER knob: high-pass to the right of the middle, low-pass to the left
+        const ha = clamp(Math.log((c.hp ?? 20) / 20) / Math.log(300), 0, 1), la = clamp(Math.log(20000 / (c.lp ?? 20000)) / Math.log(20000 / 150), 0, 1);
+        put(d.i, 'filt', ha < 0.005 && la < 0.005 ? 0.5 : ha >= la ? 0.52 + 0.48 * ha : 0.48 - 0.48 * la);
+      }
+      if (c.vol != null) put(d.i, 'vol', Math.pow(c.vol, 1 / 1.8));
+    }
+    if (cv.o.cf != null && cv.n.cf != null) { const u = clamp((cv.n.cf + 1 - cv.o.cf) / 2, 0, 1); put(-1, 'xf', B.i === 1 ? u : 1 - u); }      // the channel gains of the player -> one crossfader position
+    if (cv.echo !== !!pl._es) { pl._es = cv.echo; if (cv.echo) A.echoTime((0.75 * 60) / Math.max(60, A.tempo)); A.echoSend(cv.echo ? 1 : 0); }
   }
   autoRun(A, B, pl) {
     const a = this.auto;
@@ -826,7 +812,7 @@ export class Controller extends EventTarget {
     const dirB = B.i === 1 ? 1 : 0;                                                         // crossfader position where B is alone
     const xfAt = (u) => (dirB ? u : 1 - u);
     if (pl.type === 'brake') {                                                              // tape stop on A, then B hits from its first bar
-      if (a.state === 'cued' && A.pos >= pl.startAt) { pl.t0 = performance.now(); pl.r0 = A.el.playbackRate || 1; A.brakeOn(true); a.state = 'mix'; pl.bOn = false; this.emit('auto'); }
+      if (a.state === 'cued' && A.pos >= pl.startA) { pl.t0 = performance.now(); pl.r0 = A.el.playbackRate || 1; A.brakeOn(true); a.state = 'mix'; pl.bOn = false; this.emit('auto'); }
       if (a.state === 'mix') {
         const t = (performance.now() - pl.t0) / 1000, u = clamp(t / pl.brakeT, 0, 1);
         A.el.playbackRate = Math.max(0.0625, pl.r0 * Math.pow(1 - u, 1.6));
@@ -836,26 +822,24 @@ export class Controller extends EventTarget {
       }
       return;
     }
-    if (!pl.synced) {                                                                       // plain fade: start B at its beginning and cross over
-      if (a.state === 'cued' && A.pos >= pl.startAt) { this.seek(B.i, B.cue, { quiet: true }); this.play(B.i, { from: B.cue }); a.state = 'mix'; pl.t0 = performance.now(); }
+    if (!pl.synced) {                                                                       // plain fade: B starts at its beginning and the songs cross over
+      if (a.state === 'cued' && A.pos >= pl.startA) { this.autoCurves(A, B, pl, 0, 0); this.seek(B.i, B.cue, { quiet: true }); this.play(B.i, { from: B.cue }); a.state = 'mix'; pl.t0 = performance.now(); a.manual = new Set(); this.emit('auto'); }
       if (a.state === 'mix') {
-        const u = clamp((performance.now() - pl.t0) / (pl.D * 1000), 0, 1);
-        put(-1, 'xf', xfAt(ease(u)));
-        if (u >= 1) this.autoEnd(A, B);
+        const pr = clamp((performance.now() - pl.t0) / (pl.D * 1000), 0, 1);
+        this.autoCurves(A, B, pl, 0, pr);
+        if (pr >= 1) this.autoEnd(A, B);
       }
       return;
     }
-    const beatA = A.beat(), x = ((A.pos - pl.gA.o) / pl.gA.P - pl.startN) / 4;
-    const g = pl.glide ? ease(clamp((x + pl.pre) / Math.max(0.25, pl.pre + pl.ge), 0, 1)) : 0;
+    const beatA = A.beat(), x = ((A.pos - pl.gA.o) / pl.gA.P - pl.nA0) / 4;
     if (x > -pl.pre && x < pl.L + 1 && pl.glide && !man(A.i, 'tempo')) {                    // the tempo glide: A drifts to the tempo of B before B is heard
-      const want = lerp(pl.T0, pl.T1, g) / A.mix.bpm, r = A.range < 0.16 ? (this.setRange(A.i, 0.16), 0.16) : A.range;
+      const want = lerp(pl.T0, pl.T1, glideG(pl, x)) / A.mix.bpm, r = A.range < 0.16 ? (this.setRange(A.i, 0.16), 0.16) : A.range;
       const v = clamp((want - 1) / r, -1, 1), rr = A.p.tempo;
       this.set(A.i, 'tempo', rr + clamp(v - rr, -0.02, 0.02), { src: 'auto' });
     }
     if (a.state === 'cued' && x >= 0) {                                                     // the mix starts: B comes in on A's beat grid
-      const nB = pl.nB0 + (beatA - pl.startN) / pl.f2, want = pl.gB.o + nB * pl.gB.P;
-      this.set(-1, 'xf', xfAt(pl.type === 'cut' ? 0.5 : 0), { src: 'auto' });
-      this.set(B.i, 'lo', 0, { src: 'auto' }); this.set(B.i, 'filt', pl.type === 'cut' ? 0.8 : 0.78, { src: 'auto' });
+      const nB = pl.nB0 + (beatA - pl.nA0) / pl.f2, want = pl.gB.o + nB * pl.gB.P;
+      this.autoCurves(A, B, pl, 0, 0);                                                      // (B comes in with its EQ and filter already set)
       B.sync = true; A.sync = false; this.lockRate(B, A);
       this.seek(B.i, want + 0.05, { quiet: true });
       this.play(B.i, { from: want + 0.05 });
@@ -863,36 +847,8 @@ export class Controller extends EventTarget {
       this.emit('auto');
     }
     if (a.state !== 'mix') return;
-    const { sw, L } = pl;
-    if (pl.echo) {                                                                          // echo-out: dotted eighth echoes of the song that leaves
-      const open = pl.echo === 'cut' ? x >= sw - 0.03 && x < sw + 0.3 : x >= L - 0.5 && x < L - 0.02;
-      if (open !== !!pl._es) { if (open) A.echoTime(0.75 * 60 / Math.max(60, A.tempo)); pl._es = open; A.echoSend(open ? 1 : 0); }
-    }
-    if (pl.type === 'cut') {
-      const cut = ramp(x, sw - 0.06, sw + 0.06);
-      put(-1, 'xf', xfAt(lerp(0.5, 1, cut)));
-      put(B.i, 'filt', lerp(0.8, 0.5, cut)); put(B.i, 'lo', lerp(0, 0.5, cut)); put(A.i, 'lo', lerp(0.5, 0, cut));
-      put(A.i, 'filt', lerp(0.5, 0.3, ramp(x, sw, sw + 0.7)));
-    } else if (pl.jerk) {                                                                   // bass swap with jerks (see js/jerks.js)
-      const u = x < sw ? 0.5 * ramp(x, 0, sw) : 0.5 + 0.5 * ramp(x, sw, L);
-      const { stab, back } = jerkState(x * 4, sw * 4, L * 4, pl.pat);
-      const s = ramp(x, sw - 0.02, sw + 0.02);                                              // the real swap is sudden
-      let loB = lerp(0, 0.5, s), loA = lerp(0.5, 0, s);
-      if (stab) { loB = 0.55; loA = 0.05; }                                                 // B grabs the bass for a moment, A lets go
-      if (back) { loA = 0.5; loB = 0.05; }                                                  // and after the drop A takes it back for a beat
-      put(B.i, 'lo', loB); put(A.i, 'lo', loA);
-      put(-1, 'xf', xfAt(clamp(u + (stab ? 0.12 : 0) - (back ? 0.1 : 0), 0, 1)));          // a sudden lift of B on each jerk
-      put(B.i, 'filt', stab || x >= sw ? 0.5 : lerp(0.78, 0.5, ramp(x, sw * 0.25, sw)));
-      put(B.i, 'mi', lerp(0.32, 0.5, ramp(x, sw * 0.6, sw))); put(A.i, 'mi', lerp(0.5, 0.35, ramp(x, sw, L)));
-      put(A.i, 'filt', lerp(0.5, 0.3, ramp(x, sw + 0.5, L)));
-    } else {
-      const u = x < sw ? 0.5 * ramp(x, 0, sw) : 0.5 + 0.5 * ramp(x, sw, L);
-      put(-1, 'xf', xfAt(u));
-      const s = ramp(x, sw - 0.14, sw + 0.14);
-      put(B.i, 'lo', lerp(0, 0.5, s)); put(A.i, 'lo', lerp(0.5, 0, s));
-      put(B.i, 'filt', lerp(0.78, 0.5, ramp(x, sw * 0.25, sw))); put(A.i, 'filt', lerp(0.5, 0.3, ramp(x, sw, L)));
-    }
-    if (x >= L) this.autoEnd(A, B);
+    this.autoCurves(A, B, pl, x, clamp(x / pl.L, 0, 1));
+    if (x >= pl.L) this.autoEnd(A, B);
   }
   autoEnd(A, B) {
     const a = this.auto;
