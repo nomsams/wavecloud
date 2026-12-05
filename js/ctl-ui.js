@@ -2,6 +2,7 @@
 // and the sequencer view for recordings. Everything is positioned in "design units" of a 1000 x 440 stage that is scaled to the screen.
 import { $, $$, esc, toast, camelotOf, clamp } from './util.js';
 import { camelotRelation } from './dj.js';
+import { Prefs } from './store.js';
 import { Controller, RANGES, REV_SEC, KEYS } from './ctl-engine.js';
 
 const COLORS = ['#29b6ff', '#ff4d94'];
@@ -20,31 +21,36 @@ export function initController({ player, loader, library, dj }) {
   document.body.appendChild(root);
 
   // ------------------------------------------------------------------ markup
-  const knob = (d, k, label, x, y, def = 0.5) => `<div class="a c-kn" ${pos(x, y, 46, 52)} data-ctl="knob" data-d="${d}" data-k="${k}" data-def="${def}"><i></i><b>${label}</b></div>`;
-  const Y0 = 138;                                                                           // the decks start here (the waveforms above end at 134)
+  const knob = (d, k, label, x, y, def = 0.5, w = 60, h = 66) => `<div class="a c-kn" ${pos(x, y, w, h)} data-ctl="knob" data-d="${d}" data-k="${k}" data-def="${def}"><i></i><b>${label}</b></div>`;
+  const Y0 = 146;                                                                           // controls of a deck start here (its waveform sits above, inside the deck)
   const btn = (cls, a, d, x, y, w, h, label, extra = '', n = null) => `<div class="a c-btn ${cls}" ${pos(x, y, w, h, extra)} data-ctl="btn" data-a="${a}" data-d="${d}"${n != null ? ` data-n="${n}"` : ''}><span>${label}</span></div>`;
   const deckHTML = (i) => {
-    const tx = i ? 936 : 4, jx = i ? 704 : 70, bx = i ? 604 : 302, px = i ? 704 : 70, c = COLORS[i];
-    return `<div class="a c-deckbg" ${pos(i ? 600 : 0, Y0, 400, 302, `--c:${c}`)}></div>
-      ${btn('c-sm', 'range', i, tx, Y0 + 6, 60, 30, '±8%')}
-      <div class="a c-fd c-tempo" ${pos(tx, Y0 + 40, 60, 156)} data-ctl="fader" data-d="${i}" data-k="tempo" data-def="0.5" data-map="tempo"><u></u><i></i></div>
-      ${btn('c-sm c-bend', 'bend-', i, tx, Y0 + 200, 29, 46, '−')}${btn('c-sm c-bend', 'bend+', i, tx + 31, Y0 + 200, 29, 46, '+')}
-      <div class="a c-read" ${pos(tx, Y0 + 250, 60, 14)} data-f="tempo${i}">0.0%</div>
-      <div class="a c-jog" ${pos(jx, Y0 + 4, 226, 226, `--c:${c}`)} data-ctl="jog" data-d="${i}"><div class="c-ring"></div><div class="c-plat"><i></i><em>${'AB'[i]}</em></div></div>
-      ${btn('c-sync', 'sync', i, bx, Y0 + 4, 94, 58, 'SYNC')}
-      ${btn('c-match', 'match', i, bx, Y0 + 66, 94, 48, 'MATCH')}
-      ${btn('c-cue', 'cue', i, bx, Y0 + 120, 94, 50, 'CUE')}
-      ${btn('c-play', 'play', i, bx, Y0 + 176, 94, 50, '▶')}
-      ${[0, 1, 2, 3].map((n) => btn('c-pad', 'hot', i, px + n * 57, Y0 + 240, 53, 26, n + 1, `--pc:${HOT[n]}`, n)).join('')}
-      ${LOOPS.map((b, n) => btn('c-pad c-loop', 'loop', i, px + n * 57, Y0 + 270, 53, 26, b + (b === 1 ? ' beat' : ' beats'), '--pc:#3ddc84', b)).join('')}
-      ${btn('c-sm c-clr', 'clr', i, bx, Y0 + 240, 94, 26, 'CLEAR CUE')}${btn('c-sm c-lo', 'loopoff', i, bx, Y0 + 270, 94, 26, 'LOOP OFF')}`;
+    const X = i ? 642 : 0, tx = i ? X + 298 : X + 4, jx = i ? X + 100 : X + 64, bx = i ? X + 4 : X + 264, c = COLORS[i];
+    return `<div class="a c-deckbg" ${pos(X, 38, 358, 402, `--c:${c}`)}></div>
+      <div class="a c-wave" ${pos(X + 4, 42, 350, 100, `--c:${c}`)} data-ctl="wave" data-d="${i}"><canvas data-f="wave${i}"></canvas>
+        <div class="c-wi"><b data-f="title${i}">Load a song</b><span data-f="info${i}"></span></div><div class="c-wt" data-f="time${i}"></div>
+        <div class="c-load" data-ctl="btn" data-a="load" data-d="${i}">LOAD</div></div>
+      ${btn('c-sm', 'range', i, tx, Y0, 56, 26, '±8%')}
+      <div class="a c-fd c-tempo" ${pos(tx, Y0 + 30, 56, 116)} data-ctl="fader" data-d="${i}" data-k="tempo" data-def="0.5" data-map="tempo"><u></u><i></i></div>
+      ${btn('c-sm c-bend', 'bend-', i, tx, Y0 + 150, 27, 32, '−')}${btn('c-sm c-bend', 'bend+', i, tx + 29, Y0 + 150, 27, 32, '+')}
+      <div class="a c-read" ${pos(tx, Y0 + 186, 56, 12)} data-f="tempo${i}">0.0%</div>
+      ${btn('c-tap', 'tap', i, tx, Y0 + 202, 56, 38, 'TAP')}
+      ${btn('c-sm c-bpm', 'bpm-', i, tx, Y0 + 244, 27, 38, '−')}${btn('c-sm c-bpm', 'bpm+', i, tx + 29, Y0 + 244, 27, 38, '+')}
+      <div class="a c-jog" ${pos(jx, Y0 + 4, 196, 196, `--c:${c}`)} data-ctl="jog" data-d="${i}"><div class="c-ring"></div><div class="c-plat"><i></i><em>${'AB'[i]}</em></div></div>
+      ${btn('c-sync', 'sync', i, bx, Y0 + 4, 90, 58, 'SYNC')}
+      ${btn('c-match', 'match', i, bx, Y0 + 66, 90, 46, 'MATCH')}
+      ${btn('c-cue', 'cue', i, bx, Y0 + 116, 90, 50, 'CUE')}
+      ${btn('c-play', 'play', i, bx, Y0 + 170, 90, 52, '▶')}
+      ${[0, 1, 2, 3].map((n) => btn('c-pad', 'hot', i, jx + n * 50, Y0 + 206, 46, 30, n + 1, `--pc:${HOT[n]}`, n)).join('')}
+      ${LOOPS.map((b, n) => btn('c-pad c-loop', 'loop', i, jx + n * 50, Y0 + 240, 46, 28, b, '--pc:#3ddc84', b)).join('')}
+      ${btn('c-sm c-lo', 'loopoff', i, bx, Y0 + 240, 90, 28, 'LOOP OFF')}`;
   };
   const stripHTML = (i) => {
-    const x0 = i ? 502 : 404;
-    return `${knob(i, 'gain', 'GAIN', x0, Y0 + 4)}${knob(i, 'filt', 'FILTER', x0 + 48, Y0 + 4)}${knob(i, 'hi', 'HIGH', x0, Y0 + 58)}${knob(i, 'mi', 'MID', x0 + 48, Y0 + 58)}${knob(i, 'lo', 'LOW', x0, Y0 + 112)}
-      ${btn('c-sm c-hp', 'hp', i, x0 + 50, Y0 + 116, 44, 40, '🎧')}
-      <div class="a c-meter" ${pos(x0 + 74, Y0 + 168, 18, 94)} data-f="vu${i}"><i></i></div>
-      <div class="a c-fd c-vol" ${pos(x0 + 4, Y0 + 168, 64, 94)} data-ctl="fader" data-d="${i}" data-k="vol" data-def="1"><u></u><i></i></div>`;
+    const x0 = i ? 504 : 366;
+    return `${knob(i, 'gain', 'GAIN', x0 + 4, 42)}${knob(i, 'filt', 'FILTER', x0 + 66, 42)}${knob(i, 'hi', 'HIGH', x0 + 4, 112)}${knob(i, 'mi', 'MID', x0 + 66, 112)}${knob(i, 'lo', 'LOW', x0 + 4, 182)}
+      ${btn('c-sm c-hp', 'hp', i, x0 + 70, 186, 52, 50, '🎧')}
+      <div class="a c-meter" ${pos(x0 + 106, 254, 20, 146)} data-f="vu${i}"><i></i></div>
+      <div class="a c-fd c-vol" ${pos(x0 + 14, 254, 80, 146)} data-ctl="fader" data-d="${i}" data-k="vol" data-def="1"><u></u><i></i></div>`;
   };
   root.innerHTML = `
     <div class="ctl-rot"><b>Turn your phone sideways</b><span>The DJ controller is made for landscape.</span><button class="c-x" data-a="close">Close</button></div>
@@ -54,18 +60,15 @@ export function initController({ player, loader, library, dj }) {
       <div class="a c-logo" ${pos(70, 7, 150, 22)}>WAVECLOUD <b>DJ</b></div>
       ${btn('c-top-b c-split', 'split', -1, 226, 4, 160, 28, '🎧 SPLIT · L cue | R main')}
       <div class="a c-lab" ${pos(392, 12, 66, 14)}>MASTER</div>
-      ${knob(-1, 'master', '', 462, 0, 0.75).replace('<b></b>', '')}
+      ${knob(-1, 'master', '', 462, 0, 0.75, 46, 36).replace('<b></b>', '')}
       <div class="a c-meter h" ${pos(504, 13, 66, 10)} data-f="vuM"><i></i></div>
       <div class="a c-lab" ${pos(574, 12, 58, 14)}>CUE LVL</div>
-      ${knob(-1, 'hp', '', 636, 0, 0.8).replace('<b></b>', '')}
+      ${knob(-1, 'hp', '', 636, 0, 0.8, 46, 36).replace('<b></b>', '')}
       ${btn('c-top-b', 'auto', -1, 690, 4, 82, 28, 'AUTO')}${btn('c-top-b c-rec', 'rec', -1, 776, 4, 82, 28, '● REC')}${btn('c-top-b', 'seq', -1, 862, 4, 82, 28, 'SEQ')}
-      ${[0, 1].map((i) => `<div class="a c-wave" ${pos(i ? 504 : 4, 40, 492, 94, `--c:${COLORS[i]}`)} data-ctl="wave" data-d="${i}"><canvas data-f="wave${i}"></canvas>
-        <div class="c-wi"><b data-f="title${i}">Load a song</b><span data-f="info${i}"></span></div><div class="c-wt" data-f="time${i}"></div>
-        <div class="c-load" data-ctl="btn" data-a="load" data-d="${i}">LOAD</div></div>`).join('')}
       ${deckHTML(0)}${deckHTML(1)}
-      <div class="a c-mixbg" ${pos(400, Y0, 200, 302)}></div>
+      <div class="a c-mixbg" ${pos(362, 38, 276, 402)}></div>
       ${stripHTML(0)}${stripHTML(1)}
-      <div class="a c-fd c-xf" ${pos(408, 408, 184, 30)} data-ctl="fader" data-d="-1" data-k="xf" data-def="0.5" data-h="1"><u></u><i></i></div>
+      <div class="a c-fd c-xf" ${pos(370, 404, 260, 32)} data-ctl="fader" data-d="-1" data-k="xf" data-def="0.5" data-h="1"><u></u><i></i></div>
     </div>
     <div class="ctl-pick" hidden></div>
     <div class="ctl-seq" hidden></div>`;
@@ -87,7 +90,6 @@ export function initController({ player, loader, library, dj }) {
     for (const d of eng.decks) for (const k of KEYS) show(d.i, k, d.p[k]);
     show(-1, 'xf', eng.xf); show(-1, 'master', eng.master); show(-1, 'hp', eng.hp);
   };
-  const clrArm = [false, false];                                                              // CLEAR CUE armed per deck
   const tempoText = (d) => { const r = d.baseRate; const pc = (r - 1) * 100; return `${pc >= 0 ? '+' : '−'}${Math.abs(pc).toFixed(1)}%`; };
   function syncState() {
     for (const d of eng.decks) {
@@ -97,9 +99,8 @@ export function initController({ player, loader, library, dj }) {
       q('sync').classList.toggle('on', d.sync);
       q('range').firstChild.textContent = `±${Math.round(d.range * 100)}%`;
       q('cue').classList.toggle('on', d.preview === true);
-      q('clr').classList.toggle('on', clrArm[d.i]);
       q('hp').classList.toggle('on', d.pfl);
-      for (let n = 0; n < 4; n++) q('hot', n).classList.toggle('armed', clrArm[d.i] && d.hot[n] != null);
+
       for (let n = 0; n < 4; n++) { const p = q('hot', n); p.classList.toggle('set', d.hot[n] != null); p.title = d.hot[n] != null ? 'Jump to ' + mmss(d.hot[n]) + ' (hold to clear)' : 'Tap to set a cue here'; }
       for (const b of LOOPS) q('loop', b).classList.toggle('on', !!d.loop && d.loop.beats === b);
       const t = d.track;
@@ -167,7 +168,7 @@ export function initController({ player, loader, library, dj }) {
       const v = clamp(tc.v0 + (tc.y - e.clientY) / (130 * px()), 0, 1);
       eng.set(tc.d, tc.key, v);
     } else if (tc.kind === 'fader') {
-      const r = tc.el.getBoundingClientRect(), cap = (tc.horiz ? 44 : 28) * px();
+      const r = tc.el.getBoundingClientRect(), cap = (tc.horiz ? 40 : 26) * px();
       const span = (tc.horiz ? r.width : r.height) - cap, dv = tc.horiz ? (e.clientX - tc.x) / span : (tc.y - e.clientY) / span;
       const v = clamp(tc.v0 + dv, 0, 1);
       eng.set(tc.d, tc.key, tc.tempo ? v * 2 - 1 : v);
@@ -200,6 +201,7 @@ export function initController({ player, loader, library, dj }) {
   stage.addEventListener('pointercancel', release);
   stage.addEventListener('contextmenu', (e) => e.preventDefault());
 
+  let hintCue = false;
   function press(a, d, n, tc) {
     if (a === 'close') return close();
     if (a === 'load') return;                                                               // opens on release (see unpress)
@@ -211,14 +213,27 @@ export function initController({ player, loader, library, dj }) {
     const dk = eng.decks[d];
     if (a === 'range') { const k = RANGES.indexOf(dk.range); eng.setRange(d, RANGES[(k + 1) % RANGES.length]); return; }
     if (!dk?.track) { if (a !== 'bend-' && a !== 'bend+') toast('Load a song on this deck first'); return; }
-    if (a === 'clr') { clrArm[d] = !clrArm[d]; clearTimeout(clrArm.t); if (clrArm[d]) { clrArm.t = setTimeout(() => { clrArm[d] = false; syncState(); }, 6000); if (!dk.hot.some((x) => x != null)) toast('No hot cues set on this deck', 1500); } syncState(); return; }
     if (a === 'loopoff') { eng.setLoop(d, 0); return; }
     if (a === 'match') { eng.matchTempo(d); return; }
+    if (a === 'tap') { const r = eng.tapTempo(d); if (r) { const sp = tc.el.firstChild; sp.textContent = r.bpm ? r.bpm.toFixed(1) : 'TAP ' + r.n; clearTimeout(tc.el._rt); tc.el._rt = setTimeout(() => { sp.textContent = 'TAP'; }, 2500); } return; }
+    if (a === 'bpm-' || a === 'bpm+') { const step = a === 'bpm-' ? -0.1 : 0.1; const go = (k) => { const b = eng.adjustBpm(d, step); if (b != null) toast(b.toFixed(1) + ' BPM', 700); tc.rep = setTimeout(() => go(k + 1), k > 8 ? 60 : 130); }; go(0); return; }
     if (a === 'play') eng.toggle(d);
     else if (a === 'cue') eng.cueDown(d);
     else if (a === 'sync') eng.setSync(d, !dk.sync);
-    else if (a === 'hot' && clrArm[d]) { if (dk.hot[n] != null) { eng.hotClear(d, n); clrArm[d] = dk.hot.some((x) => x != null); toast('Cue ' + (n + 1) + ' removed', 1200); syncState(); } }
-    else if (a === 'hot') { const had = dk.hot[n] != null; eng.hotDown(d, n); if (had) tc.long = setTimeout(() => { if (touches.get(tc.pid) === tc) { eng.hotClear(d, n); tc.cleared = true; } }, 750); }
+    else if (a === 'hot') {                                                                 // empty pad: store a cue here; set pad: jump there, HOLD to remove it
+      const had = dk.hot[n] != null; tc.prev = { pos: dk.pos, playing: dk.playing };
+      eng.hotDown(d, n);
+      if (!had) { if (!hintCue) { hintCue = true; toast('Cue saved. Hold a cue pad to remove it', 2600); } }
+      else {
+        tc.vis = setTimeout(() => tc.el.classList.add('clearing'), 220);
+        tc.long = setTimeout(() => {
+          if (touches.get(tc.pid) !== tc) return;
+          eng.hotClear(d, n); tc.cleared = true; tc.el.classList.remove('clearing');
+          dk.preview = false; if (!tc.prev.playing) eng.pause(d); eng.seek(d, tc.prev.pos, { quiet: true });           // as if the pad had not been touched
+          toast('Cue ' + (n + 1) + ' removed', 1400); navigator.vibrate?.(30);
+        }, 650);
+      }
+    }
     else if (a === 'loop') eng.setLoop(d, n);
     else if (a === 'bend-') eng.nudge(d, -1);
     else if (a === 'bend+') eng.nudge(d, 1);
@@ -227,7 +242,8 @@ export function initController({ player, loader, library, dj }) {
   function unpress(a, d, n, tc) {
     if (a === 'load') { openPicker(d); return; }
     if (a === 'cue') eng.cueUp(d);
-    else if (a === 'hot') { clearTimeout(tc.long); eng.hotUp(d); }
+    else if (a === 'hot') { clearTimeout(tc.long); clearTimeout(tc.vis); tc.el.classList.remove('clearing'); eng.hotUp(d); }
+    else if (a === 'bpm-' || a === 'bpm+') clearTimeout(tc.rep);
     else if (a === 'bend-' || a === 'bend+') eng.nudge(d, 0);
   }
 
@@ -454,6 +470,7 @@ export function initController({ player, loader, library, dj }) {
   function open() {
     if (!eng.open()) return;
     root.hidden = false; document.body.classList.add('ctl-open');
+    stage.classList.toggle('loops', !!Prefs.get('ctlLoops'));
     fit(); showAll(); syncState();
     if (!raf) frame();
     // full screen and landscape are best effort (an iPhone allows neither): nothing waits for them

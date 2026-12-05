@@ -182,17 +182,84 @@ export function rhythmPass(x, sr, onProgress, opts = {}) {
   // measure where the beats really fall in short segments (sub-frame), and fit a straight line through those phases (robust, weighted).
   const g = fitGrid(env, fps, bestBpm, bestPhase, opts.debug2);
   const toSec = (fr) => (fr * hop) / sr;
+  const out0 = { bpm: g.bpm, off: toSec(g.phase) + N / 2 / sr, dIn: toSec(g.dIn), dOut: toSec(g.dOut), ok: g.ok, gridMs: toSec(g.resid) * 1000 };
+  if (!opts.noKick) {
+    const k = kickGrid(x, sr, out0.bpm, out0.off);
+    if (opts.debug3) opts.debug3.push({ old: out0, kick: k });
+    // take the kick grid when the kicks are clearly a pulse of their own and it is close to the grid we had (otherwise something else won)
+    if (k && k.ratio >= 2.2 && Math.abs(k.bpm / out0.bpm - 1) < 0.0015 && Math.abs((((k.beatOffset - out0.off) / (60 / out0.bpm)) % 1 + 1.5) % 1 - 0.5) * (60 / out0.bpm) < 0.06 && k.ok >= 0.5) {
+      return {
+        bpm: Math.round(k.bpm * 1000) / 1000, beatOffset: Math.round(k.beatOffset * 1000) / 1000, bpmConf: Math.round((bestScore / (mean || 1)) * 100) / 100,
+        dIn: Math.round(k.dIn * 1000) / 1000, dOut: Math.round(k.dOut * 1000) / 1000, gridOk: Math.round(k.ok * 100) / 100, gridMs: Math.round(k.resid * 10000) / 10, kick: Math.round(k.ratio * 10) / 10,
+      };
+    }
+  }
   return {
     bpm: Math.round(g.bpm * 1000) / 1000, beatOffset: Math.round((toSec(g.phase) + N / 2 / sr) * 1000) / 1000, bpmConf: Math.round((bestScore / (mean || 1)) * 100) / 100,
     dIn: Math.round(toSec(g.dIn) * 1000) / 1000, dOut: Math.round(toSec(g.dOut) * 1000) / 1000, gridOk: Math.round(g.ok * 100) / 100, gridMs: Math.round(toSec(g.resid) * 10000) / 10,
   };
 }
 
+/**
+ * Kick refinement of the grid. The grid above is fitted to broad spectral onsets (hats, snares, synths all count), so it can be a few
+ * tens of milliseconds away from the kick drum, which is what the ear lines up when two songs are synced. A kick is a short transient in the
+ * low band (below ~130 Hz) followed by bass, repeating at the beat. So: low-pass the song, take its amplitude in 64-sample blocks, keep
+ * only the sudden rises, and fit the grid again to those (same fit as above, but with a narrow search window around the grid we have).
+ * Returns null when the song has no clear kick pulse (then the first grid stays).
+ */
+function kickGrid(x, sr, bpm, beatOffset) {
+  const B = 64, nb = Math.floor(x.length / B);
+  if (nb < 2000) return null;
+  // 2nd order Butterworth low-pass, 130 Hz
+  const w0 = (2 * Math.PI * 130) / sr, cw = Math.cos(w0), al = Math.sin(w0) / Math.SQRT2, a0 = 1 + al;
+  const b0 = (1 - cw) / 2 / a0, b1 = (1 - cw) / a0, b2 = b0, a1 = (-2 * cw) / a0, a2 = (1 - al) / a0;
+  const E = new Float32Array(nb);
+  let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+  for (let b = 0; b < nb; b++) {
+    let s = 0;
+    for (let i = b * B, e = i + B; i < e; i++) {
+      const xi = x[i], y = b0 * xi + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+      x2 = x1; x1 = xi; y2 = y1; y1 = y; s += y * y;
+    }
+    E[b] = s;
+  }
+  // amplitude envelope: the energy smoothed over about 12 ms (a bass note is 10-20 ms per cycle, so anything shorter just ripples)
+  const fps = sr / B, SM = Math.max(2, Math.round(fps * 0.006)), nb2 = nb, pe = new Float64Array(nb + 1);
+  for (let i = 0; i < nb; i++) pe[i + 1] = pe[i] + E[i];
+  const A = new Float32Array(nb);
+  for (let i = 0; i < nb; i++) { const lo = Math.max(0, i - SM), hi = Math.min(nb, i + SM); A[i] = Math.sqrt((pe[hi] - pe[lo]) / ((hi - lo) * B)); }
+  // sudden rises of that envelope (+-6 ms around the block), relative to the level around it so quiet parts count as much as loud ones
+  const L = Math.max(2, Math.round(fps * 0.006)), w = Math.round(fps * 0.4), pre = new Float64Array(nb + 1);
+  for (let i = 0; i < nb; i++) pre[i + 1] = pre[i] + A[i];
+  const env = new Float32Array(nb2);
+  for (let i = L; i < nb - 40; i++) {
+    const lo = Math.max(0, i - w), hi = Math.min(nb, i + w), m = (pre[hi] - pre[lo]) / (hi - lo) + 1e-4;
+    const rise = A[i + L] - A[i - L];
+    if (rise <= 0) continue;
+    // "...then a low bass thing after": the bass has to stay up for a while after the hit (a click does not), 20-70 ms later
+    let after = 0, cnt = 0; for (let k = Math.round(fps * 0.02); k <= Math.round(fps * 0.07); k += 3) { after += A[Math.min(nb - 1, i + k)]; cnt++; }
+    env[i] = (rise / m) * Math.min(1.5, after / cnt / (A[i] + 0.25 * m));
+  }
+  // the filter delays the low band by about 2 ms
+  const tOff = -0.002;
+  const P0 = (60 * fps) / bpm, ph0 = (((beatOffset - tOff) * fps) % P0 + P0) % P0;
+  // is there a kick pulse at all? compare the grid beats with the average
+  let s = 0, n = 0, mean = 0;
+  for (let t = ph0; t < nb - 2; t += P0) { const i = Math.floor(t), f = t - i; s += env[i] * (1 - f) + env[i + 1] * f; n++; }
+  for (let i = 0; i < nb; i++) mean += env[i];
+  mean /= nb;
+  const g = fitGrid(env, fps, bpm, ph0, null, 0.05 * fps);
+  let s2 = 0, n2 = 0;
+  for (let t = g.phase; t < nb - 2; t += (60 * fps) / g.bpm) { const i = Math.floor(t), f = t - i; s2 += env[i] * (1 - f) + env[i + 1] * f; n2++; }
+  const ratio = n2 && mean ? s2 / n2 / mean : 0;
+  return { bpm: g.bpm, beatOffset: g.phase / fps + tOff, dIn: g.dIn / fps, dOut: g.dOut / fps, ok: g.ok, resid: g.resid / fps, ratio, was: n && mean ? s / n / mean : 0 };
+}
+
 /** Beat grid refinement (see rhythmPass). Frames are the unit of time; returns bpm, phase (frames), the local phase shifts near the start / end of the song and the residual. */
-function fitGrid(env, fps, bpm, phase0, dbg) {
+function fitGrid(env, fps, bpm, phase0, dbg, rangeFrames = 0) {
   const frames = env.length, P0 = (60 * fps) / bpm;
   const at = (t) => { const i = Math.floor(t); if (i < 0 || i >= frames - 1) return 0; const f = t - i; return env[i] * (1 - f) + env[i + 1] * f; };
-  const SEG = 16, STEP = 0.1, range = 0.42 * P0;
+  const SEG = 16, STEP = rangeFrames ? 0.25 : 0.1, range = rangeFrames || 0.42 * P0;
   /** phases (frames, relative to the grid given by P and ph) of every segment of 16 beats that has a clear pulse */
   const measure = (P, ph, from = 0, to = frames) => {
     const pts = [];

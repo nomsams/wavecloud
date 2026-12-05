@@ -2,6 +2,15 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '2.4.0', date: '2026-12-05', title: 'Tighter sync, tap tempo, new controller layout',
+    items: [
+      'Sync is now aligned to the kick drum. The beat grid used to follow every sound (hats, synths), so it could sit 5-30 ms away from the kick. It is now fitted to the low-band transient of the kick (a sudden rise followed by bass), so synced songs line their kicks up. All songs were analysed again.',
+      'New TAP button on each deck: tap on the beat (4 taps or more) and it finds the tempo and snaps to a round BPM. The BPM − and + buttons next to it fine tune the tempo in steps of 0.1 (hold to repeat). The result is remembered per song.',
+      'New layout: each waveform sits inside its deck, and the mixer is wider with bigger knobs. Faders are thinner. Track name and LOAD are smaller and lighter.',
+      'Hold a hot cue pad to remove that cue. The loop buttons are hidden by default; switch them on in Settings.',
+    ],
+  },
+  {
     v: '2.3.0', date: '2026-12-05', title: 'DJ controller: bigger, split cue, scrub',
     items: [
       'New SPLIT mode (top bar): with headphones, the right ear plays the main mix and the left ear previews the deck that is not playing live. The HEAD button on a channel previews that deck instead; the CUE LVL knob sets the preview volume.',
