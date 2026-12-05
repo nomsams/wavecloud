@@ -9,7 +9,7 @@ export const songsBase = () => new URL(CONFIG.songsDir.endsWith('/') ? CONFIG.so
 export const manifestUrl = () => new URL(CONFIG.manifest, songsBase()).href;
 export const extOf = (f) => (f.split('.').pop() || '').toLowerCase();
 
-function parseName(file) {
+export function parseName(file) {
   const base = file.split('/').pop().replace(/\.[^.]+$/, '').replace(/^\d{1,3}\s*[-._)]\s*/, '').trim();
   const i = base.indexOf(' - ');
   return i > 0 ? { artist: base.slice(0, i).trim(), title: base.slice(i + 3).trim() } : { artist: '', title: base };

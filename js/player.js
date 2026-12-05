@@ -3,6 +3,7 @@
 import { Prefs, Durations } from './store.js';
 import { artDataURL } from './art.js';
 import { toast, clamp } from './util.js';
+import { EQ_BANDS, readEq, eqActive } from './eq.js';
 
 const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
@@ -24,6 +25,9 @@ export class Player extends EventTarget {
     this.shuffle = Prefs.get('shuffle');
     this.repeat = Prefs.get('repeat');
     this.bass = Prefs.get('bass');
+    this.eq = readEq();
+    this.sleepMode = null;      // 'time' | 'track' | null (sleep timer)
+    this.sleepEnd = 0;
     this.ctx = null;
     this._lastPersist = 0;
     this._lastPos = 0;
@@ -173,7 +177,7 @@ export class Player extends EventTarget {
 
     let started = null;
     if (autoplay) {
-      if (this.bass) this.ensureGraph();
+      if (this.fxWanted) this.ensureGraph();
       started = a.play();
     }
     if (offlineBlob) this.onError();      // goes straight to the stored copy
@@ -242,6 +246,14 @@ export class Player extends EventTarget {
   }
 
   onEnded() {
+    if (this.sleepMode === 'track') {           // sleep timer "end of this track": stop here, line up the next song
+      this.setSleep(null);
+      const n = this.nextTrack();
+      if (n) { this.pos = n.pos; this.load(n.track, { autoplay: false }); }
+      this.emit('state');
+      toast('Sleep timer: stopped after this track');
+      return;
+    }
     if (this.repeat === 'one') { this.audio.currentTime = 0; this.audio.play(); return; }
     this.next();
   }
@@ -250,7 +262,7 @@ export class Player extends EventTarget {
   async toggle() {
     if (!this.track) return;
     if (this.audio.paused || this.audio.ended) {
-      if (this.bass) this.ensureGraph();
+      if (this.fxWanted) this.ensureGraph();
       this.ctx?.resume?.();
       try { await this.audio.play(); }
       catch (e) {
@@ -282,8 +294,29 @@ export class Player extends EventTarget {
     Prefs.set('repeat', this.repeat); this.emit('mode');
   }
 
+  // ---------- Sleep timer ----------
+  // 'time': pause after N minutes (the last 20 s fade out); 'track': pause when the current song ends.
+  get sleepLeft() { return this.sleepMode === 'time' ? Math.max(0, this.sleepEnd - Date.now()) : null; }
+  setSleep(mode, minutes = 0) {
+    clearInterval(this._sleepTimer);
+    this.sleepMode = mode || null;
+    this.sleepEnd = mode === 'time' ? Date.now() + minutes * 60000 : 0;
+    this._sleepSec = -1;
+    this.audio.volume = Prefs.get('volume');          // undo a fade that was under way
+    if (this.sleepMode === 'time') this._sleepTimer = setInterval(() => this.sleepTick(), 500);
+    this.emit('sleep');
+  }
+  sleepTick() {
+    if (this.sleepMode !== 'time') return;
+    const left = this.sleepEnd - Date.now();
+    if (left <= 0) { this.pause(); this.setSleep(null); toast('Sleep timer: good night'); return; }
+    if (left < 20000 && this.playing) this.audio.volume = clamp(Prefs.get('volume') * (left / 20000), 0, 1);   // iPhones ignore this (fixed volume)
+    const s = Math.ceil(left / 1000);
+    if (s !== this._sleepSec) { this._sleepSec = s; this.emit('sleep'); }
+  }
+
   // ---------- Bass Boost ----------
-  // One switch. Chain: pre-gain (headroom) -> low-shelf @100 Hz -> peaking @55 Hz -> compressor (limiter) -> makeup.
+  // One switch. Chain: pre-gain (headroom) -> 5-band equalizer -> low-shelf @100 Hz -> peaking @55 Hz -> compressor (limiter) -> makeup.
   // The graph is built lazily the first time Bass Boost is enabled so that normal playback stays a plain
   // <audio> element (best background/lock-screen behaviour on mobile). Afterwards the switch just ramps the filters.
   ensureGraph() {
@@ -294,30 +327,43 @@ export class Player extends EventTarget {
       const ctx = new AC({ latencyHint: 'playback' });
       const src = ctx.createMediaElementSource(this.audio);
       const pre = ctx.createGain();
+      const eq = EQ_BANDS.map((b) => {
+        const f = ctx.createBiquadFilter(); f.type = b.type; f.frequency.value = b.f; f.gain.value = 0;
+        if (b.type === 'peaking') f.Q.value = 1.1;
+        return f;
+      });
       const low = ctx.createBiquadFilter(); low.type = 'lowshelf'; low.frequency.value = 100;
       const punch = ctx.createBiquadFilter(); punch.type = 'peaking'; punch.frequency.value = 55; punch.Q.value = 0.9;
       const comp = ctx.createDynamicsCompressor();
       comp.knee.value = 10; comp.attack.value = 0.004; comp.release.value = 0.22;
       const out = ctx.createGain();
-      src.connect(pre); pre.connect(low); low.connect(punch); punch.connect(comp); comp.connect(out); out.connect(ctx.destination);
+      src.connect(pre);
+      let prev = pre;
+      for (const f of eq) { prev.connect(f); prev = f; }
+      prev.connect(low); low.connect(punch); punch.connect(comp); comp.connect(out); out.connect(ctx.destination);
       const analyser = ctx.createAnalyser();            // live FFT for Disco mode (sees the Bass Boost too)
       analyser.fftSize = 4096; analyser.smoothingTimeConstant = 0.5; analyser.minDecibels = -95; analyser.maxDecibels = -20;
       out.connect(analyser);
       this.analyser = analyser;
       ctx.onstatechange = () => { if (ctx.state !== 'running' && this.playing) ctx.resume().catch(() => {}); };
-      this.ctx = ctx; this.fx = { pre, low, punch, comp, out };
+      this.ctx = ctx; this.fx = { pre, eq, low, punch, comp, out };
       this.applyBass(true);
       return true;
     } catch (e) { console.warn('[WaveCloud] Web Audio unavailable', e); return false; }
   }
 
+  get fxWanted() { return this.bass || eqActive(this.eq); }
+
+  /** Sets every effect (Bass Boost + equalizer) to its target; the equalizer gets matching headroom so boosts never clip. */
   applyBass(immediate = false) {
     if (!this.ctx) return;
-    const { pre, low, punch, comp, out } = this.fx, t = this.ctx.currentTime, k = immediate ? 0.001 : 0.08, on = this.bass;
+    const { pre, eq, low, punch, comp, out } = this.fx, t = this.ctx.currentTime, k = immediate ? 0.001 : 0.08, on = this.bass;
     const set = (p, v) => p.setTargetAtTime(v, t, k);
+    const gains = eqActive(this.eq) ? this.eq.gains : EQ_BANDS.map(() => 0);
+    eq.forEach((f, i) => set(f.gain, gains[i]));
     set(low.gain, on ? 9 : 0);
     set(punch.gain, on ? 4 : 0);
-    set(pre.gain, on ? 0.7 : 1);
+    set(pre.gain, (on ? 0.7 : 1) * Math.pow(10, -Math.max(0, ...gains) / 20));
     set(out.gain, on ? 1.15 : 1);
     set(comp.threshold, on ? -16 : 0);
     set(comp.ratio, on ? 5 : 1);
@@ -333,6 +379,16 @@ export class Player extends EventTarget {
     this.emit('fx');
   }
   toggleBass() { this.setBass(!this.bass); }
+
+  /** next = { on, gains } from the Equalizer page. */
+  setEq(next) {
+    this.eq = next; Prefs.set('eq', next);
+    if (this.fxWanted && this.track && !this.ensureGraph()) { toast('The equalizer is not supported in this browser'); return; }
+    this.ctx?.resume?.();
+    this.applyBass();
+    if (eqActive(next) && IOS && !this._iosWarned) { this._iosWarned = true; toast('Heads up: on iPhone, audio effects can pause when the screen locks', 4500); }
+    this.emit('fx');
+  }
 
   /** Disco "bass link": the sub peak and the low shelf punch harder on every kick (k = 0..1). No-op when Bass Boost is off. */
   bassPulse(k) {

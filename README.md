@@ -13,8 +13,21 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
   system Share sheet: share a song title or link to WaveCloud and it opens a search for it
 - **Save offline**: the *Offline* button on any list (or *Settings → Save all*) stores songs on the device; they then play instantly
   without internet. Installed apps also ask the browser to protect that storage from automatic clean-up
+- **Sleep timer**: the moon button in the full player (or *Settings*) stops the music after 10-60 minutes, fading out over the last
+  20 seconds (not on iPhone, which ignores web volume), or at the end of the current song
+- **Equalizer** (sidebar / *Library* / *Settings*): five bands (60 Hz - 14 kHz, ±12 dB) with presets (Flat, Bass, Club, Vocal, Treble, Late night).
+  It sits in front of Bass Boost, lowers the overall level by the biggest boost so nothing clips, and is saved on the device
+- **Play files from this device**: *Library → Play files from this device*, drag a file onto the page, or - once the app is
+  installed on Android / desktop Chrome - choose *Open with → WaveCloud* in the file manager. They play straight from the file,
+  get a waveform, BPM and key like any song, and are never uploaded or added to the library
+- **New tracks**: songs added since your last visit get a *New* mark and a banner on the home page, and the page quietly looks for more
+  when you come back after a while. In the installed Android Chrome app, *Settings → New-track alerts* adds a background check
+  (about twice a day) that puts a number on the app icon and shows a notification. There is no push server; the check runs on the phone
+- **Dock mode**: *Settings → Keep screen on while playing → Only while charging* keeps the screen on while the phone is plugged in
+  (Chrome on Android / desktop) and lets it lock normally on battery
+- **Haptics**: on Android, Disco mode buzzes the phone on every kick (toggle at the top of Disco mode or in *Settings*)
 - **Settings** has its own page (gear in the top bar): theme, **logo picker** (six logos: Cloud Wave, Pulse, Equalizer, Vinyl, W Wave, Broadcast),
-  screen-on, data saver, offline cache, backup
+  screen-on, sleep timer, haptics, new-track alerts, data saver, offline cache, backup
 - **Mini player** on phones: a compact bar (maximise arrow, title, play, next) whose thin bottom line you can drag to scrub.
   Swipe the bar **up** to open the full player, swipe the full player **down** to minimise it
 - **Spectrogram** as an "LED ribbon": theme-tinted halftone dots mirrored around the bass line, transparent over the
@@ -152,8 +165,9 @@ artwork/waveform/spectrogram · `M` mute · `/` search
 
 ```
 index.html, embed.html   app + embeddable player
-js/                      app, player (queue, Bass Boost, Media Session), loader (cache/preload/decode),
-                         viz + waveform (artwork/waveform/spectrogram), spectro-worker, library, store
+js/                      app, player (queue, Bass Boost, equalizer, sleep timer, Media Session), loader (cache/preload/decode),
+                         viz + waveform (artwork/waveform/spectrogram), disco, eq, local (files from the device), pwa
+                         (install, offline, new-track alerts), spectro-worker, library, store
 css/style.css            mobile first, desktop ≥ 900px
 sw.js, manifest.webmanifest, assets/   PWA
 songs/                   your music (+ generated index.json, playlist.m3u)

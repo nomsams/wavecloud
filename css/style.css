@@ -531,3 +531,33 @@ body.embed { background: var(--bg); overflow: hidden; }
 .install-card .logo { width: 40px; height: 40px; flex: none; }
 .install-card div { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 13px; }
 .install-card span { color: var(--muted); font-size: 12px; line-height: 1.35; }
+
+/* ====================== sleep timer, equalizer, new tracks, device files ====================== */
+.disco-btns { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.disco-link[hidden], .btn[hidden] { display: none; }
+.sheet .chip.sleep-chip { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+.sheet .chip.sleep-chip.on { width: auto; padding: 0 10px; color: var(--accent); border-color: var(--accent); }
+.sleep-chip small { font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.sleep-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 14px 0 4px; }
+.sleep-grid .wide-cell { grid-column: 1 / -1; }
+.sleep-grid .btn { justify-content: center; }
+
+.new-badge { display: inline-block; vertical-align: 1px; margin-left: 4px; padding: 0 6px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 10px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; line-height: 16px; }
+.new-card { display: flex; align-items: center; gap: 10px; margin: 4px 0 12px; padding: 8px 6px 8px 12px; border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); border-radius: 14px; background: color-mix(in srgb, var(--accent) 10%, var(--card)); font-size: 14px; }
+.new-card div { flex: 1; min-width: 0; }
+.new-card .new-badge { margin: 0; }
+
+button.row-link { width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; margin-top: 8px; }
+a.set-row { color: inherit; }
+a.set-row:hover { text-decoration: none; background: var(--bg2); }
+.set-go { font-style: normal; color: var(--accent); font-weight: 600; }
+
+.eq-bands { margin-top: 6px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
+.eq-row { display: grid; grid-template-columns: 92px 1fr 62px; align-items: center; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.eq-row:last-child { border-bottom: 0; }
+.eq-name { display: flex; flex-direction: column; }
+.eq-name small { color: var(--muted); font-size: 12px; }
+.eq-row input[type=range] { width: 100%; accent-color: var(--accent); height: 28px; }
+.eq-row output { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
+.eq-presets { flex-wrap: wrap; margin-bottom: 10px; }
+.eq-actions { margin-top: 12px; }

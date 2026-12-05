@@ -148,6 +148,7 @@ export class Loader extends EventTarget {
   getBuffer(track) {
     if (this.buffers.has(track.id)) return this.buffers.get(track.id);
     const p = (async () => {
+      if (track.blob) return track.blob.arrayBuffer();           // a file opened from this device
       const hit = await AudioCache.get(track.url);
       if (hit) return hit.arrayBuffer();
       const r = await fetch(track.url);
@@ -168,6 +169,7 @@ export class Loader extends EventTarget {
       for (const c of chunks) { out.set(c, o); o += c.length; }
       return out.buffer;
     })().then(async (buf) => {
+      if (track.local) return buf;                               // never store device files in the offline cache
       await AudioCache.put(track.url, buf, this.mime(track));
       this.emit('cached', { track });
       return buf;
@@ -180,6 +182,7 @@ export class Loader extends EventTarget {
   // ---------------------------------------------------------------- background work
   /** Cache the audio (streamed, nothing held in JS) and fetch the small precomputed data. */
   async warm(track) {
+    if (track.local) { await this.analyse(track).catch(() => null); return null; }
     if (this.saveData) return null;
     await this.analyse(track).catch(() => null);
     if (this.isCached(track)) return null;
@@ -192,6 +195,7 @@ export class Loader extends EventTarget {
 
   /** Warm the next track in the queue. */
   preload(track) {
+    if (track.local) return this.warm(track);
     if (this.saveData) return Promise.resolve();
     if (this.isCached(track) && (this.peaks(track) || track.dataUrl)) { this.precomputed(track); return Promise.resolve(); }
     return this.warm(track);

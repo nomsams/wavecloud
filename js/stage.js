@@ -21,7 +21,8 @@ export class SheetStage {
     this.discoCanvas = document.getElementById('sheetDisco');
     this.bpmEl = document.getElementById('discoBpm');
     this.linkBtn = document.getElementById('discoLink');
-    this.linked = false; this._bassBefore = false;
+    this.buzzBtn = document.getElementById('discoBuzz');
+    this.linked = false; this._bassBefore = false; this._onset = null;
     this.wave = document.getElementById('sheetWave');
     this.msg = document.querySelector('#sheet .s-msg');
     this.seek = document.getElementById('sheetSeek');
@@ -39,6 +40,16 @@ export class SheetStage {
       if (Prefs.get('discoBass') !== false) this.enableLink(); else this.disableLink();
       this.syncLink(); toast(Prefs.get('discoBass') !== false ? 'Bass link on: Bass Boost pumps with the kick' : 'Bass link off');
     });
+    if (this.buzzBtn) {                        // phones can buzz on the kick (Android; iPhone browsers have no vibration API)
+      if (!navigator.vibrate) this.buzzBtn.hidden = true;
+      this.buzzBtn.addEventListener('click', () => {
+        Prefs.set('haptic', Prefs.get('haptic') === false);
+        this.syncLink();
+        const on = Prefs.get('haptic') !== false;
+        toast(on ? 'Haptics on: the phone buzzes on the kick' : 'Haptics off');
+        if (on) navigator.vibrate?.(40);
+      });
+    }
     loader.addEventListener('peaks', (e) => { if (this.track && e.detail.track.id === this.track.id) this.refresh(); });
     loader.addEventListener('progress', (e) => { if (this.track && e.detail.track.id === this.track.id && this.msg.classList.contains('on')) this.updateMsg(); });
     this.syncTabs();
@@ -84,6 +95,7 @@ export class SheetStage {
     const on = Prefs.get('discoBass') !== false;
     this.linkBtn.classList.toggle('on', on);
     this.linkBtn.textContent = on ? 'Bass link · on' : 'Bass link · off';
+    if (this.buzzBtn) { const h = Prefs.get('haptic') !== false; this.buzzBtn.classList.toggle('on', h); this.buzzBtn.textContent = h ? 'Haptics · on' : 'Haptics · off'; }
   }
   toggleMode() { this.setMode({ wave: 'spec', spec: 'disco', disco: 'wave' }[this.mode]); }
 
@@ -215,6 +227,10 @@ export class SheetStage {
     if (disco) {
       this.disco.update(now, this.player.playing, this.isCurrent ? this.player.smoothTime : null);
       if (this.linked) this.player.bassPulse(this.disco.kickSharp);
+      if (this.disco.lastOnset !== this._onset) {                // a new kick: a short buzz (Android)
+        this._onset = this.disco.lastOnset;
+        if (this.player.playing && Prefs.get('haptic') !== false) { try { navigator.vibrate?.(16); } catch { /* ignore */ } }
+      }
       drawDisco(this.discoCanvas, this.disco, now);
       const txt = this.disco.bpm ? `${Math.round(this.disco.bpm)} BPM` : '';
       if (txt !== this.bpmText) { this.bpmText = txt; this.bpmEl.textContent = txt; }

@@ -5,14 +5,18 @@
 //  - audio: tracks the page has stored in Cache Storage ("wavecloud-audio-v1") are served from there with proper
 //    HTTP Range support (so the <audio> element can start and seek instantly, offline too, with no blob URLs);
 //    everything else goes straight to the network.
-const VERSION = 'wavecloud-shell-v7';
+//  - periodic background sync (installed Chrome on Android): looks for tracks you have not seen yet, puts a number on
+//    the app icon and (if you allowed it) shows a notification. No push server involved.
+const VERSION = 'wavecloud-shell-v8';
 const AUDIO_CACHE = 'wavecloud-audio-v1';
+const META_CACHE = 'wavecloud-meta-v1';      // the page writes "__seen" (the tracks it has shown you), this worker writes "__notified"
+const PERIODIC_TAG = 'wavecloud-new-tracks';
 const TYPES = { mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', m4a: 'audio/mp4', aac: 'audio/aac', flac: 'audio/flac', weba: 'audio/webm', webm: 'audio/webm' };
 const SHELL = [
   './', 'index.html', 'embed.html', 'manifest.webmanifest', 'css/style.css',
   'js/app.js', 'js/embed.js', 'js/config.js', 'js/util.js', 'js/art.js', 'js/store.js', 'js/library.js', 'js/loader.js',
   'js/player.js', 'js/viz.js', 'js/waveform.js', 'js/icons.js', 'js/peaks.js', 'js/spectro-worker.js',
-  'js/stage.js', 'js/disco.js', 'js/dsp.js', 'js/wcdata.js', 'js/logos.js', 'js/pwa.js',
+  'js/stage.js', 'js/disco.js', 'js/dsp.js', 'js/wcdata.js', 'js/logos.js', 'js/pwa.js', 'js/eq.js', 'js/local.js',
   'assets/icon.svg', 'assets/icon-192.png', 'assets/icon-512.png',
 ];
 const AUDIO = /\.(mp3|wav|ogg|oga|opus|m4a|aac|flac|weba|webm)$/i;
@@ -95,3 +99,47 @@ async function audio(req, url) {
     headers: { 'Content-Type': type, 'Content-Length': String(end - start + 1), 'Content-Range': `bytes ${start}-${end}/${size}`, 'Accept-Ranges': 'bytes' },
   });
 }
+
+// ---------------------------------------------------------------- new tracks: app badge + notification
+self.addEventListener('periodicsync', (e) => { if (e.tag === PERIODIC_TAG) e.waitUntil(checkForNewTracks()); });
+
+const metaUrl = (name) => new URL(name, self.registration.scope).href;
+async function readMeta(name) {
+  try { const r = await (await caches.open(META_CACHE)).match(metaUrl(name)); return r ? await r.json() : null; } catch { return null; }
+}
+async function writeMeta(name, data) {
+  try { await (await caches.open(META_CACHE)).put(metaUrl(name), new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json' } })); } catch { /* ignore */ }
+}
+
+async function checkForNewTracks() {
+  const seen = await readMeta('__seen');
+  if (!seen || !Array.isArray(seen.ids)) return;                     // the app has not recorded a visit yet
+  let tracks;
+  try {
+    const r = await fetch(new URL('songs/index.json', self.registration.scope), { cache: 'no-cache' });
+    if (!r.ok) return;
+    tracks = (await r.json()).tracks || [];
+  } catch { return; }                                                // offline: try again next time
+  const seenIds = new Set(seen.ids), told = new Set((await readMeta('__notified'))?.ids || []);
+  const unseen = tracks.filter((t) => !seenIds.has(t.id));
+  if (!unseen.length) return;
+  try { await self.navigator.setAppBadge?.(unseen.length); } catch { /* badges unsupported */ }
+  const fresh = unseen.filter((t) => !told.has(t.id));
+  if (!fresh.length) return;                                         // already told you about all of these
+  await writeMeta('__notified', { ids: [...new Set([...told, ...fresh.map((t) => t.id)])] });
+  if (self.Notification && Notification.permission === 'granted') {
+    const names = fresh.slice(0, 3).map((t) => t.title).join(', ') + (fresh.length > 3 ? ` and ${fresh.length - 3} more` : '');
+    await self.registration.showNotification(fresh.length === 1 ? 'New track on WaveCloud' : `${fresh.length} new tracks on WaveCloud`, {
+      body: names, tag: 'new-tracks', icon: 'assets/icon-192.png', badge: 'assets/icon-192.png', data: { url: './' },
+    });
+  }
+}
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (wins.length) { try { await wins[0].focus(); return; } catch { /* fall through */ } }
+    await self.clients.openWindow(self.registration.scope);
+  })());
+});

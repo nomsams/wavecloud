@@ -7,7 +7,9 @@ import { Viz } from './viz.js';
 import { SheetStage } from './stage.js';
 import { coverHTML } from './art.js';
 import { drawWave, drawBackdrop, readColors, makeSeekable } from './waveform.js';
-import { installState, install, onInstallChange, standalone, saveOffline, storageInfo } from './pwa.js';
+import { installState, install, onInstallChange, standalone, saveOffline, storageInfo, trackNewOnes, clearBadge, enableAlerts, disableAlerts, alertsState, alertsAvailable, periodicSupported } from './pwa.js';
+import { EQ_BANDS, EQ_PRESETS, EQ_RANGE, eqActive, presetOf, fmtDb } from './eq.js';
+import { localTracks, allLocal, AUDIO_ACCEPT } from './local.js';
 import { LOGOS, logoHTML, logoFile, currentLogo } from './logos.js';
 import { I } from './icons.js';
 import { CONFIG } from './config.js';
@@ -27,7 +29,9 @@ const plTracks = (p) => p.tracks.map(T).filter(Boolean);
 const viewEl = $('#view'), sheet = $('#sheet');
 const enc = encodeURIComponent;
 const isDesktop = () => matchMedia('(min-width: 900px)').matches;
-const T = (id) => lib.get(id);
+const T = (id) => lib.get(id) || allLocal().find((t) => t.id === id) || null;
+let newIds = new Set();            // tracks added since your last visit (marked "New")
+let newBannerHidden = false;
 
 // ====================================================================== theme
 export const THEMES = [
@@ -85,16 +89,16 @@ function cardHTML(t, opts = {}) {
     <button class="cover" data-act="play-card" data-id="${id}" aria-label="Play ${esc(t.title)}">${coverHTML(t)}<span class="ov"><i class="ov-btn">${I.play}${I.pause}</i></span></button>
     <div class="card-body">
       <div class="card-meta">
-        <span class="card-artist">${esc(t.artist || 'Unknown artist')}</span>
+        <span class="card-artist">${esc(t.artist || (t.local ? 'This device' : 'Unknown artist'))}${newIds.has(t.id) ? ' <span class="new-badge">New</span>' : ''}</span>
         <a class="card-title" href="#/track/${enc(t.id)}">${esc(t.title)}</a>
       </div>
       <canvas class="wave" data-id="${id}" aria-label="Waveform of ${esc(t.title)}"></canvas>
       ${metaChips(t)}
       <div class="card-actions">
-        <button class="chip like${likes.has(t.id) ? ' on' : ''}" data-act="like" data-id="${id}" aria-label="Like">${I.heart}${I.heartFill}</button>
-        <button class="chip" data-act="share" data-id="${id}" aria-label="Share">${I.share}</button>
+        ${t.local ? '' : `<button class="chip like${likes.has(t.id) ? ' on' : ''}" data-act="like" data-id="${id}" aria-label="Like">${I.heart}${I.heartFill}</button>
+        <button class="chip" data-act="share" data-id="${id}" aria-label="Share">${I.share}</button>`}
         <button class="chip" data-act="queue-add" data-id="${id}" aria-label="Play next">${I.queueAdd}</button>
-        <button class="chip" data-act="add-to-playlist" data-id="${id}" aria-label="Add to playlist" title="Add to playlist">${I.plus}</button>
+        ${t.local ? '' : `<button class="chip" data-act="add-to-playlist" data-id="${id}" aria-label="Add to playlist" title="Add to playlist">${I.plus}</button>`}
         ${opts.plId ? `<span class="pl-ctl"><button class="chip" data-act="pl-up" data-pl="${esc(opts.plId)}" data-id="${id}" aria-label="Move up"${opts.first ? ' disabled' : ''}>${I.up}</button><button class="chip" data-act="pl-down" data-pl="${esc(opts.plId)}" data-id="${id}" aria-label="Move down"${opts.last ? ' disabled' : ''}>${I.down}</button><button class="chip danger" data-act="pl-remove" data-pl="${esc(opts.plId)}" data-id="${id}" aria-label="Remove from playlist" title="Remove from playlist">${I.close}</button></span>` : ''}
         <span class="spacer"></span>
         ${t.folder ? `<a class="tag" href="#/playlist/${enc(t.folder)}">${esc(t.folder)}</a>` : ''}
@@ -176,6 +180,7 @@ function route() {
     case 'search': return renderSearch(params.get('q') || '');
     case 'library': return renderLibrary();
     case 'settings': return renderSettings();
+    case 'eq': return renderEq();
     case 'likes': return renderLikes();
     case 'playlist': return renderPlaylist(arg || '');
     case 'mylist': return renderMyList(arg || '');
@@ -190,13 +195,20 @@ function renderHome() {
   const sort = Prefs.get('sort'), tag = lib.tags.some((g) => g.name === Prefs.get('tag')) ? Prefs.get('tag') : '';
   let list = tag ? lib.tracks.filter((t) => (t.tags || []).includes(tag)) : lib.tracks;
   list = sortTracks(list, sort);
-  let html = head('Stream', `${list.length} of ${lib.tracks.length} track${lib.tracks.length > 1 ? 's' : ''}`, playButtons) + '<div id="installSlot"></div>';
+  let html = head('Stream', `${list.length} of ${lib.tracks.length} track${lib.tracks.length > 1 ? 's' : ''}`, playButtons) + newBannerHTML() + '<div id="installSlot"></div>';
   html += `<div class="filters"><label>Sort <select id="sortSel">${SORTS.map(([v, l]) => `<option value="${v}"${v === sort ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
     ${lib.tags.length ? `<div class="tagchips"><button class="tchip${tag ? '' : ' on'}" data-act="tag-filter" data-tag="">All</button>${lib.tags.map((g) => `<button class="tchip${g.name === tag ? ' on' : ''}" data-act="tag-filter" data-tag="${esc(g.name)}">#${esc(g.name)} <small>${g.count}</small></button>`).join('')}</div>` : ''}</div>`;
   if (recent.length > 1 && !tag) html += `<h2 class="sec">Recently played</h2><div class="hscroll">${recent.map(tileHTML).join('')}</div>`;
   html += `<h2 class="sec">${tag ? '#' + esc(tag) : sort === 'time' ? 'Latest' : 'All tracks'}</h2>${listHTML(list, 'No tracks with this tag.')}`;
   setView(html, list, 'home');
   updateInstallBanner();
+}
+
+function newBannerHTML() {
+  if (!newIds.size || newBannerHidden) return '';
+  const n = lib.tracks.filter((t) => newIds.has(t.id)).length;
+  if (!n) return '';
+  return `<div class="new-card"><span class="new-badge">New</span><div><b>${n} new track${n === 1 ? '' : 's'} since your last visit</b></div><button class="btn primary small" data-act="play-new">${I.play}<span>Play</span></button><button class="icon-btn" data-act="new-dismiss" aria-label="Dismiss">${I.close}</button></div>`;
 }
 
 /** A small "install the app" card on the home page (phones, until dismissed or installed). */
@@ -270,13 +282,17 @@ function renderLibrary() {
   const likesN = Prefs.get('likes').filter((id) => T(id)).length;
   const pls = lib.playlists;
   const recent = Prefs.get('recent').map(T).filter(Boolean).slice(0, 8);
+  const locals = allLocal();
   const html = `${head('Library')}
     <a class="row-link" href="#/likes">${I.heartFill}<span>Likes</span><em>${likesN}</em></a>
     <h2 class="sec sec-row">Your playlists <button class="btn small" data-act="pl-new">${I.plus}<span>New</span></button></h2>
     ${myLists.length ? `<div class="pl-grid">${myLists.map((p) => { const ts = plTracks(p); return `<a class="pl-tile" href="#/mylist/${esc(p.id)}"><div class="pl-cover">${mosaic4(ts)}</div><b>${esc(p.name)}</b><span>${ts.length} track${ts.length === 1 ? '' : 's'}</span></a>`; }).join('')}</div>` : '<p class="empty-note">No playlists yet. Tap “New”, or use the ＋ button on any track.</p>'}
     ${pls.length ? `<h2 class="sec">Folders</h2><div class="pl-grid">${pls.map((p) => `<a class="pl-tile" href="#/playlist/${enc(p.name)}"><div class="pl-cover">${mosaic(p.tracks)}</div><b>${esc(p.name)}</b><span>${p.tracks.length} tracks</span></a>`).join('')}</div>` : ''}
     ${recent.length ? `<h2 class="sec">Recently played</h2>${listHTML(recent)}` : ''}
-    <a class="row-link" href="#/settings">${I.gear}<span>Settings</span><em>theme · logo · offline · backup</em></a>`;
+    ${locals.length ? `<h2 class="sec">On this device</h2>${listHTML(locals)}` : ''}
+    <a class="row-link" href="#/eq">${I.tune}<span>Equalizer</span><em>${eqActive(player.eq) ? 'on' : 'off'}</em></a>
+    <button class="row-link" data-act="open-files">${I.folder}<span>Play files from this device</span><em>mp3 · wav · m4a · flac</em></button>
+    <a class="row-link" href="#/settings">${I.gear}<span>Settings</span><em>theme · logo · offline · alerts · backup</em></a>`;
   setView(html, recent.length ? recent : [], 'library');
 }
 
@@ -299,7 +315,11 @@ function renderSettings() {
     <div class="logo-grid">${LOGOS.map((l) => `<button class="logo-opt${l.id === logo ? ' on' : ''}" data-act="set-logo" data-logo="${l.id}" aria-label="Use the ${esc(l.name)} logo">${logoHTML(l.id)}<b>${esc(l.name)}</b><small>${esc(l.note)}</small></button>`).join('')}</div>
     <h2 class="sec">Playback &amp; storage</h2>
     <div class="settings">
-      ${navigator.wakeLock ? `<label class="set-row"><span>Keep screen on while playing<small>Stops the phone from locking mid-song (uses more battery). Disco mode always keeps it on.</small></span><input type="checkbox" id="set-wake" ${Prefs.get('wake') ? 'checked' : ''}></label>` : ''}
+      ${navigator.wakeLock ? `<label class="set-row"><span>Keep screen on while playing<small>${navigator.getBattery ? 'Choose “Only while charging” for a bedside / dock mode: the screen stays on while the phone is plugged in and locks normally on battery. ' : 'Stops the phone from locking mid-song (uses more battery). '}Disco mode always keeps it on.</small></span><select id="set-wake"><option value="off"${wakeMode() === 'off' ? ' selected' : ''}>Off</option>${navigator.getBattery ? `<option value="charging"${wakeMode() === 'charging' ? ' selected' : ''}>Only while charging</option>` : ''}<option value="always"${wakeMode() === 'always' ? ' selected' : ''}>Always while playing</option></select></label>` : ''}
+      <div class="set-row"><span>Sleep timer<small id="sleep-info">Stop the music after a while, or at the end of the song</small></span><button class="btn" data-act="sleep">Set…</button></div>
+      <a class="set-row" href="#/eq"><span>Equalizer<small>${eqActive(player.eq) ? 'On: ' + (EQ_PRESETS.find((p) => p[0] === presetOf(player.eq.gains))?.[1] || 'Custom') : 'Off'}</small></span><em class="set-go">Open</em></a>
+      ${navigator.vibrate ? `<label class="set-row"><span>Vibrate on the beat<small>Disco mode makes the phone buzz on every kick</small></span><input type="checkbox" id="set-haptic" ${Prefs.get('haptic') !== false ? 'checked' : ''}></label>` : ''}
+      <div class="set-row"><span>New-track alerts<small id="alerts-info">Checking…</small></span><button class="btn" id="alerts-btn" data-act="alerts-toggle" hidden>Turn on</button></div>
       <label class="set-row"><span>Data saver<small>No background downloads or preloading</small></span><input type="checkbox" id="set-save" ${Prefs.get('saveData') ? 'checked' : ''}></label>
       <div class="set-row"><span>Save the whole library offline<small>${lib.tracks.length} tracks · about ${fmtBytes(lib.tracks.reduce((a, t) => a + (t.size || 0), 0))}. Songs saved on the device play without internet and start instantly.</small><small id="persist-info"></small></span><button class="btn" data-act="save-offline-all">Save all</button></div>
       <div class="set-row"><span>Offline cache<small id="cache-info">${u.count} track${u.count === 1 ? '' : 's'} · ${fmtBytes(u.bytes)} (max ${CONFIG.audioCacheMaxMB} MB)</small></span><button class="btn" data-act="clear-cache">Clear</button></div>
@@ -311,8 +331,78 @@ function renderSettings() {
       <div class="set-row"><span>Library<small>${lib.tracks.length} tracks · loaded from ${lib.source === 'manifest' ? 'songs/index.json' : lib.source === 'github' ? 'the GitHub API' : 'nowhere'}</small></span><button class="btn" data-act="refresh-lib">Refresh</button></div>
     </div>`;
   setView(html, [], 'settings');
+  syncSleep(); syncAlertsRow();
   storageInfo().then((s) => { const el = $('#persist-info'); if (el) el.textContent = s.persisted ? 'Protected: the browser will not delete saved songs when space is low.' : s.quota ? `Device storage: ${fmtBytes(s.usage)} used of ${fmtBytes(s.quota)}. Saving songs asks the browser to protect them.` : ''; });
 }
+
+// ---- equalizer
+function renderEq() {
+  const e = player.eq, cur = presetOf(e.gains);
+  setView(`${head('Equalizer', 'Five bands, on top of Bass Boost')}
+    <div class="settings"><label class="set-row"><span>Equalizer<small>${e.on ? 'Shaping the sound of everything you play' : 'Off: the music plays untouched'}</small></span><input type="checkbox" id="eq-on" ${e.on ? 'checked' : ''}></label></div>
+    <h2 class="sec">Presets</h2>
+    <div class="tagchips eq-presets">${EQ_PRESETS.map(([id, label]) => `<button class="tchip${e.on && cur === id ? ' on' : ''}" data-act="eq-preset" data-preset="${id}">${esc(label)}</button>`).join('')}${cur === 'custom' && e.on ? '<button class="tchip on" disabled>Custom</button>' : ''}</div>
+    <div class="eq-bands">${EQ_BANDS.map((b, i) => `<label class="eq-row"><span class="eq-name"><b>${b.label}</b><small>${b.note}</small></span><input type="range" class="eq-slider" data-band="${i}" min="-${EQ_RANGE}" max="${EQ_RANGE}" step="0.5" value="${e.gains[i]}" aria-label="${b.label} gain"><output id="eq-v${i}">${fmtDb(e.gains[i])}</output></label>`).join('')}</div>
+    <div class="eq-actions"><button class="btn" data-act="eq-reset">Reset</button></div>
+    <p class="empty-note">Boosts lower the overall level a little so loud songs don't distort. Moving a slider switches the equalizer on.</p>`, [], 'eq');
+}
+function eqSlide(input) {
+  const gains = player.eq.gains.slice();
+  gains[Number(input.dataset.band)] = Number(input.value);
+  player.setEq({ on: true, gains });
+  const out = $('#eq-v' + input.dataset.band); if (out) out.textContent = fmtDb(Number(input.value));
+  const on = $('#eq-on'); if (on) on.checked = true;
+  const cur = presetOf(gains);
+  $$('.eq-presets .tchip').forEach((b) => b.classList.toggle('on', b.dataset.preset === cur));
+}
+
+// ---- sleep timer
+function syncSleep() {
+  const on = !!player.sleepMode, left = player.sleepLeft;
+  const label = player.sleepMode === 'track' ? 'Track' : left != null ? fmtTime(left / 1000) : '';
+  $$('.sleep-chip').forEach((b) => {
+    b.classList.toggle('on', on);
+    const html = I.moon + (on ? `<small>${label}</small>` : '');
+    if (b._html !== html) { b._html = html; b.innerHTML = html; }
+  });
+  const info = $('#sleep-info');
+  if (info) info.textContent = on ? (player.sleepMode === 'track' ? 'Stops at the end of this track' : `Stops in ${label}`) : 'Stop the music after a while, or at the end of the song';
+}
+player.addEventListener('sleep', syncSleep);
+function openSleep() {
+  const on = !!player.sleepMode;
+  openModal(`<div class="modal-head"><h3>Sleep timer</h3><button class="icon-btn" data-act="close-modal" aria-label="Close">${I.close}</button></div>
+    <p class="sub">${on ? (player.sleepMode === 'track' ? 'Stopping at the end of this track.' : 'Stopping in ' + fmtTime(player.sleepLeft / 1000) + '.') : 'Stop the music after…'}</p>
+    <div class="sleep-grid">${[10, 15, 20, 30, 45, 60].map((m) => `<button class="btn" data-act="sleep-set" data-min="${m}">${m} min</button>`).join('')}<button class="btn wide-cell" data-act="sleep-set" data-min="track">End of this track</button>${on ? '<button class="btn danger wide-cell" data-act="sleep-set" data-min="off">Turn the timer off</button>' : ''}</div>
+    <p class="empty-note">The music fades out over the last 20 seconds (iPhones skip the fade).</p>`, 'sleep');
+}
+
+// ---- new-track alerts (Settings)
+async function syncAlertsRow() {
+  const info = $('#alerts-info'), btn = $('#alerts-btn');
+  if (!info || !btn) return;
+  if (!alertsAvailable()) { info.textContent = 'Not available in this browser. You will still see a “New” mark when you open WaveCloud.'; return; }
+  const st = await alertsState();
+  btn.hidden = !periodicSupported() || !st.sw;
+  btn.dataset.on = st.periodic ? '1' : '';
+  btn.textContent = st.periodic ? 'Turn off' : 'Turn on';
+  info.textContent = st.periodic ? 'On: the installed app checks in the background (about twice a day), puts a number on its icon and notifies you.'
+    : periodicSupported() && !st.sw ? 'Needs the offline-capable app (open WaveCloud over https). Until then you still get a “New” mark and a banner when you open it.'
+    : periodicSupported() ? 'Get a number on the app icon and a notification when new tracks are added. Needs the installed app (Chrome on Android).'
+    : 'Background checks are not available here. You will still see a “New” mark and a banner when you open WaveCloud.';
+}
+
+// ---- files from this device
+function openLocal(files, from = 'picker') {
+  const tracks = localTracks(files);
+  if (!tracks.length) { toast('Those files are not audio that WaveCloud can play'); return; }
+  player.play(tracks[0], { queue: tracks });
+  toast(tracks.length === 1 ? `Playing “${tracks[0].title}” from this device` : `Playing ${tracks.length} files from this device`, 2600);
+  if (from === 'launch' && !isDesktop()) openSheet();
+  if (parseHash().parts[0] === 'library') renderLibrary();
+}
+document.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) e.preventDefault(); });
+document.addEventListener('drop', (e) => { if (e.dataTransfer?.files?.length) { e.preventDefault(); openLocal(e.dataTransfer.files, 'drop'); } });
 
 function renderTrack(id, startAt) {
   const t = T(id);
@@ -398,6 +488,7 @@ function syncUI() {
     $('.hero')?.classList.toggle('current', cur); $('.hero')?.classList.toggle('playing', cur && playing);
   }
   if (t) document.title = playing ? `▶ ${t.title}${t.artist ? ' – ' + t.artist : ''} · ${CONFIG.appName}` : (parseHash().parts[0] === 'track' ? document.title : CONFIG.appName);
+  syncSleep();
   schedule();
 }
 
@@ -542,6 +633,7 @@ function renderQueue() {
 
 /** Save tracks for offline use with a running count in the toast. */
 async function saveTracks(tracks) {
+  tracks = tracks.filter((t) => !t.local);
   if (!tracks.length) return;
   await saveOffline(tracks, (i, n, t) => toast(`Saving ${i} of ${n}: ${t.title}`, 30000));
   if (parseHash().parts[0] === 'settings') renderSettings();
@@ -670,7 +762,7 @@ document.addEventListener('click', async (e) => {
     case 'play-card': {
       const t = T(id); if (!t) return;
       if (player.track?.id === t.id) player.toggle();
-      else player.play(t, { queue: view.tracks.length ? view.tracks : lib.tracks });
+      else player.play(t, { queue: t.local ? allLocal() : view.tracks.length ? view.tracks : lib.tracks });
       break;
     }
     case 'hero-play': {
@@ -688,11 +780,11 @@ document.addEventListener('click', async (e) => {
     case 'repeat': player.cycleRepeat(); break;
     case 'bass': player.toggleBass(); toast(player.bass ? 'Bass Boost on' : 'Bass Boost off', 1200); break;
     case 'mute': player.toggleMute(); break;
-    case 'like': toggleLike(id); break;
+    case 'like': if (T(id)?.local) { toast('Likes are for songs in the library'); break; } toggleLike(id); break;
     case 'tag-filter': Prefs.set('tag', a.dataset.tag || ''); if (parseHash().parts.length) location.hash = '#/'; else renderHome(); break;
-    case 'share': openShare(id); break;
+    case 'share': if (T(id)?.local) { toast('Files from this device cannot be shared'); break; } openShare(id); break;
     case 'queue-add': { const t = T(id); if (t) player.addNext(t); break; }
-    case 'add-to-playlist': openAddToPlaylist(id); break;
+    case 'add-to-playlist': if (T(id)?.local) { toast('Playlists are for songs in the library'); break; } openAddToPlaylist(id); break;
     case 'pl-toggle': plToggle(a.dataset.pl, id); break;
     case 'pl-new': openNameModal('New playlist', '', 'pl-create'); break;
     case 'pl-up': plMove(a.dataset.pl, id, -1); break;
@@ -707,6 +799,27 @@ document.addEventListener('click', async (e) => {
     case 'install-dismiss': Prefs.set('installDismissed', true); updateInstallBanner(); break;
     case 'save-offline': saveTracks(view.tracks); break;
     case 'save-offline-all': saveTracks(lib.tracks); break;
+    case 'sleep': openSleep(); break;
+    case 'sleep-set': {
+      const v = a.dataset.min; closeModal();
+      if (v === 'off') { player.setSleep(null); toast('Sleep timer off', 1400); }
+      else if (v === 'track') { player.setSleep('track'); toast('Stopping at the end of this track', 2000); }
+      else { player.setSleep('time', Number(v)); toast(`Sleep timer: ${v} minutes`, 2000); }
+      break;
+    }
+    case 'eq-preset': { const p = EQ_PRESETS.find((x) => x[0] === a.dataset.preset); if (p) { player.setEq({ on: p[0] !== 'flat', gains: p[2].slice() }); renderEq(); } break; }
+    case 'eq-reset': player.setEq({ on: false, gains: EQ_BANDS.map(() => 0) }); renderEq(); break;
+    case 'open-files': $('#localFile')?.click(); break;
+    case 'play-new': { const n = lib.tracks.filter((t) => newIds.has(t.id)); if (n.length) player.playAll(n, false); break; }
+    case 'new-dismiss': newBannerHidden = true; renderHome(); break;
+    case 'alerts-toggle': {
+      if (a.dataset.on) { await disableAlerts(); Prefs.set('alerts', false); toast('New-track alerts off', 1600); }
+      else {
+        const r = await enableAlerts(); Prefs.set('alerts', r.periodic);
+        toast(r.periodic ? 'On: WaveCloud will check for new tracks in the background' : r.notify ? 'Notifications are allowed, but background checks need the installed app on Android Chrome' : 'Could not turn alerts on (notifications are blocked or the app is not installed)', 4200);
+      }
+      syncAlertsRow(); break;
+    }
     case 'open-sheet': openSheet(); break;
     case 'close-sheet': closeSheet(); break;
     case 'queue-toggle': sheet.classList.toggle('show-queue'); renderQueue(); break;
@@ -726,12 +839,16 @@ document.addEventListener('input', (e) => {
   if (t.id === 'vol') player.setVolume(Number(t.value));
   else if (t.id === 'q') onSearchInput(t.value, 'top');
   else if (t.id === 'q2') onSearchInput(t.value, 'view');
+  else if (t.classList?.contains('eq-slider')) eqSlide(t);
 });
 document.addEventListener('change', (e) => {
   if (e.target.id === 'backup-file') { const f = e.target.files[0]; if (f) importBackup(f); e.target.value = ''; return; }
   if (e.target.id === 'sortSel') { Prefs.set('sort', e.target.value); renderHome(); return; }
   if (e.target.id === 'set-theme') { Prefs.set('theme', e.target.value); applyTheme(); }
-  if (e.target.id === 'set-wake') { Prefs.set('wake', e.target.checked); syncWake(); toast(e.target.checked ? 'Screen stays on while playing' : 'Screen may lock normally'); }
+  if (e.target.id === 'set-wake') { Prefs.set('wake', e.target.value); syncWake(); toast({ always: 'Screen stays on while playing', charging: 'Screen stays on only while charging', off: 'Screen may lock normally' }[e.target.value], 2200); }
+  if (e.target.id === 'set-haptic') { Prefs.set('haptic', e.target.checked); if (e.target.checked) navigator.vibrate?.(40); toast(e.target.checked ? 'Disco will buzz on the beat' : 'Haptics off', 1600); }
+  if (e.target.id === 'eq-on') { player.setEq({ on: e.target.checked, gains: player.eq.gains }); renderEq(); }
+  if (e.target.id === 'localFile') { openLocal(e.target.files); e.target.value = ''; }
   if (e.target.id === 'set-save') { Prefs.set('saveData', e.target.checked); toast(e.target.checked ? 'Data saver on' : 'Data saver off'); }
 });
 $('#bar-search')?.addEventListener('submit', (e) => e.preventDefault());
@@ -801,11 +918,13 @@ document.addEventListener('submit', (e) => {
   }
 });
 
-// Screen Wake Lock: optional (Settings), and automatic in Disco mode
-let wakeLock = null;
+// Screen Wake Lock: Settings picks Off / Only while charging (dock mode) / Always; Disco mode always keeps the screen on
+let wakeLock = null, battery = null;
+const wakeMode = () => { const w = Prefs.get('wake'); return w === true || w === 'always' ? 'always' : w === 'charging' ? 'charging' : 'off'; };
+navigator.getBattery?.().then((b) => { battery = b; b.addEventListener('chargingchange', () => syncWake()); syncWake(); }).catch(() => {});
 async function syncWake() {
   if (!navigator.wakeLock) return;
-  const want = player.playing && !document.hidden && (Prefs.get('wake') || (sheet.classList.contains('open') && stage.mode === 'disco'));
+  const want = player.playing && !document.hidden && (wakeMode() === 'always' || (wakeMode() === 'charging' && !!battery?.charging) || (sheet.classList.contains('open') && stage.mode === 'disco'));
   if (want && !wakeLock) {
     try { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } catch { /* refused (low battery etc.) */ }
   } else if (!want && wakeLock) { try { await wakeLock.release(); } catch { /* ignore */ } wakeLock = null; }
@@ -815,14 +934,27 @@ document.addEventListener('visibilitychange', syncWake);
 
 addEventListener('hashchange', route);
 
-async function refreshLibrary() {
+// coming back to the app after a while: clear the icon badge and quietly look for new tracks
+let lastCheck = Date.now();
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  clearBadge();
+  if (Date.now() - lastCheck > 10 * 60 * 1000) { lastCheck = Date.now(); refreshLibrary({ quiet: true }); }
+});
+
+async function refreshLibrary({ quiet = false } = {}) {
   try {
     const fresh = await loadLibrary();
     const old = lib;
+    const added = fresh.tracks.filter((t) => !old.byId.has(t.id)).length;
     lib = new Library(fresh.tracks.map((t) => (old.byId.has(t.id) ? Object.assign(old.get(t.id), t, { peaks: t.peaks || old.get(t.id).peaks }) : t)), fresh.source);
     libError = '';
-    renderSide(); route(); toast(`Library refreshed · ${lib.tracks.length} tracks`);
-  } catch (err) { toast('Could not refresh library'); console.warn(err); }
+    if (added) { trackNewOnes(lib.tracks.map((t) => t.id)).forEach((id) => newIds.add(id)); newBannerHidden = false; }
+    renderSide();
+    if (!quiet || added) route();
+    if (added) toast(`${added} new track${added === 1 ? '' : 's'} added`, 3200);
+    else if (!quiet) toast(`Library refreshed · ${lib.tracks.length} tracks`);
+  } catch (err) { if (!quiet) toast('Could not refresh library'); console.warn(err); }
 }
 
 // ====================================================================== boot
@@ -835,6 +967,9 @@ async function boot() {
   try { lib = await loadLibrary(); }
   catch (e) { libError = e.message; console.warn('[WaveCloud] library failed', e); }
   renderSide();
+  if (lib.tracks.length) newIds = trackNewOnes(lib.tracks.map((t) => t.id));
+  clearBadge();
+  const lf = $('#localFile'); if (lf) lf.accept = AUDIO_ACCEPT;
 
   const { parts, params } = parseHash();
   const entry = parts[0] === 'track' ? T(parts[1]) : null;
@@ -858,6 +993,8 @@ async function boot() {
     navigator.serviceWorker.addEventListener('controllerchange', () => toast('WaveCloud was updated – reload to get the latest version', 5000));
   }
   if (standalone()) navigator.storage?.persist?.();
+  // "Open with WaveCloud" from the phone's / computer's file manager (installed app, Chromium)
+  if ('launchQueue' in window) window.launchQueue.setConsumer(async (p) => { if (p.files?.length) openLocal(await Promise.all(p.files.map((h) => h.getFile())), 'launch'); });
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     navigator.serviceWorker.register('sw.js').catch((e) => console.info('[WaveCloud] SW not registered', e.message));
   }

@@ -64,3 +64,55 @@ export async function saveOffline(tracks, onProgress) {
     return { saved, failed, skipped };
   } finally { saving = false; }
 }
+
+// ---------------------------------------------------------------- new-track tracking, app badge, background alerts
+const SEEN_KEY = 'wavecloud.seen.v1';
+const META_CACHE = 'wavecloud-meta-v1';          // the service worker reads "__seen" from here to know what you already have
+const PERIODIC_TAG = 'wavecloud-new-tracks';
+const scopeUrl = (p) => new URL(p, new URL('./', document.baseURI)).href;
+
+/** Remembers which tracks exist now and returns the ids that were added since the last visit (empty on the very first visit). */
+export function trackNewOnes(ids) {
+  let prev = null;
+  try { prev = JSON.parse(localStorage.getItem(SEEN_KEY)); } catch { /* ignore */ }
+  const known = new Set(Array.isArray(prev) ? prev : ids);
+  const fresh = ids.filter((id) => !known.has(id));
+  try { localStorage.setItem(SEEN_KEY, JSON.stringify(ids)); } catch { /* ignore */ }
+  mirrorSeen(ids);
+  return new Set(fresh);
+}
+async function mirrorSeen(ids) {
+  try { await (await caches.open(META_CACHE)).put(scopeUrl('__seen'), new Response(JSON.stringify({ ids, at: Date.now() }), { headers: { 'Content-Type': 'application/json' } })); } catch { /* ignore */ }
+}
+export const clearBadge = () => { try { navigator.clearAppBadge?.(); } catch { /* unsupported */ } };
+
+/** The service worker registration, or null when there is none (it never becomes ready on plain http or after a failed registration). */
+const swReady = (ms = 1500) => ('serviceWorker' in navigator ? Promise.race([navigator.serviceWorker.ready, new Promise((r) => setTimeout(() => r(null), ms))]) : Promise.resolve(null));
+
+export const periodicSupported = () => 'serviceWorker' in navigator && 'PeriodicSyncManager' in self;
+export const notifySupported = () => 'Notification' in self;
+export const alertsAvailable = () => periodicSupported() || notifySupported() || 'setAppBadge' in navigator;
+
+/** Turn background checks (and the notification permission, when asked) on. Must be called from a tap. */
+export async function enableAlerts() {
+  const out = { notify: false, periodic: false };
+  try { if (notifySupported() && Notification.permission === 'default') await Notification.requestPermission(); } catch { /* ignore */ }
+  out.notify = notifySupported() && Notification.permission === 'granted';
+  try {
+    if (periodicSupported()) {
+      const reg = await swReady(2500);
+      await reg.periodicSync.register(PERIODIC_TAG, { minInterval: 12 * 3600 * 1000 });
+      out.periodic = true;
+    }
+  } catch { /* not installed / not allowed yet */ }
+  return out;
+}
+export async function disableAlerts() {
+  try { const reg = await swReady(); await reg?.periodicSync?.unregister(PERIODIC_TAG); } catch { /* ignore */ }
+}
+export async function alertsState() {
+  let periodic = false;
+  const reg = await swReady();
+  try { if (reg && periodicSupported()) periodic = ((await reg.periodicSync.getTags()) || []).includes(PERIODIC_TAG); } catch { /* ignore */ }
+  return { periodic, sw: !!reg, perm: notifySupported() ? Notification.permission : 'unsupported' };
+}
