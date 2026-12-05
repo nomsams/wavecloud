@@ -23,12 +23,22 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
     its pre-drop plays under the outgoing song and the **drops are switched**; clashing keys get a short cut instead of a long blend.
     **Auto-DJ order** plans the next 8 songs of your queue as one path around the Camelot wheel / circle of fifths (a beam search over
     key: same, ±1 = a fifth up / down, relative major / minor, +2 boost; close tempo, half / double time counts; and an energy arc that
-    builds up and comes back down). The console shows the planned songs with their key and tempo.
+    builds up and comes back down). The console shows the planned songs with their key and tempo. It also learns from you: liked songs are
+    preferred, songs you skip within 25 s are avoided for a while, recently played ones are skipped, a song you add with *Play next* stays
+    next, and songs with an unsure beat grid get a plain fade. Options: *Energy* (wave / keep rising / steady), *Mixes* (short / normal / long)
+    and *Endless* (when the queue runs out, matching songs are added from the library).
+  - **Song structure**: the build analyses every song into intro / drop / melodic part / break / outro, whether it starts with a melody or
+    with bass and drums, and what follows the last drop. Mixing out starts after the last big drop. If that drop falls into a melodic part
+    there are no bars to blend into, so the mix is a **cut** on the bar line (the next song's drop, or its first bar, lands exactly there).
+    A song that starts with a melody is laid over the outro of the previous one; two drum parts overlap only briefly; melody into melody is a
+    soft crossfade.
   - **Tempo and sync**: both songs follow one shared tempo that glides smoothly (S curve) from the first song's tempo to the second's own,
     so the second song arrives at its natural speed and never has to be sped back up. The beat grid is fitted at build time (tempo to
     0.001 BPM, separate phase near the start and the end of every song) and the second deck is phase-locked to the first one's beats
-    (smoothed PI controller, at most 2 % speed trim; the console shows the live error, typically a few ms). A song that is still off
-    its own speed (after a quick *Next*) glides back over 15-60 seconds.
+    (smoothed PI controller, at most 1.2 % speed trim, none after the swap; the console shows the live error, typically a few ms). Time
+    stretching smears kicks, so the glide starts about 6 bars *before* the mix (12 before a cut), while the first song plays alone, and is
+    finished before the next song's kicks arrive: it enters at exactly its own speed. Speed never jumps (at most 1.5 % per second), and a
+    song that is still off its own speed (after a quick *Next*) is back to normal within a few seconds.
   - **Next / lock screen**: *Next* starts a 2-bar synced blend on the next beat and switches the screen and lock-screen info at once.
     The mix clock runs in a worker so it keeps going with the screen off, and phones that only load the metadata of the second deck
     are handled (it joins at the right place in the bar). If the blend cannot start within 4 s the app just skips normally.

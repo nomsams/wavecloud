@@ -28,7 +28,7 @@ export class Loader extends EventTarget {
   isCached(track) { return AudioCache.has(track.url); }
   emit(name, detail) { this.dispatchEvent(new CustomEvent(name, { detail })); }
   mime(track) { return MIME[track.ext] || 'audio/mpeg'; }
-  key(track) { return `${track.id}:${track.size || 0}:v5`; }
+  key(track) { return `${track.id}:${track.size || 0}:v7`; }
 
   /** Blob URL for a cached track (the Blob stays backed by the browser's storage), or null if it has to be streamed. */
   async cachedBlobUrl(track) {
@@ -107,7 +107,7 @@ export class Loader extends EventTarget {
       this.setPeaks(track, peaks, mono.duration);
       const a = await this.runAnalysis(track, mono.samples, mono.rate).catch(() => null);
       // the same beat grid / drops / key data the build precomputes, so DJ mode also works for these songs
-      const mix = a ? computeMix({ bpm: a.bpm, beatOffset: a.beatOffset, bpmConf: a.bpmConf, dIn: a.dIn, dOut: a.dOut, gridMs: a.gridMs, key: a.key.name, keyConf: a.key.conf, rmsDb: a.rmsDb }, a.spectro, mono.duration) : null;
+      const mix = a ? computeMix({ bpm: a.bpm, beatOffset: a.beatOffset, bpmConf: a.bpmConf, dIn: a.dIn, dOut: a.dOut, gridOk: a.gridOk, gridMs: a.gridMs, key: a.key.name, keyConf: a.key.conf, rmsDb: a.rmsDb }, a.spectro, mono.duration) : null;
       const result = { peaks, duration: mono.duration, spectro: a?.spectro || null, bpm: a?.bpm || 0, beatOffset: a?.beatOffset || 0, mix };
       if (mix) track.mix = mix;
       if (a) { this.rememberSpectro(track.id, a.spectro); track.bpm = a.bpm; track.beatOffset = a.beatOffset; track.keyName = a.key.name; }

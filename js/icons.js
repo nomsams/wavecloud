@@ -3,6 +3,7 @@ import { logoHTML } from './logos.js';
 const svg = (d, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${d}"/></svg>`;
 
 export const I = {
+  bolt: '<svg class="ic" viewBox="0 0 24 24"><path d="M11 21h-1l1-7H7.5c-.58 0-.57-.32-.38-.66.19-.34.05-.08.07-.12C8.48 10.94 10.42 7.54 13 3h1l-1 7h3.5c.49 0 .56.33.47.51l-.07.15C12.96 17.55 11 21 11 21z"/></svg>',
   play: svg('M8 5v14l11-7z', 'i-play'),
   pause: svg('M6 19h4V5H6v14zm8-14v14h4V5h-4z', 'i-pause'),
   prev: svg('M6 6h2v12H6zm3.5 6l8.5 6V6z'),

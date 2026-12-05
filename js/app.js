@@ -7,7 +7,8 @@ import { Viz } from './viz.js';
 import { SheetStage } from './stage.js';
 import { coverHTML } from './art.js';
 import { drawWave, drawBackdrop, readColors, makeSeekable } from './waveform.js';
-import { installState, install, onInstallChange, standalone, saveOffline, storageInfo, trackNewOnes, clearBadge, enableAlerts, disableAlerts, alertsState, alertsAvailable, periodicSupported } from './pwa.js';
+import { installState, install, onInstallChange, standalone, saveOffline, storageInfo, trackNewOnes, clearBadge, enableAlerts, disableAlerts, alertsState, alertsAvailable, periodicSupported, checkForUpdate } from './pwa.js';
+import { CHANGELOG, VERSION } from './changelog.js';
 import { EQ_BANDS, EQ_PRESETS, EQ_RANGE, eqActive, presetOf, fmtDb } from './eq.js';
 import { DJ } from './dj.js';
 import { initDjUi } from './djui.js';
@@ -183,6 +184,7 @@ function route() {
     case 'library': return renderLibrary();
     case 'settings': return renderSettings();
     case 'eq': return renderEq();
+    case 'changelog': return renderChangelog();
     case 'likes': return renderLikes();
     case 'playlist': return renderPlaylist(arg || '');
     case 'mylist': return renderMyList(arg || '');
@@ -292,6 +294,7 @@ function renderLibrary() {
     ${pls.length ? `<h2 class="sec">Folders</h2><div class="pl-grid">${pls.map((p) => `<a class="pl-tile" href="#/playlist/${enc(p.name)}"><div class="pl-cover">${mosaic(p.tracks)}</div><b>${esc(p.name)}</b><span>${p.tracks.length} tracks</span></a>`).join('')}</div>` : ''}
     ${recent.length ? `<h2 class="sec">Recently played</h2>${listHTML(recent)}` : ''}
     ${locals.length ? `<h2 class="sec">On this device</h2>${listHTML(locals)}` : ''}
+    <a class="row-link" href="#/changelog">${I.bolt}<span>What's new</span><em>v${VERSION}</em></a>
     <a class="row-link" href="#/eq">${I.tune}<span>Equalizer</span><em>${eqActive(player.eq) ? 'on' : 'off'}</em></a>
     <button class="row-link" data-act="open-files">${I.folder}<span>Play files from this device</span><em>mp3 · wav · m4a · flac</em></button>
     <a class="row-link" href="#/settings">${I.gear}<span>Settings</span><em>theme · logo · offline · alerts · backup</em></a>`;
@@ -307,7 +310,9 @@ function renderSettings() {
     : '<div class="set-row"><span>Install WaveCloud<small>Open your browser menu (⋮) and choose “Install app” or “Add to Home screen”.</small></span></div>';
   const html = `${head('Settings')}
     <h2 class="sec">App</h2>
-    <div class="settings">${installRow}</div>
+    <div class="settings">${installRow}
+      <div class="set-row"><span>WaveCloud v${VERSION}<small id="update-info">The app updates itself in the background; no reinstall is needed.</small></span><span class="set-btns"><a class="btn" href="#/changelog">What's new</a><button class="btn" data-act="check-update">Check for update</button></span></div>
+    </div>
     <h2 class="sec">Appearance</h2>
     <div class="settings">
       <label class="set-row"><span>Theme</span>
@@ -336,6 +341,23 @@ function renderSettings() {
   setView(html, [], 'settings');
   syncSleep(); syncAlertsRow();
   storageInfo().then((s) => { const el = $('#persist-info'); if (el) el.textContent = s.persisted ? 'Protected: the browser will not delete saved songs when space is low.' : s.quota ? `Device storage: ${fmtBytes(s.usage)} used of ${fmtBytes(s.quota)}. Saving songs asks the browser to protect them.` : ''; });
+}
+
+// ---- what's new
+const entryHTML = (e) => `<section class="cl-entry"><h2><b>v${esc(e.v)}</b> ${esc(e.title)}<small>${esc(e.date)}</small></h2><ul>${e.items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></section>`;
+function renderChangelog() {
+  setView(`${head("What's new", 'WaveCloud v' + VERSION)}<div class="changelog">${CHANGELOG.map(entryHTML).join('')}</div>`, [], 'changelog');
+}
+/** Once after an update: the newest entry, with a link to the rest. Not for a first visit. */
+function whatsNew() {
+  const seen = Prefs.get('seenVersion');
+  if (seen === VERSION) return;
+  Prefs.set('seenVersion', VERSION);
+  const returning = !!(Prefs.get('last') || Prefs.get('recent').length || seen);
+  if (!returning) return;
+  openModal(`<div class="modal-head"><h3>WaveCloud updated</h3><button class="icon-btn" data-act="close-modal" aria-label="Close">${I.close}</button></div>
+    <div class="changelog">${entryHTML(CHANGELOG[0])}</div>
+    <a class="btn primary wide" href="#/changelog" data-act="close-modal">All changes</a>`, 'share');
 }
 
 // ---- equalizer
@@ -801,6 +823,12 @@ document.addEventListener('click', async (e) => {
     case 'save-queue': openNameModal('Save the queue as a playlist', player.track ? `${player.track.title} + queue` : 'My queue', 'pl-queue'); break;
     case 'backup-export': exportBackup(); break;
     case 'backup-import': $('#backup-file')?.click(); break;
+    case 'check-update': {
+      const info = $('#update-info'); if (info) info.textContent = 'Checking…';
+      const r = await checkForUpdate();
+      const msg = { found: 'A new version was found and is installing. Reload the app to use it.', current: `You have the latest version (v${VERSION}).`, offline: 'Could not reach the server. Try again when you are online.', unsupported: 'Updates are handled by the browser here: just reload the page.' }[r];
+      if (info) info.textContent = msg; toast(msg, 3500); break;
+    }
     case 'install': if (await install()) toast('Installing…'); break;
     case 'install-dismiss': Prefs.set('installDismissed', true); updateInstallBanner(); break;
     case 'save-offline': saveTracks(view.tracks); break;
@@ -995,6 +1023,7 @@ async function boot() {
   if (shared) location.hash = '#/search?q=' + enc(shared.slice(0, 120));
   route();
   syncUI();
+  whatsNew();
   if (qs.get('play') === 'shuffle' && lib.tracks.length) player.playAll(lib.tracks, true);
   if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
     navigator.serviceWorker.addEventListener('controllerchange', () => toast('WaveCloud was updated – reload to get the latest version', 5000));

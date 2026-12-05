@@ -5,9 +5,14 @@
 //   bar0         time of a bar start ("the one"): the beat phase where the music changes most often. Bars are bar0 + n * 240 / bpm.
 //   dIn, dOut    how far the real beats sit from that grid near the start / near the end of the song (s); the first part of a song is
 //                lined up with bar0 + dIn, the last part with bar0 + dOut (a drummer or a tempo wobble moves the grid a little)
+//   ok           0..1: how much of the song a single beat grid fits within 30 ms (steady machine tempo: ~1; unsure: low)
 //   res          how well one straight grid fits the whole song (ms; small = a steady machine tempo)
 //   intro        where the intro ends (the first full-bass bar, snapped to 4 bars)
 //   out          where the outro starts: the earliest sensible moment to start mixing out (snapped to 4 bars)
+//   ik           how the song starts: 'm' = melody / pads first (no bass for 4+ bars), 'd' = bass and drums straight away
+//   tk           what follows the last drop: 'o' = an outro that fades or keeps the beat, 'm' = a melodic part (drop -> melody: mix with a cut),
+//                'e' = the song just ends
+//   secs         the song's structure: [[time, kind]...] with kind i intro, d drop (full bass), m melodic, b break, o outro
 //   drops        times where the bass comes crashing back after a quiet part (bar aligned)
 //   breaks       times where a breakdown (no bass) starts (bar aligned)
 //   energy       how intense the song is (loudness, bass, tempo); only meaningful relative to the other songs (the app rescales it)
@@ -65,20 +70,37 @@ export function computeMix(h, spectro, duration) {
   const lp = p90(lowB) || 1, lowN = lowB.map((v) => v / lp);
 
   const snap4 = (b) => Math.round(b / 4) * 4;
+  const mean = (a, s, e) => { let x = 0; for (let i = s; i < e; i++) x += a[i]; return x / Math.max(1, e - s); };
   // intro: first bar where the bass is really there and stays
   let i0 = 0;
   for (let b = 0; b + 1 < nBars; b++) if (lowN[b] >= 0.6 && lowN[b + 1] >= 0.5) { i0 = b; break; }
   i0 = clamp(snap4(i0), 0, Math.floor(nBars / 2));
-  // outro: where the bass stops being full on for the last time; a very short outro still gets a 16 bar mixing zone
-  let i1 = nBars - 1;
-  while (i1 > i0 && !(lowN[i1] >= 0.6 && lowN[Math.max(0, i1 - 1)] >= 0.5)) i1--;
-  let outBar = snap4(i1 + 1);
+  // structure: every bar is full (bass is on: a drop / main part), melodic (content but little bass) or quiet; short flickers are smoothed out
+  const tp = p90(totB) || 1, totN = totB.map((v) => v / tp);
+  const cls = new Int8Array(nBars);                                 // 2 full, 1 melodic, 0 quiet
+  for (let b = 0; b < nBars; b++) cls[b] = lowN[b] >= 0.65 ? 2 : totN[b] >= 0.4 && lowN[b] < 0.6 ? 1 : 0;
+  const runs = [];                                                  // [start, end, class] in bars
+  for (let b = 0; b < nBars;) { let e = b; while (e < nBars && cls[e] === cls[b]) e++; runs.push([b, e, cls[b]]); b = e; }
+  for (let r = 1; r < runs.length - 1; r++) {                       // a 1-2 bar flicker belongs to what surrounds it
+    if (runs[r][1] - runs[r][0] <= 2 && runs[r - 1][2] === runs[r + 1][2]) { runs[r - 1][1] = runs[r + 1][1]; runs.splice(r, 2); r--; }
+  }
+  const fulls = runs.filter((r) => r[2] === 2 && r[1] - r[0] >= 8);
+  // outro: the end of the last big full-bass part (after the last drop); a very short outro still gets a 16 bar mixing zone
+  let outBar = fulls.length ? snap4(fulls[fulls.length - 1][1]) : nBars - 16;
   if (nBars - outBar < 8) outBar = Math.floor((nBars - 16) / 4) * 4;
   outBar = clamp(outBar, i0 + 8, Math.max(i0 + 8, nBars - 8));
+  const tailN = nBars - outBar;
+  const tk = tailN < 4 ? 'e' : mean(totN, outBar, nBars) >= 0.45 && mean(lowN, outBar, nBars) < 0.5 && mean(totN, outBar, Math.min(nBars, outBar + 4)) >= 0.5 ? 'm' : 'o';
+  const ik = i0 >= 4 ? 'm' : 'd';
+  const secs = [];
+  for (const [s, , c] of runs) {
+    const kind = c === 2 ? 'd' : c === 1 ? 'm' : 'b';
+    const k = s < i0 ? 'i' : s >= outBar ? 'o' : kind;
+    if (!secs.length || secs[secs.length - 1][1] !== k) secs.push([r3(bar0 + s * bar), k]);
+  }
 
   // drops (bass crashes back after a quiet stretch) and breaks (4+ bars without bass)
   const drops = [], breaks = [];
-  const mean = (a, s, e) => { let x = 0; for (let i = s; i < e; i++) x += a[i]; return x / Math.max(1, e - s); };
   for (let b = 8; b + 4 <= nBars; b++) {
     const pre = mean(lowN, b - 4, b), post = mean(lowN, b, b + 4);
     if (pre < 0.5 && post > 0.8 && post - pre > 0.4 && (!drops.length || b - drops[drops.length - 1] >= 16)) drops.push(b);
@@ -94,8 +116,8 @@ export function computeMix(h, spectro, duration) {
   const energy = 0.5 * (sumT / n) + 0.3 * (sumL / n) + 0.2 * clamp((bpm - 90) / 90, 0, 1);   // raw; the app rescales it over the whole library
 
   return {
-    bpm: Math.round(bpm * 1000) / 1000, off: r3(t0), bar0: r3(bar0), dIn: r3(h.dIn || 0), dOut: r3(h.dOut || 0), res: h.gridMs ?? null, conf: h.bpmConf || 0, down: r3(nov[phase] / mean4),
-    intro: r3(bar0 + i0 * bar), out: r3(bar0 + outBar * bar),
+    bpm: Math.round(bpm * 1000) / 1000, off: r3(t0), bar0: r3(bar0), dIn: r3(h.dIn || 0), dOut: r3(h.dOut || 0), res: h.gridMs ?? null, ok: h.gridOk ?? null, conf: h.bpmConf || 0, down: r3(nov[phase] / mean4),
+    intro: r3(bar0 + i0 * bar), out: r3(bar0 + outBar * bar), ik, tk, secs: secs.slice(0, 14),
     drops: drops.slice(0, 6).map((b) => r3(bar0 + b * bar)), breaks: breaks.slice(0, 6).map((b) => r3(bar0 + b * bar)),
     energy: r3(energy), loud: h.rmsDb ?? null, key: h.key || '', keyConf: h.keyConf ?? 0,
   };

@@ -33,6 +33,11 @@ export function initDjUi({ dj, player, loader, stage, getTrack }) {
       <label class="dj-order" title="Pick the next song from the queue by key (Camelot wheel), tempo and rising energy"><input type="checkbox" id="djOrder"> Auto-DJ order</label>
       <button class="btn small" id="djMix">Mix now</button>
     </div>
+    <div class="dj-opts">
+      <label title="How the energy moves from song to song: a wave builds up and comes back down"><span>Energy</span><select id="djStyle"><option value="wave">Wave</option><option value="rising">Keep rising</option><option value="steady">Steady</option></select></label>
+      <label title="How long the overlap between two songs is"><span>Mixes</span><select id="djLength"><option value="short">Short</option><option value="normal">Normal</option><option value="long">Long</option></select></label>
+      <label class="dj-order" title="When the queue runs out, Auto-DJ adds songs from the library that follow on well"><input type="checkbox" id="djEndless"> Endless</label>
+    </div>
     <p class="dj-info" id="djInfo"></p>
     <div class="dj-set" id="djSet" aria-label="Next songs, with key and tempo"></div>
     <div class="dj-decks">${deckHTML(0)}${deckHTML(1)}</div>
@@ -45,6 +50,9 @@ export function initDjUi({ dj, player, loader, stage, getTrack }) {
   // ---- controls
   $('#djMode', panel).addEventListener('click', (e) => { const b = e.target.closest('[data-m]'); if (b) dj.setMode(b.dataset.m); });
   $('#djOrder', panel).addEventListener('change', (e) => dj.setOrder(e.target.checked));
+  $('#djStyle', panel).addEventListener('change', (e) => dj.setStyle(e.target.value));
+  $('#djLength', panel).addEventListener('change', (e) => dj.setLength(e.target.value));
+  $('#djEndless', panel).addEventListener('change', (e) => dj.setEndless(e.target.checked));
   $('#djMix', panel).addEventListener('click', () => { if (!dj.mixNext()) player.skipTrack(); });
   panel.addEventListener('input', (e) => {
     const input = e.target;
@@ -65,6 +73,10 @@ export function initDjUi({ dj, player, loader, stage, getTrack }) {
   function sync() {
     $$('#djMode [data-m]', panel).forEach((b) => b.classList.toggle('on', b.dataset.m === dj.mode));
     $('#djOrder', panel).checked = dj.order; $('#djOrder', panel).disabled = dj.mode === 'off';
+    const off = dj.mode === 'off';
+    $('#djStyle', panel).value = dj.style; $('#djLength', panel).value = dj.length; $('#djEndless', panel).checked = dj.endless;
+    for (const id of ['#djStyle', '#djLength']) $(id, panel).disabled = off;
+    $('#djEndless', panel).disabled = off || !dj.order;
     syncSet();
     $('#djMix', panel).disabled = dj.mode === 'off';
     $('#djInfo', panel).textContent = dj.mode === 'off' ? 'Turn on Smooth or Full DJ: the next song is lined up on the beat and mixed in while this one plays.' : dj.describe() || 'Waiting for the next song…';

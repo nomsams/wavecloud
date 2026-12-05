@@ -175,6 +175,7 @@ export class Player extends EventTarget {
   addNext(track) {
     if (!this.track) return this.play(track, { queue: [track] });
     this.queue.push(track);
+    this.pinned = track;                                          // Auto-DJ leaves a song you asked to play next where it is
     this.order.splice(this.pos + 1, 0, this.queue.length - 1);
     this.emit('queue'); toast('Playing next');
     this.preloadNext();
@@ -257,7 +258,11 @@ export class Player extends EventTarget {
   }
 
   /** Next button / lock screen: with DJ mode on this is a quick beat-synced transition, otherwise a plain skip. */
-  skipTrack() { if (this.dj?.mixNext()) return null; return this.next(); }
+  skipTrack() {
+    if (this.track && this.playing && this.time < 25) this.dj?.noteSkip(this.track);          // skipped right away: Auto-DJ remembers
+    if (this.dj?.mixNext()) return null;
+    return this.next();
+  }
 
   next() {
     const n = this.nextTrack();

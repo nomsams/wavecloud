@@ -36,14 +36,28 @@ const MAX_RATE_GAP = 0.1;                           // tempo-matching works up t
 const neutral = () => ({ vol: 1, lo: 0, mi: 0, hi: 0, hp: 20, lp: 20000, trim: 1, cf: 1 });
 
 /** A clock that keeps running when the page is hidden or the screen is off (timers of a hidden page are throttled, a worker's are not). */
+/**
+ * The shared tempo glide. x = bars since the start of the mix (negative: before it). A (the song that is leaving) is stretched from its own
+ * tempo to the tempo of the next song, starting `pre` bars BEFORE the mix and ending `ge` bars into it, i.e. before the kicks of the next song
+ * are heard. Time stretching smears kicks, so a song must never play on at a changed speed: the next song arrives at exactly its own speed.
+ */
+const glideG = (pl, x) => (pl.glide ? ease(clamp((x + pl.pre) / Math.max(0.25, pl.pre + pl.ge), 0, 1)) : 0);
+
 class Ticker {
   constructor(fn, ms) {
-    this.fn = fn;
+    this.fn = fn; this.ms = ms;
     try {
-      this.worker = new Worker(URL.createObjectURL(new Blob([`setInterval(()=>postMessage(0),${ms})`], { type: 'text/javascript' })));
+      const src = `let id=setInterval(()=>postMessage(0),${ms});onmessage=(e)=>{clearInterval(id);id=setInterval(()=>postMessage(0),e.data)}`;
+      this.worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
       this.worker.onmessage = () => this.fn();
-      this.worker.onerror = () => { this.worker?.terminate(); this.worker = null; this.timer = setInterval(fn, ms); };
+      this.worker.onerror = () => { this.worker?.terminate(); this.worker = null; this.timer = setInterval(fn, this.ms); };
     } catch { this.timer = setInterval(fn, ms); }
+  }
+  /** Slow down while nothing is about to happen (saves battery), speed up for a mix. */
+  setPeriod(ms) {
+    if (ms === this.ms) return;
+    this.ms = ms;
+    if (this.worker) this.worker.postMessage(ms); else { clearInterval(this.timer); this.timer = setInterval(this.fn, ms); }
   }
   stop() { this.worker?.terminate(); this.worker = null; clearInterval(this.timer); this.timer = null; }
 }
@@ -103,7 +117,8 @@ export class DJ extends EventTarget {
     this.ready = false; this.decks = []; this.plan = null; this.tx = null; this.ticker = null;
     this.library = () => [];                          // set by the app: all tracks (to rescale the energy values)
     this.rms = 0; this.ref = 0; this.lev = 1; this.arc = 1; this.lastOrderFor = null; this.failFor = null;
-    this.set = []; this.ramp = null; this.lastTick = 0; this.sync = { err: 0, T: 0, x: 0 };
+    this.style = Prefs.get('djStyle') || 'wave'; this.length = Prefs.get('djLength') || 'normal'; this.endless = Prefs.get('djEndless') !== false;
+    this.set = []; this.ramp = null; this.lastLev = 1; this.lastTick = 0; this.sync = { err: 0, T: 0, x: 0 };
     player.dj = this;
     player.addEventListener('state', () => { if (this.mode !== 'off' && !this.ready && player.playing && this.ensure()) this.start(); });
   }
@@ -148,6 +163,9 @@ export class DJ extends EventTarget {
     this.emitChange();
     return true;
   }
+  setStyle(v) { this.style = v; Prefs.set('djStyle', v); this.lastOrderFor = null; this.plan = null; this.emitChange(); }
+  setLength(v) { this.length = v; Prefs.set('djLength', v); this.plan = null; this.emitChange(); }
+  setEndless(on) { this.endless = !!on; Prefs.set('djEndless', this.endless); this.lastOrderFor = null; this.emitChange(); }
   setOrder(on) { this.order = !!on; Prefs.set('djOrder', this.order); this.lastOrderFor = null; if (!this.order) this.set = []; this.emitChange(); }
   start() { if (!this.ticker) this.ticker = new Ticker(() => this.tick(), 50); }
   stop() {
@@ -175,20 +193,45 @@ export class DJ extends EventTarget {
   }
   /** What the planner needs to know about a song. */
   info(t) {
-    const m = t.mix;
-    return { t, m, bpm: m?.bpm || 0, cam: m && m.keyConf >= 0.5 ? camelotOf(m.key) : '', kc: m?.keyConf || 0, e: this.energyOf(t), art: (t.artist || '').toLowerCase() };
+    const m = t.mix, tt = this.taste || {};
+    const ok = m ? (m.ok ?? (m.res == null ? 0.7 : m.res <= 40 ? 0.8 : 0.5)) : 0;                    // how much the beat grid can be trusted
+    return {
+      t, m, bpm: m?.bpm || 0, cam: m && m.keyConf >= 0.5 ? camelotOf(m.key) : '', kc: m?.keyConf || 0, e: this.energyOf(t), art: (t.artist || '').toLowerCase(),
+      ok, tail: m && t.duration ? t.duration - m.out : 30, fav: !!tt.likes?.has(t.id), skip: this.skipScore(t.id), rec: tt.recent?.get(t.id) ?? -1,
+    };
   }
+  /** Quick skips of a song (Next within 25 s) count against it; the effect halves every 3 days. */
+  skipScore(id) {
+    const e = Prefs.get('taste')?.[id];
+    return e ? e.s * Math.pow(0.5, (Date.now() - e.t) / (3 * 864e5)) : 0;
+  }
+  noteSkip(track) {
+    if (!track || track.local) return;
+    const all = { ...(Prefs.get('taste') || {}) };
+    all[track.id] = { s: this.skipScore(track.id) + 1, t: Date.now() };
+    const keys = Object.keys(all);
+    if (keys.length > 300) for (const k of keys.sort((x, y) => all[x].t - all[y].t).slice(0, keys.length - 300)) delete all[k];
+    Prefs.set('taste', all);
+  }
+  /** Things about you that steer the order: liked songs, what played recently (the app already keeps that list). */
+  loadTaste() { this.taste = { likes: new Set(Prefs.get('likes') || []), recent: new Map((Prefs.get('recent') || []).map((id, i) => [id, i])) }; }
   /** How well does B follow A? (higher = better). dir: +1 while the set builds energy, -1 while it relaxes. target: the energy wanted next. */
   pairScore(a, b, dir, target) {
     let s = 0;
     if (a.m && b.m) {
       const k = Math.round(Math.log2(a.bpm / b.bpm)), gap = Math.abs(a.bpm / (b.bpm * Math.pow(2, k)) - 1);     // half / double time counts as the same tempo
+      const trend = (b.bpm * Math.pow(2, k)) / a.bpm - 1;
+      if (dir && Math.abs(trend) > 0.015 && Math.abs(trend) < 0.1) s += Math.sign(trend) === dir ? 0.4 : -0.2;    // tempo follows the energy: faster while it builds
+      const trust = Math.min(a.ok, b.ok);
+      s += trust >= 0.6 ? 0.5 : trust >= 0.4 ? 0 : -1.8;                                                        // an unsure beat grid only gets a plain fade
+      if (a.tail < 12 && a.m.tk !== 'm') s -= 1;                                                                                  // no outro to mix in
       s += gap <= 0.015 ? 2.5 : gap <= 0.06 ? 2.5 * (1 - (gap - 0.015) / 0.045) : gap <= MAX_RATE_GAP ? -3 * ((gap - 0.06) / 0.04) : -4 - Math.min(6, (gap - MAX_RATE_GAP) * 20);   // beyond +-10 % there is only a plain fade: avoid
       const rel = a.cam && b.cam ? camelotRelation(a.cam, b.cam) : null;
       if (rel) { const conf = Math.min(1, Math.min(a.kc, b.kc) / 0.7); s += rel.score * conf + (rel.up === dir && rel.score > 0 ? 0.8 : 0); }
       else s += 0.4;                                                                                                  // unknown key: neither good nor bad
     } else s -= 1.5;                                                                                                  // no beat data: only a plain crossfade
     s += 2 - Math.abs(b.e - target) * 6;
+    s += (b.fav ? 0.7 : 0) - Math.min(3, b.skip) * 1.2 - (b.rec >= 0 ? 1.5 * (1 - b.rec / 20) : 0);                    // taste: likes, quick skips, just played
     if (a.art && a.art === b.art) s -= 0.4;                                                                           // not the same artist twice in a row
     return s;
   }
@@ -198,12 +241,19 @@ export class DJ extends EventTarget {
    * Returns queue indices in the order they should be played.
    */
   planSet(A, idxs, H) {
-    const q = this.player.queue, W = 8;
-    const cand = idxs.map((qi) => ({ qi, i: this.info(q[qi]) }));
-    const a0 = this.info(A);
-    let dir0 = this.arc;
-    if (a0.e >= 0.78) dir0 = -1; else if (a0.e <= 0.3) dir0 = 1;
-    let beams = [{ path: [], used: new Set(), last: a0, dir: dir0, score: 0 }];
+    const q = this.player.queue;
+    return this.planPath(this.info(A), idxs.map((qi) => ({ qi, i: this.info(q[qi]) })), H);
+  }
+  /** Energy direction after a song: 'wave' builds up and comes back down, 'rising' keeps building, 'steady' stays level. */
+  nextDir(dir, e) {
+    if (this.style === 'steady') return 0;
+    if (this.style === 'rising') return 1;
+    return e >= 0.78 ? -1 : e <= 0.3 ? 1 : dir || 1;
+  }
+  /** Beam search for the best order of H songs out of cand = [{ qi: id, i: info }], starting after the song a0. */
+  planPath(a0, cand, H) {
+    const W = 8;
+    let beams = [{ path: [], used: new Set(), last: a0, dir: this.nextDir(this.arc, a0.e), score: 0 }];
     for (let step = 0; step < H; step++) {
       const next = [];
       for (const bm of beams) {
@@ -212,8 +262,7 @@ export class DJ extends EventTarget {
         for (const c of cand) if (!bm.used.has(c.qi)) scored.push({ c, s: this.pairScore(bm.last, c.i, bm.dir, target) });
         scored.sort((x, y) => y.s - x.s);
         for (const { c, s } of scored.slice(0, 6)) {
-          let dir = bm.dir;
-          if (c.i.e >= 0.78) dir = -1; else if (c.i.e <= 0.3) dir = 1;
+          const dir = this.nextDir(bm.dir, c.i.e);
           next.push({ path: [...bm.path, c.qi], used: new Set([...bm.used, c.qi]), last: c.i, dir, score: bm.score + s * (1 - step * 0.04) });   // near steps count a little more
         }
       }
@@ -229,16 +278,36 @@ export class DJ extends EventTarget {
     const p = this.player;
     if (!this.order || p.repeat === 'one' || !A || this.lastOrderFor === A.id) return;
     this.lastOrderFor = A.id;
-    const ahead = p.order.slice(p.pos + 1, p.pos + 37);
-    if (ahead.length < 2) { this.set = ahead.map((qi) => p.queue[qi]); return; }
-    const path = this.planSet(A, ahead, Math.min(8, ahead.length));
-    const inPath = new Set(path), merged = [...path, ...ahead.filter((qi) => !inPath.has(qi))];
-    if (merged.some((qi, i) => qi !== ahead[i])) {
-      p.order.splice(p.pos + 1, ahead.length, ...merged);
-      p.emit('queue');
+    this.loadTaste();
+    if (p.pinned === A) p.pinned = null;
+    const all = p.order.slice(p.pos + 1, p.pos + 37);
+    const pin = p.pinned && all.length && p.queue[all[0]] === p.pinned;                        // "Play next" stays next
+    const head = pin ? [all[0]] : [], ahead = pin ? all.slice(1) : all, start = pin ? p.pinned : A;
+    if (ahead.length >= 2) {
+      const path = this.planSet(start, ahead, Math.min(8, ahead.length));
+      const inPath = new Set(path), merged = [...head, ...path, ...ahead.filter((qi) => !inPath.has(qi))];
+      if (merged.some((qi, i) => qi !== all[i])) { p.order.splice(p.pos + 1, all.length, ...merged); p.emit('queue'); }
     }
-    this.set = path.map((qi) => p.queue[qi]);
+    if (this.endless && p.repeat === 'off' && all.length < 4) this.fillFromLibrary(A);
+    this.set = p.order.slice(p.pos + 1, p.pos + 9).map((qi) => p.queue[qi]);
     this.emitChange();
+  }
+  /** The queue is running out: add songs from the library that follow on well (key, tempo, energy) and were not played recently. */
+  fillFromLibrary(A) {
+    const p = this.player, tt = this.taste;
+    const queued = new Set(p.order.slice(p.pos).map((qi) => p.queue[qi].id));
+    const lastQi = p.order.length > p.pos + 1 ? p.order[p.order.length - 1] : -1, last = lastQi >= 0 ? p.queue[lastQi] : A;
+    const li = this.info(last), pool = [];
+    for (const t of this.library()) {
+      if (!t.mix || t.local || queued.has(t.id) || (tt.recent.get(t.id) ?? 99) < 10) continue;
+      const i = this.info(t);
+      pool.push({ qi: t.id, i, s: this.pairScore(li, i, this.arc, clamp(li.e + this.arc * 0.1, 0.08, 0.95)), t });
+    }
+    if (!pool.length) return;
+    pool.sort((x, y) => y.s - x.s);
+    const path = this.planPath(li, pool.slice(0, 60), 6), byId = new Map(pool.map((c) => [c.qi, c.t]));
+    for (const id of path) { p.queue.push(byId.get(id)); p.order.push(p.queue.length - 1); }
+    if (path.length) p.emit('queue');
   }
   /** For the console: the next songs in order with key and tempo. */
   setList(n = 6) {
@@ -260,12 +329,13 @@ export class DJ extends EventTarget {
     const trimB = () => { const la = (a?.loud ?? null) + 20 * Math.log10(this.cur?.p.trim || 1), lb = b?.loud ?? null; return a?.loud != null && lb != null ? clamp(db(la - lb), 0.5, 2) : 1; };
 
     const plain = (note) => {                                      // no beat grid to rely on: an equal-power fade with a gentle filter
-      const D = quick ? 3.5 : clamp(full ? 12 : 9, 3, Math.max(3, dur - now - 1.5));
+      const D = quick ? 3.5 : clamp(full ? 14 : 10, 3, Math.max(3, dur - now - 1.5));
       const startA = quick ? now + 0.2 : Math.max(now + 1.5, dur - D - 0.8);
       return { ...base, type: 'fade', note, D, startA, cueB: 0, rB: 1, lead: 0.2, trimB: trimB() };
     };
     if (!a || !b || !a.bpm || !b.bpm) return plain('no beat data');
-    const tempoA = a.bpm * rA, k = Math.round(Math.log2(tempoA / b.bpm)), f2 = Math.pow(2, k), be = b.bpm * f2, ratio = tempoA / be;
+    const pg = this.pg && this.pg.A === A.id && this.pg.B === B.id ? this.pg : null;       // the tempo glide before the mix has started: keep its start tempo
+    const tempoA = pg ? pg.T0 : a.bpm * rA, k = Math.round(Math.log2(tempoA / b.bpm)), f2 = Math.pow(2, k), be = b.bpm * f2, ratio = tempoA / be;
     if (Math.abs(ratio - 1) > MAX_RATE_GAP) return plain('tempos too far apart');
     const gA = gridOf(a, 'out'), gB = gridOf(b, 'in'), barA = 4 * gA.P;
     const ca = a.keyConf >= 0.5 ? camelotOf(a.key) : '', cb = b.keyConf >= 0.5 ? camelotOf(b.key) : '';
@@ -274,23 +344,47 @@ export class DJ extends EventTarget {
     const pos = (g, t) => (t - g.o) / g.P;                         // beats since the grid anchor
     const common = { synced: true, k, f2, harm, glide: Math.abs(ratio - 1) > 0.004, T0: tempoA, T1: be, gA, gB, trimB: trimB(), note: harm ? harm.label : '', rB: tempoA / be, barA };
     const firstB = Math.ceil(pos(gB, 0) / 4 - 1e-6) * 4;           // B's first bar line (in B's own beats)
+    const trust = Math.min(a.ok ?? 0.7, b.ok ?? 0.7);
+    if (trust < 0.35) return plain('beat grid unsure: plain fade');
 
     if (quick) {                                                   // "Next": a short beat-synced blend that starts on the next beat
       const n0 = Math.ceil(pos(gA, now + 0.4)), startA = gA.o + n0 * gA.P, phase = ((n0 % 4) + 4) % 4;
       const nB0 = firstB + phase / f2;                                                  // B's first bar line, plus the same place in the bar
       const cueB = gB.o + nB0 * gB.P;
-      return { ...base, ...common, type: 'quick', glide: false, L: 2, sw: 1, startA, nA0: n0, nB0, cueB, lead: clamp(cueB, 0, 0.8), D: (2 * barA) / rA };
+      return { ...base, ...common, type: 'quick', pre: 0, ge: 1.5, L: 2, sw: 1, startA, nA0: n0, nB0, cueB, lead: clamp(cueB, 0, 0.8), D: (2 * barA) / rA };
+    }
+
+    // ---- the structure of both songs decides the technique
+    const aTail = a.tk || 'o', bIk = b.ik || 'd', melt = aTail === 'm' && bIk === 'm';
+    const preFor = (startA, n) => (pg ? pg.pre : Math.max(0, Math.min(n, (startA - now) / barA - 0.5)));
+    if (aTail !== 'o' && !melt) {                                  // the last drop ends in a melodic part (or the song just ends): there are no bars to blend into -> CUT
+      const dropB = (b.drops || []).find((d) => d > 12 * (240 / be)), dropOk = dropB != null && this.energyOf(B) >= this.energyOf(A) - 0.2;
+      const swc = dropOk ? 2 : 1, nSw = dropOk ? Math.round(pos(gB, dropB) / 4) * 4 : firstB + 4 / f2;       // B's drop (or its first bar) lands on the cut
+      let sN = Math.round(pos(gA, a.out) / 4) * 4 - swc * 4;
+      while (gA.o + sN * gA.P < now + 3.5) sN += 4;
+      if (sN + swc * 4 + 4 <= (dur - 1.0 - gA.o) / gA.P) {
+        const nB0c = Math.max(nSw - (swc * 4) / f2, firstB), cueBc = gB.o + nB0c * gB.P, sA = gA.o + sN * gA.P;
+        return { ...base, ...common, type: 'cut', L: swc + 1, sw: swc, startA: sA, nA0: sN, nB0: nB0c, cueB: cueBc, lead: clamp(cueBc / (tempoA / be), 0, 1.5), D: (swc + 1) * barA, pre: preFor(sA, 12), ge: 0 };
+      }
     }
 
     // ---- where does the mix start? The swap lands where A's outro starts; B's intro (or its drop) ends at the same moment.
-    let type = full ? 'blend' : 'smooth', sw = full ? 16 : 8, nSwapB = Math.round(pos(gB, b.intro ?? gB.o) / 4) * 4;
-    if (full && clash) sw = 8;                                                          // clashing keys: a shorter blend
+    const swMax = { short: 8, normal: 16, long: 24 }[this.length] || 16;               // the mix length setting
+    let Rmax = this.length === 'short' ? 8 : 16;
+    let type = full ? 'blend' : 'smooth', sw = full ? swMax : Math.min(8, swMax), nSwapB = Math.round(pos(gB, b.intro ?? gB.o) / 4) * 4;
+    if (clash) { sw = 4; Rmax = 4; }                                                    // clashing keys: only a short blend
+    else if (harm && harm.score < 2.5) { sw = Math.min(sw, 8); Rmax = Math.min(Rmax, 8); }   // so-so keys: keep the overlap short
     if (full && !clash) {
       const dropAt = (b.drops || []).find((d) => d > 12 * (240 / be));
       if (dropAt != null && this.energyOf(B) >= this.energyOf(A) - 0.15) {              // switch drops: the drop of B lands on the swap
         const nDrop = Math.round(pos(gB, dropAt) / 4) * 4;
-        for (const s of [16, 8]) if (nDrop - (s * 4) / f2 >= firstB) { type = 'drop'; sw = s; nSwapB = nDrop; break; }
+        for (const s of [24, 16, 8]) if (s <= sw && nDrop - (s * 4) / f2 >= firstB) { type = 'drop'; sw = s; nSwapB = nDrop; break; }
       }
+    }
+    if (melt) { type = 'smooth'; sw = Math.min(sw, 4); }                                // melody into melody: a soft crossfade
+    else if (type === 'blend') {
+      if (bIk === 'd') sw = Math.min(sw, 8);                                            // two drum parts at once: keep the overlap short
+      else { const mx = Math.floor(((nSwapB - firstB) * f2) / 16) * 4; if (mx >= 4) sw = Math.min(sw, mx); }   // B starts with a melody: it plays over A's outro, up to where its intro ends
     }
     const wallBar = barA / rA;
     if (sw * wallBar * 2 > 75) sw = 8;                                                  // very slow songs: keep the whole mix near a minute
@@ -300,16 +394,16 @@ export class DJ extends EventTarget {
     for (;;) {
       startN = nOut - sw * 4;
       while (gA.o + startN * gA.P < tmin) startN += 4;                                  // too late for the ideal start: swap a bit later in the outro
-      R = Math.min(16, Math.floor((endT - (gA.o + (startN + sw * 4) * gA.P)) / barA / 4) * 4);
+      R = Math.min(Rmax, Math.floor((endT - (gA.o + (startN + sw * 4) * gA.P)) / barA / 4) * 4);
       if (R >= 4 || sw <= 4) break;
       sw -= 4;
     }
     if (R < 4) return plain('song too short to mix');
-    if (type === 'smooth') R = Math.min(R, 8);
+    if (type === 'smooth') R = Math.min(R, melt ? 4 : 8);
     const L = sw + R, startA = gA.o + startN * gA.P;
     const nB0 = Math.max(nSwapB - (sw * 4) / f2, firstB);                               // B is cued so that its intro / pre-drop ends at the swap
     const cueB = gB.o + nB0 * gB.P;
-    return { ...base, ...common, type, L, sw, startA, nA0: startN, nB0, cueB, lead: clamp(cueB / (tempoA / be), 0, 1.5), D: L * barA };
+    return { ...base, ...common, type, L, sw, startA, nA0: startN, nB0, cueB, lead: clamp(cueB / (tempoA / be), 0, 1.5), D: L * barA, melodic: bIk === 'm' && type === 'blend', pre: preFor(startA, 6), ge: 0.5 * sw };
   }
 
   // ---------------------------------------------------------------- the clock
@@ -323,13 +417,14 @@ export class DJ extends EventTarget {
       return;
     }
     if (!A) return;
-    this.level();
-    if (this.tx) { this.runTx(dt); return; }
-    this.easeBack(dt);
-    if (!p.playing || p.loading || p.repeat === 'one') return;
+    this.level(dt);
+    if (this.tx) { this.ticker?.setPeriod(50); this.runTx(dt); return; }
+    if (!this.preOn) this.easeBack(dt);
+    this.preOn = false;
+    if (!p.playing || p.loading || p.repeat === 'one') { this.ticker?.setPeriod(400); return; }
     this.autoOrder(A);
     const B = this.nextTrack();
-    if (!B || this.failFor === B.id) { this.plan = null; return; }
+    if (!B || this.failFor === B.id) { this.plan = null; this.ticker?.setPeriod(400); return; }
     const ta = p.audio.currentTime;
     if (!this.plan || this.plan.B !== B || this.plan.A !== A || (!this.plan.quick && nowMs - this.plan.at > 1500 && this.plan.startA - ta > 8)) {
       const was = this.plan, keepQuick = !!(was && was.quick && was.A === A && was.B === B);
@@ -344,7 +439,18 @@ export class DJ extends EventTarget {
       p.next();
       return;
     }
-    if (pl.startA - ta < 40) this.prepare(pl);
+    const far = pl.startA - ta;
+    let period = pl.quick || far < 12 ? 50 : far < 45 ? 200 : 400;                        // nothing to do for a while: wake up less often
+    if (pl.synced && pl.glide && !pl.quick && pl.pre > 0 && this.cur && !this.cur.rateManual) {      // the tempo glide starts BEFORE the mix, while A plays alone
+      const xp = ((ta - pl.gA.o) / pl.gA.P - pl.nA0) / 4;
+      if (xp >= -pl.pre && xp < 0) {
+        if (!this.pg || this.pg.A !== A.id || this.pg.B !== B.id) this.pg = { A: A.id, B: B.id, T0: pl.T0, pre: pl.pre };
+        p.audio.playbackRate = Math.round((lerp(pl.T0, pl.T1, glideG(pl, xp)) / A.mix.bpm) * 10000) / 10000;
+        this.ramp = null; this.preOn = true; period = Math.min(period, 100);
+      }
+    }
+    this.ticker?.setPeriod(period);
+    if (far < 40) this.prepare(pl);
     if (ta >= pl.startA - pl.lead) this.begin(pl);
   }
 
@@ -407,29 +513,31 @@ export class DJ extends EventTarget {
     if (ta < pl.startA - pl.lead - 0.8) { this.abort(); return; }                                  // the user seeked back
     if (pl.synced) this.control(pl, tx, x, ta, dt);
     this.automate(pl, x, pr, o, n);
-    if (!tx.handed && (pl.synced ? x >= pl.sw + 1 : pr >= 0.6)) this.handover();
+    if (!tx.handed && (pl.synced ? x >= pl.sw + (pl.type === 'cut' ? 0.3 : 1) : pr >= 0.6)) this.handover();
     if (pr >= 1 || ta >= (o.el.duration || 1e9) - 0.05) this.finish();
   }
 
   /** Shared tempo glide (both decks) and the phase lock of B onto A's beats. */
   control(pl, tx, x, ta, dt) {
     const { o, n } = tx;
-    const g = pl.glide ? ease(clamp((x - 0.1 * pl.L) / (0.8 * pl.L), 0, 1)) : 0;
-    const T = lerp(tx.T0, pl.T1, g);
-    if (!o.rateManual) o.el.playbackRate = Math.round((T / pl.A.mix.bpm) * 10000) / 10000;       // A follows the shared tempo (pitch is kept)
+    const bpmA = pl.A.mix.bpm, rNow = o.el.playbackRate, rWant = lerp(pl.T0, pl.T1, glideG(pl, x)) / bpmA;
+    const rA = o.rateManual ? rNow : rNow + clamp(rWant - rNow, -0.015 * dt, 0.015 * dt);          // never a sudden speed jump: at most 1.5 % per second
+    const T = rA * bpmA;
+    if (!o.rateManual) o.el.playbackRate = Math.round(rA * 10000) / 10000;                         // A follows the shared tempo (pitch is kept)
     const nel = n.el, want = this.wantB(pl, ta), settled = !nel.seeking && nel.readyState >= 3 && !nel.paused;
     let corr = 0;
     if (settled && !n.rateManual) {
       const e = nel.currentTime - want;                                                            // seconds B is ahead (+) or behind (-)
       const now = performance.now();
       this.sync = { err: e, T, x };
+      const lockOn = x < pl.sw + 0.5;                                                              // after the swap only B is heard: leave its speed alone
       if (Math.abs(e) > 0.35 || (Math.abs(e) > 0.1 && n.p.cf < 0.2 && now - tx.lastSeek > 1500)) {
         try { nel.currentTime = Math.max(0, want + 0.03); } catch { /* ignore */ }
         tx.lastSeek = now; tx.I = 0; tx.ef = 0;
       } else {
         tx.ef += (e - tx.ef) * Math.min(1, dt / 0.4);                                              // the clock readings are a little jittery: smooth them
         tx.I = clamp(tx.I + tx.ef * dt, -0.12, 0.12);
-        corr = Math.abs(tx.ef) < 0.0015 ? 0 : clamp(0.6 * tx.ef + 0.12 * tx.I, -0.02, 0.02);       // P + I; at most 2 % speed change
+        corr = !lockOn || Math.abs(tx.ef) < 0.006 ? 0 : clamp(0.6 * tx.ef + 0.12 * tx.I, -0.012, 0.012);   // P + I; at most 1.2 % speed change, none for errors under 6 ms
       }
     } else this.sync = { err: this.sync.err, T, x };
     if (!n.rateManual) nel.playbackRate = Math.round((T / pl.T1) * (1 - corr) * 10000) / 10000;    // B's speed: T / (B's tempo next to A's)
@@ -441,11 +549,20 @@ export class DJ extends EventTarget {
     if (!pl.synced || pl.type === 'smooth') {                                           // equal-power crossfade, mild filter movement
       const u = ease(pr);
       set(o, 'cf', Math.cos(u * Math.PI / 2)); set(n, 'cf', Math.sin(u * Math.PI / 2));
-      if (!pl.synced) { set(o, 'lp', logLerp(20000, 5000, ramp(pr, 0.4, 1))); set(n, 'hp', logLerp(500, 20, ramp(pr, 0, 0.5))); }
+      if (!pl.synced) {
+        set(o, 'lp', logLerp(20000, 3500, ramp(pr, 0.35, 1))); set(o, 'hp', logLerp(20, 260, ramp(pr, 0.5, 1)));
+        set(n, 'hp', logLerp(700, 20, ramp(pr, 0, 0.55))); set(n, 'lp', logLerp(5000, 20000, ramp(pr, 0, 0.7)));
+        set(o, 'lo', lerp(0, -16, ramp(pr, 0.3, 0.7))); set(n, 'lo', lerp(-16, 0, ramp(pr, 0.35, 0.8)));            // the bass changes hands, never two at once
+      }
       else {
         set(n, 'lo', lerp(-14, 0, ramp(x, pl.L * 0.35, pl.L * 0.6))); set(o, 'lo', lerp(0, -14, ramp(x, pl.L * 0.4, pl.L * 0.65)));    // bass handed over in the middle
         set(n, 'hp', logLerp(250, 20, ramp(pr, 0, 0.4)));
       }
+    } else if (pl.type === 'cut') {                                                     // drop -> melodic part: B builds up filtered, then a clean cut on the bar line
+      const sw = pl.sw, h = 0.12, cut = ramp(x, sw - h / 2, sw + h / 2);
+      set(n, 'cf', lerp(0.8 * ramp(x, 0, sw), 1, cut)); set(o, 'cf', Math.cos(ramp(x, sw, sw + 0.7) * Math.PI / 2));
+      set(n, 'hp', logLerp(1500, 20, cut)); set(n, 'lo', lerp(KILL, 0, cut)); set(o, 'lo', lerp(0, KILL, cut));
+      set(o, 'lp', logLerp(20000, 1500, ramp(x, sw, sw + 0.6)));
     } else if (pl.type === 'quick') {
       const u = ramp(x, 0, 1.7);
       set(o, 'cf', Math.cos(u * Math.PI / 2)); set(n, 'cf', Math.sin(u * Math.PI / 2));
@@ -460,8 +577,9 @@ export class DJ extends EventTarget {
       set(o, 'vol', 1 - 0.18 * ramp(x, 0, sw));                                          // A slightly down while B comes in
       const s = ramp(x, sw - e, sw + e);                                                 // the bass swap
       set(n, 'lo', lerp(KILL, 0, s)); set(o, 'lo', lerp(0, KILL, s));
-      set(n, 'mi', lerp(-9, 0, ramp(x, 0, sw))); set(o, 'mi', lerp(0, -5, ramp(x, sw, L)));
-      set(n, 'hp', logLerp(1000, 20, ramp(x, sw * 0.25, sw)));                           // B comes in on the highs and opens downwards
+      set(n, 'mi', lerp(pl.melodic ? -3 : -9, 0, ramp(x, 0, sw)));
+      set(o, 'mi', pl.melodic ? lerp(0, -4, ramp(x, 0, sw * 0.5)) - 2 * ramp(x, sw, L) : lerp(0, -5, ramp(x, sw, L)));        // B's melody gets room over A's outro
+      set(n, 'hp', logLerp(pl.melodic ? 260 : 1000, 20, ramp(x, sw * 0.25, sw)));                           // B comes in on the highs and opens downwards
       set(o, 'lp', logLerp(20000, 4000, ramp(x, sw, L)));                                // A washes out
       set(o, 'hi', lerp(0, -6, ramp(x, sw, L)));
     }
@@ -486,7 +604,7 @@ export class DJ extends EventTarget {
     o.reset(0); o.rateManual = false; n.rateManual = false; n.el.defaultPlaybackRate = 1;
     n.p = { ...neutral(), trim: n.p.trim }; n.manual.clear(); n.apply(0.2);
     if (Math.abs(n.el.playbackRate - 1) < 0.0015) n.el.playbackRate = 1; else this.startRamp(n.el);
-    this.tx = null; this.plan = null; this.ref = this.rms || this.ref;
+    this.tx = null; this.plan = null; this.pg = null; this.ref = this.rms || this.ref;
     this.emitChange();
   }
   /** The user changed song or seeked away: stop the incoming deck and put everything back. */
@@ -495,7 +613,7 @@ export class DJ extends EventTarget {
     if (!tx) return;
     tx.n.el.pause(); tx.n.el.removeAttribute('src'); delete tx.n.el.dataset.tid; tx.n.el.defaultPlaybackRate = 1; tx.n.el.load();
     const c = this.cur; if (c && !c.rateManual && Math.abs(c.el.playbackRate - 1) > 0.0015) this.startRamp(c.el);
-    this.tx = null; this.plan = null;
+    this.tx = null; this.plan = null; this.pg = null;
     this.neutralize();
     this.emitChange();
   }
@@ -504,7 +622,7 @@ export class DJ extends EventTarget {
     this.ramp = null;
     if (this.tx && !this.tx.handed) this.abort(); else if (this.tx) this.finish();
     this.ramp = null;                                                        // (a new song is being loaded: it starts at normal speed)
-    this.plan = null; this.lastOrderFor = null; this.failFor = null;
+    this.plan = null; this.pg = null; this.lastOrderFor = null; this.failFor = null;
     if (this.ready) { const n = this.idle; if (n && !n.el.paused) n.el.pause(); }
   }
 
@@ -530,7 +648,7 @@ export class DJ extends EventTarget {
   startRamp(el) { this.ramp = { el, from: el.playbackRate, u: 0 }; }
   /**
    * A song that is still faster / slower than its own speed (after a quick mix, or when DJ mode is turned off) returns to normal
-   * slowly: a cosine glide of 15-60 s depending on how far off it is, so the tempo change is not noticeable.
+   * within a few seconds (a cosine glide of 2.5-7 s): time stretching smears kicks, so a stretched song must not play on for long.
    */
   easeBack(dt) {
     const cur = this.cur, el = this.player.audio;
@@ -542,7 +660,7 @@ export class DJ extends EventTarget {
     }
     const r = this.ramp;
     if (r && this.player.playing) {
-      const dur = clamp(Math.abs(r.from - 1) * 1500, 15, 60);
+      const dur = clamp(Math.abs(r.from - 1) * 300, 2.5, 7);
       r.u = Math.min(1, r.u + dt / dur);
       el.playbackRate = r.u >= 1 ? 1 : 1 + (r.from - 1) * (0.5 + 0.5 * Math.cos(Math.PI * r.u));
       if (r.u >= 1) this.ramp = null;
@@ -551,20 +669,20 @@ export class DJ extends EventTarget {
   }
 
   /** The master level tracker: remembers how loud the music was before a mix and keeps the sum at that level. */
-  level() {
+  level(dt = 0.05) {
     const tap = this.tap, ctx = this.player.ctx;
     if (!tap || !ctx) return;
     tap.getFloatTimeDomainData(this.buf);
     let s = 0; for (let i = 0; i < this.buf.length; i++) s += this.buf[i] * this.buf[i];
-    const r = Math.sqrt(s / this.buf.length);
-    this.rms += (r - this.rms) * 0.12;
+    const r = Math.sqrt(s / this.buf.length), k = (tau) => 1 - Math.exp(-dt / tau);   // (time constants, so the result does not depend on how often this runs)
+    this.rms += (r - this.rms) * k(0.4);
     if (this.tx) {                                                           // mixing: pull the sum back to the reference level
-      if (this.ref > 0.004 && this.rms > 0.004) this.lev = clamp(this.lev * Math.pow(this.ref / this.rms, 0.08), 0.45, 1.1);
+      if (this.ref > 0.004 && this.rms > 0.004) this.lev = clamp(this.lev * Math.pow(this.ref / this.rms, 0.08 * (dt / 0.05)), 0.45, 1.1);
     } else {
-      if (this.player.playing && this.rms > 0.01) this.ref = this.ref ? this.ref + (this.rms - this.ref) * 0.03 : this.rms;
-      this.lev += (1 - this.lev) * 0.015;                                   // after the mix the leveler relaxes
+      if (this.player.playing && this.rms > 0.01) this.ref = this.ref ? this.ref + (this.rms - this.ref) * k(1.6) : this.rms;
+      this.lev += (1 - this.lev) * k(3.3);                                  // after the mix the leveler relaxes
     }
-    this.levNode.gain.setTargetAtTime(this.lev, ctx.currentTime, 0.2);
+    if (Math.abs(this.lev - this.lastLev) > 0.002) { this.lastLev = this.lev; this.levNode.gain.setTargetAtTime(this.lev, ctx.currentTime, 0.2); }
   }
 
   // ---------------------------------------------------------------- manual controls (the DJ console)
@@ -597,8 +715,8 @@ export class DJ extends EventTarget {
     const pl = this.plan, tx = this.tx;
     if (!pl) return '';
     const bits = [`Next: ${pl.B.title}`];
-    const t = { smooth: 'synced crossfade', blend: 'bass-swap blend', drop: 'drop swap', quick: 'quick synced blend', fade: 'crossfade' }[pl.type];
-    bits.push(`${t}${pl.L ? `, ${pl.L} bars` : ''}`);
+    const t = { smooth: 'synced crossfade', blend: 'bass-swap blend', cut: 'cut after the drop', drop: 'drop swap', quick: 'quick synced blend', fade: 'crossfade' }[pl.type];
+    bits.push(`${t}${pl.melodic ? ' (melody over the outro)' : ''}${pl.L ? `, ${pl.L} bars` : ''}`);
     if (pl.synced && pl.B.mix && pl.A.mix) bits.push(`${Math.round(pl.T0)} → ${Math.round(pl.T1)} BPM${pl.glide ? ' (tempo glides)' : ''}`);
     if (pl.harm) bits.push(`${pl.harm.from} → ${pl.harm.to} ${pl.harm.label}`);
     if (pl.note && !pl.harm) bits.push(pl.note);

@@ -89,6 +89,17 @@ export const clearBadge = () => { try { navigator.clearAppBadge?.(); } catch { /
 /** The service worker registration, or null when there is none (it never becomes ready on plain http or after a failed registration). */
 const swReady = (ms = 1500) => ('serviceWorker' in navigator ? Promise.race([navigator.serviceWorker.ready, new Promise((r) => setTimeout(() => r(null), ms))]) : Promise.resolve(null));
 
+/** Ask the browser to look for a new version of the app now (it normally does that on its own when the app is opened). */
+export async function checkForUpdate() {
+  const reg = await swReady(2500);
+  if (!reg) return 'unsupported';
+  try {
+    await reg.update();
+    if (reg.installing || reg.waiting) return 'found';
+    return 'current';
+  } catch { return 'offline'; }
+}
+
 export const periodicSupported = () => 'serviceWorker' in navigator && 'PeriodicSyncManager' in self;
 export const notifySupported = () => 'Notification' in self;
 export const alertsAvailable = () => periodicSupported() || notifySupported() || 'setAppBadge' in navigator;

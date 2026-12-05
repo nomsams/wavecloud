@@ -184,7 +184,7 @@ export function rhythmPass(x, sr, onProgress, opts = {}) {
   const toSec = (fr) => (fr * hop) / sr;
   return {
     bpm: Math.round(g.bpm * 1000) / 1000, beatOffset: Math.round((toSec(g.phase) + N / 2 / sr) * 1000) / 1000, bpmConf: Math.round((bestScore / (mean || 1)) * 100) / 100,
-    dIn: Math.round(toSec(g.dIn) * 1000) / 1000, dOut: Math.round(toSec(g.dOut) * 1000) / 1000, gridMs: Math.round(toSec(g.resid) * 10000) / 10,
+    dIn: Math.round(toSec(g.dIn) * 1000) / 1000, dOut: Math.round(toSec(g.dOut) * 1000) / 1000, gridOk: Math.round(g.ok * 100) / 100, gridMs: Math.round(toSec(g.resid) * 10000) / 10,
   };
 }
 
@@ -232,6 +232,10 @@ function fitGrid(env, fps, bpm, phase0, dbg) {
     pts = measure(P, ph);
   }
   const resid = rms(pts);
+  // how trustworthy is the grid? the share of the clear segments whose beats fall within 30 ms of it (a steady machine tempo: ~1, a drummer: lower)
+  let okW = 0, allW = 0;
+  for (const p of pts) { allW += p.w; if (Math.abs(p.d) * (1000 / fps) < 30) okW += p.w; }
+  const ok = allW ? okW / allW : 0;
   // local phase near the start and the end (a live drummer or a tempo wobble makes the global line wrong there)
   const local = (from, to) => {
     const p = measure(P, ph, from, to).filter((x) => x.w > 0);
@@ -242,7 +246,7 @@ function fitGrid(env, fps, bpm, phase0, dbg) {
   const span = 90 * fps;
   const dIn = local(0, span), dOut = local(frames - span, frames);
   if (dbg) dbg.push({ first: first / fps * 1000, resid: resid / fps * 1000, bpm0: bpm, bpm: (60 * fps) / P });
-  return { bpm: (60 * fps) / P, phase: ph - Math.floor(ph / P) * P, resid, dIn, dOut };
+  return { bpm: (60 * fps) / P, phase: ph - Math.floor(ph / P) * P, resid, dIn, dOut, ok };
 }
 
 /** Average level in dBFS of everything louder than -50 dB (so silence and fade tails do not drag it down). */
@@ -263,5 +267,5 @@ export function analyzeAudio(x, sr, { cols, rows = 64, onProgress } = {}) {
   cols = cols || Math.max(400, Math.min(4800, Math.round(duration * 10)));
   const s = spectrogramPass(x, sr, cols, rows, onProgress);
   const r = rhythmPass(x, sr, onProgress);
-  return { duration: Math.round(duration * 100) / 100, spectro: s.spectro, key: s.key, bpm: r.bpm, beatOffset: r.beatOffset, bpmConf: r.bpmConf, dIn: r.dIn, dOut: r.dOut, gridMs: r.gridMs, rmsDb: loudnessDb(x, sr) };
+  return { duration: Math.round(duration * 100) / 100, spectro: s.spectro, key: s.key, bpm: r.bpm, beatOffset: r.beatOffset, bpmConf: r.bpmConf, dIn: r.dIn, dOut: r.dOut, gridOk: r.gridOk, gridMs: r.gridMs, rmsDb: loudnessDb(x, sr) };
 }

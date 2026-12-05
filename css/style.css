@@ -597,3 +597,11 @@ a.set-row:hover { text-decoration: none; background: var(--bg2); }
 .dj-chip b { color: var(--accent); font-variant-numeric: tabular-nums; }
 .dj-chip i { font-style: normal; opacity: .7; overflow: hidden; text-overflow: ellipsis; }
 .dj-chip.bad { border-color: #ff5c5c; }
+
+/* ====================== What's new ====================== */
+.changelog { display: flex; flex-direction: column; gap: 18px; padding-bottom: 24px; }
+.cl-entry h2 { font-size: 15px; margin: 0 0 6px; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.cl-entry h2 b { color: var(--accent); }
+.cl-entry h2 small { font-weight: 400; opacity: .6; font-size: 12px; margin-left: auto; }
+.cl-entry ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px; font-size: 13.5px; line-height: 1.4; }
+.modal-card .changelog { max-height: 55vh; overflow: auto; margin-bottom: 12px; }
