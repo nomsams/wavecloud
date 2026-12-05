@@ -56,6 +56,10 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
     **SYNC** (tempo + beat phase, half / double time), CUE, PLAY, 4 hot cues (saved per song), beat loops 1 / 2 / 4 / 8.
   - Mixer: GAIN, FILTER (one knob, low-pass / high-pass), HIGH / MID / LOW (LOW fully down = kill), meter and channel fader per deck,
     crossfader, master knob. Double tap resets a knob or fader. *LOAD* opens a track picker with *Best match* sorting by key and tempo.
+  - **MATCH** glides a deck's tempo fader to the other deck's tempo (no beat lock). Drag a waveform to scroll through the song, tap its
+    overview strip to jump. *CLEAR CUE* then a pad removes a hot cue; *LOOP OFF* ends a loop.
+  - **SPLIT** (top bar, use headphones): right ear = main mix, left ear = pre-fader preview of the deck that is not playing live
+    (or of the decks whose 🎧 button is lit); *CUE LVL* sets the preview volume. Not recorded by REC.
   - **REC / SEQ**: every action (knob, fader, tempo, play, cue, loop, load) is recorded with the time, the position in the song, the tempo
     and the level. The sequencer shows a lane per control plus a song lane (where in the song was something done), plays a recorded set
     back on the controller (the controls move by themselves), can start from any point, and has a log. Sets are stored on the device (last 12).

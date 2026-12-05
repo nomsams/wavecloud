@@ -3,6 +3,7 @@
 //
 //   Deck chain   <audio> -> trim (gain knob) -> high-pass / low-pass (one filter knob) -> low shelf -> mid -> high shelf
 //                -> channel fader -> crossfader gain -> master -> limiter -> speakers
+//   Split cue    the same chain tapped before the channel fader (pre-fader listen) -> cue bus -> LEFT ear; with SPLIT on the main mix goes to the RIGHT ear
 //
 // Everything a hand can do goes through set() / the transport methods, so the recorder sees it, the sequencer can replay it and the
 // autopilot can do it. All knob values are normalised: knobs 0..1 (0.5 = centre), faders 0..1, tempo -1..1 (times the range of the fader).
@@ -40,17 +41,18 @@ class CDeck {
     const bq = (type, f, q = 0.7) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = f; n.Q.value = q; return n; };
     this.trim = ctx.createGain(); this.hpF = bq('highpass', 20, 0.8); this.lpF = bq('lowpass', 20000, 0.8);
     this.lo = bq('lowshelf', 180); this.mi = bq('peaking', 1100, 0.8); this.hi = bq('highshelf', 4200);
-    this.vol = ctx.createGain(); this.xf = ctx.createGain(); this.tap = ctx.createAnalyser();
+    this.vol = ctx.createGain(); this.xf = ctx.createGain(); this.tap = ctx.createAnalyser(); this.pf = ctx.createGain(); this.pf.gain.value = 0; this.pfl = false;
     this.tap.fftSize = 512; this.tap.smoothingTimeConstant = 0; this.buf = new Float32Array(512);
     const chain = [ctx.createMediaElementSource(el), this.trim, this.hpF, this.lpF, this.lo, this.mi, this.hi, this.vol, this.xf, eng.bus];
     for (let k = 0; k < chain.length - 1; k++) chain[k].connect(chain[k + 1]);
     this.vol.connect(this.tap);
+    this.hi.connect(this.pf); this.pf.connect(eng.cueBus);
     this.p = DEFAULTS(); this.range = Prefs.get('ctlRange') || RANGES[0];
     this.empty();
   }
   empty() {
     this.track = null; this.mix = null; this.ready = false; this.cue = 0; this.hot = [null, null, null, null]; this.loop = null;
-    this.sync = false; this.lockRate = 1; this.lockTrim = 0; this.ef = 0; this.bend = 0; this.touch = null; this.hold = 0; this._ct = 0; this._at = 0;
+    this.glide = null; this.wantPlay = false; this.sync = false; this.lockRate = 1; this.lockTrim = 0; this.ef = 0; this.bend = 0; this.touch = null; this.hold = 0; this._ct = 0; this._at = 0;
   }
   get dur() { const d = this.el.duration; return Number.isFinite(d) && d > 0 ? d : this.track?.duration || 0; }
   get playing() { return !!this.track && !this.el.paused && !this.el.ended; }
@@ -95,7 +97,7 @@ export class Controller extends EventTarget {
     super();
     this.player = player; this.loader = loader;
     this.library = () => []; this.dj = null;
-    this.ready = false; this.decks = []; this.xf = 0.5; this.master = Prefs.get('ctlMaster') ?? 0.75;
+    this.ready = false; this.decks = []; this.xf = 0.5; this.master = Prefs.get('ctlMaster') ?? 0.75; this.hp = Prefs.get('ctlHp') ?? 0.8; this.split = false; this._live = 0;
     this.rec = { on: false }; this.seq = { playing: false, session: null, base: 0, idx: 0 };
     this.auto = { on: false, state: 'idle', plan: null, used: new Set(), manual: new Set() };
     this.sessions = []; this.loadSessions();
@@ -112,12 +114,20 @@ export class Controller extends EventTarget {
       const bus = this.bus = ctx.createGain(), mg = this.mg = ctx.createGain(), lim = ctx.createDynamicsCompressor();
       lim.threshold.value = -3; lim.knee.value = 3; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.12;
       this.tapM = ctx.createAnalyser(); this.tapM.fftSize = 512; this.tapM.smoothingTimeConstant = 0; this.bufM = new Float32Array(512);
-      bus.connect(mg); mg.connect(lim); lim.connect(ctx.destination); mg.connect(this.tapM);
+      bus.connect(mg); mg.connect(lim); mg.connect(this.tapM);
+      // output: normal = stereo main mix; split = cue bus on the left ear, main mix (mono) on the right ear
+      const nG = this.nGain = ctx.createGain(), sG = this.sGain = ctx.createGain(), mer = ctx.createChannelMerger(2);
+      const cueBus = this.cueBus = ctx.createGain(), cueG = this.cueGain = ctx.createGain(), cueL = ctx.createDynamicsCompressor();
+      cueL.threshold.value = -3; cueL.knee.value = 3; cueL.ratio.value = 20; cueL.attack.value = 0.002; cueL.release.value = 0.12;
+      sG.gain.value = 0; cueG.gain.value = 0;
+      lim.connect(nG); nG.connect(ctx.destination);
+      lim.connect(sG); sG.connect(mer, 0, 1);
+      cueBus.connect(cueG); cueG.connect(cueL); cueL.connect(mer, 0, 0); mer.connect(ctx.destination);
       this.decks = [new CDeck(this, 0), new CDeck(this, 1)];
       for (const d of this.decks) d.applyAll();
       this.applyXf(); this.applyMaster();
       for (const d of this.decks) {                                    // iPhones only let an element start later once it has been started inside a tap
-        try { d.el.src = SILENT; d.el.play().then(() => { d.el.pause(); d.el.removeAttribute('src'); d.el.load(); }).catch(() => {}); } catch { /* ignore */ }
+        try { d.el.src = SILENT; d.el.play().then(() => { if (d.track) return; d.el.pause(); d.el.removeAttribute('src'); d.el.load(); }).catch(() => {}); } catch { /* ignore */ }
       }
       this.timer = null; this.lastTick = performance.now();
       this.ready = true;
@@ -133,7 +143,8 @@ export class Controller extends EventTarget {
     if (this.rec.on) this.stopRec();
     this.stopSeq();
     this.setAuto(false);
-    for (const d of this.decks) { d.el.pause(); d.touch = null; d.bend = 0; }
+    this.setSplit(false);
+    for (const d of this.decks) { d.el.pause(); d.glide = null; d.wantPlay = false; d.touch = null; d.bend = 0; }
     clearInterval(this.timer); this.timer = null;
     this.emit('state');
   }
@@ -144,6 +155,8 @@ export class Controller extends EventTarget {
   set(i, key, v, { src = 'user', quiet = false } = {}) {
     if (!this.ready) return;
     if (src === 'user' && this.auto.state === 'mix') this.auto.manual.add(i + '.' + key);   // the hand takes over that knob for the rest of the mix
+    if (key === 'hp') { this.setHp(v); this.emit('param', { i, key, v: this.hp }); return; }
+    if (key === 'tempo' && src === 'user' && this.decks[i]) this.decks[i].glide = null;                  // a hand on the fader cancels MATCH
     if (key === 'xf') { this.xf = clamp(v, 0, 1); this.applyXf(); }
     else if (key === 'master') { this.master = clamp(v, 0, 1); Prefs.set('ctlMaster', this.master); this.applyMaster(); }
     else {
@@ -156,7 +169,7 @@ export class Controller extends EventTarget {
     if (!quiet) this.emit('param', { i, key, v });
     if (src !== 'sync') this.record(i, key, key === 'xf' ? this.xf : key === 'master' ? this.master : this.decks[i].p[key]);
   }
-  get(i, key) { return key === 'xf' ? this.xf : key === 'master' ? this.master : this.decks[i].p[key]; }
+  get(i, key) { return key === 'xf' ? this.xf : key === 'master' ? this.master : key === 'hp' ? this.hp : this.decks[i].p[key]; }
   applyXf() {
     const t = this.ctx.currentTime, x = this.xf;
     this.decks[0].xf.gain.setTargetAtTime(Math.min(1, 2 * (1 - x)), t, 0.015);
@@ -169,6 +182,36 @@ export class Controller extends EventTarget {
     d.p.tempo = clamp((rate - 1) / r, -1, 1); d.apply('tempo');
     this.emit('param', { i, key: 'range', v: r });
   }
+  // ---------------------------------------------------------------- split cue (headphones: left = preview, right = main)
+  setHp(v) { this.hp = clamp(v, 0, 1); Prefs.set('ctlHp', this.hp); this.applyCue(); }
+  applyCue() { if (this.ready) this.cueGain.gain.setTargetAtTime(this.split ? Math.pow(this.hp, 1.6) * 1.6 : 0, this.ctx.currentTime, 0.03); }
+  setSplit(on) {
+    if (!this.ready || this.split === !!on) return;
+    this.split = !!on;
+    const t = this.ctx.currentTime;
+    this.nGain.gain.setTargetAtTime(this.split ? 0 : 1, t, 0.02); this.sGain.gain.setTargetAtTime(this.split ? 1 : 0, t, 0.02);
+    this.applyCue(); this.updateCue(true);
+    if (!this.split) for (const d of this.decks) d.pf.gain.setTargetAtTime(0, t, 0.03);
+    this.emit('state');
+  }
+  /** HEAD button of a deck: listen to that deck in the left ear (no button lit = the deck that is not playing live) */
+  togglePfl(i) { const d = this.decks[i]; if (!d) return; d.pfl = !d.pfl; if (d.pfl && !this.split) this.setSplit(true); this.updateCue(true); this.emit('state'); }
+  /** is this deck in the preview ear right now? */
+  cueOn(i) {
+    if (!this.split) return false;
+    const ds = this.decks;
+    if (ds[0].pfl || ds[1].pfl) return ds[i].pfl;
+    const aud = ds.map((d) => Math.pow(d.p.vol, 1.8) * Math.min(1, 2 * (d.i ? this.xf : 1 - this.xf)) * (d.playing ? 1 : 0.25));
+    let live = this._live;
+    if (aud[1 - live] > aud[live] * 1.15 + 0.02) live = 1 - live;
+    this._live = live;
+    return i !== live;
+  }
+  updateCue(force = false) {
+    if (!this.split) return;
+    const t = this.ctx.currentTime;
+    for (const d of this.decks) { const on = this.cueOn(d.i); if (force || d._pfOn !== on) { d._pfOn = on; d.pf.gain.setTargetAtTime(on ? 1 : 0, t, 0.03); } }
+  }
   masterLevel() { this.tapM.getFloatTimeDomainData(this.bufM); let s = 0; for (let k = 0; k < this.bufM.length; k++) s += this.bufM[k] * this.bufM[k]; return Math.sqrt(s / this.bufM.length); }
 
   // ---------------------------------------------------------------- loading and transport
@@ -177,6 +220,7 @@ export class Controller extends EventTarget {
     if (!d || !track) return Promise.resolve(false);
     d.el.pause();
     d.empty();
+    const tok = d.tok = (d.tok || 0) + 1;
     d.track = track; d.mix = track.mix || null;
     d.p = { ...DEFAULTS(), vol: d.p.vol };                                               // knobs go back to the middle, the fader stays where it is
     d.applyAll();
@@ -191,7 +235,15 @@ export class Controller extends EventTarget {
     this.emit('load', { i });
     this.record(i, 'load', track.id);
     return new Promise((res) => {
-      const done = (ok) => { el.removeEventListener('loadedmetadata', onOk); el.removeEventListener('error', onErr); d.ready = ok; if (ok && d.cue > 0.01) el.currentTime = d.cue; this.emit('load', { i }); res(ok); };
+      const done = (ok) => {
+        el.removeEventListener('loadedmetadata', onOk); el.removeEventListener('error', onErr);
+        if (d.tok !== tok) return res(false);                                                  // another song was chosen meanwhile
+        d.ready = ok;
+        if (ok && d.cue > 0.01) { try { el.currentTime = d.cue; } catch { /* ignore */ } }
+        if (!ok) toast('Could not load ' + track.title);
+        this.emit('load', { i }); res(ok);
+        if (ok && d.wantPlay) { d.wantPlay = false; this.play(i); }
+      };
       const onOk = () => done(true), onErr = () => done(false);
       el.addEventListener('loadedmetadata', onOk); el.addEventListener('error', onErr);
       if (el.readyState >= 1) done(true);
@@ -199,12 +251,13 @@ export class Controller extends EventTarget {
   }
   unload(i) {
     const d = this.decks[i];
-    d.el.pause(); d.el.removeAttribute('src'); d.el.load(); d.empty(); d.p = { ...DEFAULTS(), vol: d.p.vol }; d.applyAll();
+    d.tok = (d.tok || 0) + 1; d.el.pause(); d.el.removeAttribute('src'); d.el.load(); d.empty(); d.p = { ...DEFAULTS(), vol: d.p.vol }; d.applyAll();
     this.emit('load', { i });
   }
   play(i, { src = 'user', from = null } = {}) {
     const d = this.decks[i];
-    if (!d?.track || !d.ready) return;
+    if (!d?.track) return;
+    if (!d.ready) { d.wantPlay = true; toast('Loading… it starts as soon as it is ready', 1600); return; }   // pressed while still loading
     this.ctx.resume?.();
     if (from != null) this.seek(i, from, { quiet: true });
     else if (d.sync && !d.playing) this.alignTo(d, this.other(d), true);                // a synced deck starts in phase
@@ -216,6 +269,7 @@ export class Controller extends EventTarget {
   pause(i) {
     const d = this.decks[i];
     if (!d?.track) return;
+    d.wantPlay = false;
     d.el.pause();
     this.emit('state');
     this.record(i, 'pause', 0);
@@ -296,6 +350,18 @@ export class Controller extends EventTarget {
     this.emit('state');
     return true;
   }
+  /** MATCH: glide this deck's tempo fader to the other deck's tempo (no beat lock: that is SYNC) */
+  matchTempo(i) {
+    const d = this.decks[i], m = this.other(d);
+    if (!d?.track) return false;
+    if (!d.mix || !m.track || !m.mix) { toast('MATCH needs a song with beat data on both decks'); return false; }
+    if (d.sync) { toast('Already locked to the other deck by SYNC'); return false; }
+    const tm = m.mix.bpm * m.baseRate, k = Math.round(Math.log2(tm / d.mix.bpm)), rate = tm / (d.mix.bpm * Math.pow(2, k));
+    if (Math.abs(rate - 1) > RANGES[RANGES.length - 1] + 1e-6) { toast('The tempos are too far apart to match'); return false; }
+    if (Math.abs(rate - 1) > d.range) this.setRange(i, RANGES[RANGES.length - 1]);
+    d.glide = { from: d.p.tempo, to: clamp((rate - 1) / d.range, -1, 1), t0: performance.now(), dur: 900 };
+    return true;
+  }
   lockRate(d, m) {
     const tm = m.mix.bpm * m.baseRate, k = Math.round(Math.log2(tm / d.mix.bpm));
     d.lockRate = clamp(tm / (d.mix.bpm * Math.pow(2, k)), 0.5, 2);
@@ -353,7 +419,9 @@ export class Controller extends EventTarget {
     const now = performance.now(), dt = clamp((now - this.lastTick) / 1000, 0, 0.2);
     this.lastTick = now;
     if (this.seq.playing) this.seqTick(now);
+    this.updateCue();
     for (const d of this.decks) {
+      if (d.glide) { const g = d.glide, x = clamp((now - g.t0) / g.dur, 0, 1); this.set(d.i, 'tempo', lerp(g.from, g.to, ease(x)), { src: 'auto' }); if (x >= 1) d.glide = null; }
       if (!d.track) continue;
       if (!d.touch && d.bend !== 0 && !d.holdBend) { d.bend = Math.abs(d.bend) < 0.0005 ? 0 : d.bend * (1 - Math.min(1, dt / 0.25)); d.updateRate(); }
       const lp = d.loop;

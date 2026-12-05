@@ -2,6 +2,18 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '2.3.0', date: '2026-12-05', title: 'DJ controller: bigger, split cue, scrub',
+    items: [
+      'New SPLIT mode (top bar): with headphones, the right ear plays the main mix and the left ear previews the deck that is not playing live. The HEAD button on a channel previews that deck instead; the CUE LVL knob sets the preview volume.',
+      'New MATCH button: glides the deck\'s tempo to the other deck\'s tempo without locking the beat (SYNC still locks both).',
+      'Bigger faders, knobs, jog wheels and buttons, with extra reach around every button. The hot cue pads and PLAY are smaller now.',
+      'Drag on a waveform to scroll through the song (the song pauses while you drag and carries on when you let go). Tap the thin strip under it to jump.',
+      'CLEAR CUE removes hot cues: press it, then tap the cue pad you want to remove. LOOP OFF ends a loop.',
+      'Double tap a knob or fader to reset it (now only counts as a double tap when you tap, not when you drag).',
+      'Fixed song loading: the list no longer picks a song by accident when it opens, pressing PLAY while a song is still loading starts it when ready, and the search field accepts typing on iPhone.',
+    ],
+  },
+  {
     v: '2.2.0', date: '2026-12-05', title: 'DJ controller',
     items: [
       'New: a manual DJ controller in landscape full screen (the DJ button in the full player replaces the sleep timer button; the sleep timer is still in Settings). Two decks side by side with a waveform each, jog wheels, tempo faders, SYNC, CUE, PLAY, 4 hot cues and beat loops (1, 2, 4, 8).',
