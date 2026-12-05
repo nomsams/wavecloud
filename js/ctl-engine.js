@@ -48,12 +48,16 @@ class CDeck {
     for (let k = 0; k < chain.length - 1; k++) chain[k].connect(chain[k + 1]);
     this.vol.connect(this.tap);
     this.hi.connect(this.pf); this.pf.connect(eng.cueBus);
+    // echo unit: a darkening feedback delay fed after the EQ and returned straight to the bus, so the echoes carry on after the fader or crossfader has closed the deck
+    const snd = this.echoSnd = ctx.createGain(), dl = this.echoDl = ctx.createDelay(2), fb = ctx.createGain(), tone = bq('lowpass', 3000, 0.5), ret = ctx.createGain();
+    snd.gain.value = 0; fb.gain.value = 0.56; ret.gain.value = 0.85; dl.delayTime.value = 0.4;
+    this.hi.connect(snd); snd.connect(dl); dl.connect(tone); tone.connect(fb); fb.connect(dl); tone.connect(ret); ret.connect(eng.bus);
     this.p = DEFAULTS(); this.range = Prefs.get('ctlRange') || RANGES[0];
     this.empty();
   }
   empty() {
     this.track = null; this.mix = null; this.ready = false; this.cue = 0; this.hot = [null, null, null, null]; this.loop = null;
-    this.glide = null; this.wantPlay = false; this.taps = null; this.gridShift = 0; this.leadP = null; this._ls = null; this.sync = false; this.lockRate = 1; this.lockTrim = 0; this.ef = 0; this.bend = 0; this.touch = null; this.hold = 0; this._ct = 0; this._at = 0;
+    this.braking = false; this.glide = null; this.wantPlay = false; this.taps = null; this.gridShift = 0; this.leadP = null; this._ls = null; this.sync = false; this.lockRate = 1; this.lockTrim = 0; this.ef = 0; this.bend = 0; this.touch = null; this.hold = 0; this._ct = 0; this._at = 0;
   }
   get dur() { const d = this.el.duration; return Number.isFinite(d) && d > 0 ? d : this.track?.duration || 0; }
   get playing() { return !!this.track && !this.el.paused && !this.el.ended; }
@@ -69,7 +73,7 @@ class CDeck {
   beat(t = this.pos) { const g = this.grid(t); return g ? (t - g.o) / g.P : 0; }
   updateRate() {
     const r = Math.round(clamp(this.baseRate * (1 + this.bend), 0.0625, 4) * 10000) / 10000;
-    if (this.touch && this.touch.zone === 'scratch') return;
+    if (this.braking || (this.touch && this.touch.zone === 'scratch')) return;
     if (this.el.playbackRate !== r) this.el.playbackRate = r;
   }
   /** smooth the audio nodes to the knob values */
@@ -83,9 +87,20 @@ class CDeck {
     else if (k === 'filt') {
       const v = p.filt, lp = v < 0.48 ? 20000 * Math.pow(150 / 20000, (0.48 - v) / 0.48) : 20000, hp = v > 0.52 ? 20 * Math.pow(6000 / 20, (v - 0.52) / 0.48) : 20;
       set(this.lpF.frequency, lp); set(this.hpF.frequency, hp);
+      const q = 0.8 + 2.7 * clamp((Math.abs(v - 0.5) - 0.15) / 0.35, 0, 1);                                    // resonance builds up towards the ends of the sweep
+      set(this.lpF.Q, q); set(this.hpF.Q, q);
     } else if (k === 'tempo') this.updateRate();
   }
   applyAll() { for (const k of KEYS) this.apply(k); }
+  /** echo: time in seconds between the repeats (set before opening the send, not while it is open) */
+  echoTime(sec) { this.echoDl.delayTime.setValueAtTime(clamp(sec, 0.05, 1.9), this.eng.ctx.currentTime); }
+  echoSend(v) { this.echoSnd.gain.setTargetAtTime(v, this.eng.ctx.currentTime, 0.004); }
+  /** tape stop: the pitch falls with the speed */
+  brakeOn(on) {
+    this.braking = on;
+    try { this.el.preservesPitch = !on; this.el.webkitPreservesPitch = !on; this.el.mozPreservesPitch = !on; } catch { /* old browsers */ }
+    if (!on) this.updateRate();
+  }
   level() {
     this.tap.getFloatTimeDomainData(this.buf);
     let s = 0; for (let i = 0; i < this.buf.length; i++) s += this.buf[i] * this.buf[i];
@@ -229,6 +244,7 @@ export class Controller extends EventTarget {
     d.applyAll();
     const el = d.el;
     try { el.crossOrigin = new URL(track.url, location.href).origin === location.origin ? null : 'anonymous'; } catch { /* ignore */ }
+    d.brakeOn(false);
     el.src = track.url; el.playbackRate = 1; el.load();
     const m = d.mix;
     if (m) { const P = 60 / m.bpm, c = (m.bar0 + (m.dIn || 0)) % (4 * P); d.cue = c < 0 ? c + 4 * P : c; }
@@ -681,7 +697,7 @@ export class Controller extends EventTarget {
   setAuto(on) {
     const a = this.auto;
     a.on = !!on && this.ready;
-    if (!a.on) { a.state = 'idle'; a.plan = null; for (const d of this.decks || []) d.holdBend = false; }
+    if (!a.on) { a.state = 'idle'; a.plan = null; for (const d of this.decks || []) { d.holdBend = false; if (d.braking) d.brakeOn(false); d.echoSend?.(0); } }
     this.emit('auto');
     return a.on;
   }
@@ -755,7 +771,12 @@ export class Controller extends EventTarget {
   autoPlan(A, B) {
     const a = A.mix, b = B.mix, dur = A.dur;
     const D = 10, startAt = Math.max(A.pos + 2, a ? Math.min(a.out + 2, dur - D - 1) : dur - D - 1);          // a plain fade starts where the outro does
-    const fade = (note) => ({ type: 'fade', D, startAt, note, synced: false });
+    const style = Prefs.get('autoStyle') || 'varied';
+    const fade = (note) => {
+      const sA = Math.max(A.pos + 2, Math.min(a ? a.out + 2 : dur - 12, dur - 4.5));
+      if (style !== 'smooth' && dur - sA > 3.2 && Math.random() < (style === 'jerk' ? 0.7 : 0.45)) return { type: 'brake', brakeT: 1.5, startAt: sA, note, synced: false };   // tempos that cannot be matched: a tape stop into the next song
+      return { type: 'fade', D, startAt, note, synced: false };
+    };
     if (!a || !b) return fade('no beat data');
     const tempoA = a.bpm * A.baseRate, k = Math.round(Math.log2(tempoA / b.bpm)), f2 = Math.pow(2, k), be = b.bpm * f2;
     if (Math.abs(tempoA / be - 1) > 0.1) return fade('tempos too far apart');
@@ -764,7 +785,13 @@ export class Controller extends EventTarget {
     const rel = a.keyConf >= 0.5 && b.keyConf >= 0.5 ? camelotRelation(camelotOf(a.key), camelotOf(b.key)) : null;
     const melodic = a.tk === 'm' || a.tk === 'e';
     let sw = melodic ? 1 : 8, R = melodic ? 1 : 8;
-    if (!melodic && rel && rel.score < 0) { sw = 4; R = 4; }
+    // the length follows the sections (as in Mixxx: the shorter of the leaving outro and the entering intro): 4, 8 or 16 bars
+    const barsA = (dur - 1 - a.out) / (4 * gA.P), barsB = Math.max(0, (Math.round((((b.intro || 0) - gB.o) / gB.P) / 4) * 4 - Math.max(0, Math.ceil(((0 - gB.o) / gB.P) / 4 - 1e-6) * 4)) / 4);
+    if (!melodic) {
+      const room = Math.min(barsA, barsB || 8);
+      sw = R = room >= 16 && barsA >= 24 && Math.random() < 0.45 ? 16 : room >= 8 ? 8 : 4;
+      if (rel && rel.score < 0) sw = R = 4;
+    }
     const bar = 4 * gA.P, now = A.pos;
     const firstB = Math.ceil(((0 - gB.o) / gB.P) / 4 - 1e-6) * 4, nSwapB = Math.max(firstB, Math.round((((b.intro || 0) - gB.o) / gB.P) / 4) * 4);
     const dropB = (b.drops || []).find((x) => x > 12 * (240 / be));
@@ -778,8 +805,9 @@ export class Controller extends EventTarget {
     while (startN + (sw + R) * 4 > endBeat && R > 1) R = Math.max(1, R - 4);
     if (startN + (sw + 1) * 4 > endBeat) return fade('song too short to mix');
     const nB0 = Math.max(nSw - (sw * 4) / f2, firstB);
-    const type = melodic ? 'cut' : 'blend', jerk = wantsJerk(Prefs.get('autoStyle') || 'varied', type, sw, !!rel && rel.score < 0);
-    return { type, jerk, pat: Math.floor(Math.random() * 3), synced: true, gA, gB, f2, k, T0: tempoA, T1: be, sw, R, L: sw + R, pre, ge, startN, nB0, glide: Math.abs(tempoA / be - 1) > 0.004, startedB: false, rel };
+    const type = melodic ? 'cut' : 'blend', jerk = wantsJerk(style, type, sw, !!rel && rel.score < 0);
+    const echo = style === 'smooth' ? 0 : type === 'cut' ? 'cut' : !jerk && Math.random() < 0.4 ? 'end' : 0;                // echo-out: the leaving song trails off in echoes
+    return { type, jerk, echo, pat: Math.floor(Math.random() * 3), synced: true, gA, gB, f2, k, T0: tempoA, T1: be, sw, R, L: sw + R, pre, ge, startN, nB0, glide: Math.abs(tempoA / be - 1) > 0.004, startedB: false, rel };
   }
   autoRun(A, B, pl) {
     const a = this.auto;
@@ -788,6 +816,17 @@ export class Controller extends EventTarget {
     const put = (i, key, v) => { if (!man(i, key)) this.set(i, key, v, { src: 'auto' }); };
     const dirB = B.i === 1 ? 1 : 0;                                                         // crossfader position where B is alone
     const xfAt = (u) => (dirB ? u : 1 - u);
+    if (pl.type === 'brake') {                                                              // tape stop on A, then B hits from its first bar
+      if (a.state === 'cued' && A.pos >= pl.startAt) { pl.t0 = performance.now(); pl.r0 = A.el.playbackRate || 1; A.brakeOn(true); a.state = 'mix'; pl.bOn = false; this.emit('auto'); }
+      if (a.state === 'mix') {
+        const t = (performance.now() - pl.t0) / 1000, u = clamp(t / pl.brakeT, 0, 1);
+        A.el.playbackRate = Math.max(0.0625, pl.r0 * Math.pow(1 - u, 1.6));
+        put(A.i, 'filt', lerp(0.5, 0.32, u));
+        if (!pl.bOn && t >= pl.brakeT - 0.1) { pl.bOn = true; this.seek(B.i, B.cue, { quiet: true }); this.play(B.i, { from: B.cue }); put(-1, 'xf', xfAt(1)); }
+        if (pl.bOn && t >= pl.brakeT + 0.3) this.autoEnd(A, B);
+      }
+      return;
+    }
     if (!pl.synced) {                                                                       // plain fade: start B at its beginning and cross over
       if (a.state === 'cued' && A.pos >= pl.startAt) { this.seek(B.i, B.cue, { quiet: true }); this.play(B.i, { from: B.cue }); a.state = 'mix'; pl.t0 = performance.now(); }
       if (a.state === 'mix') {
@@ -816,6 +855,10 @@ export class Controller extends EventTarget {
     }
     if (a.state !== 'mix') return;
     const { sw, L } = pl;
+    if (pl.echo) {                                                                          // echo-out: dotted eighth echoes of the song that leaves
+      const open = pl.echo === 'cut' ? x >= sw - 0.03 && x < sw + 0.3 : x >= L - 0.5 && x < L - 0.02;
+      if (open !== !!pl._es) { if (open) A.echoTime(0.75 * 60 / Math.max(60, A.tempo)); pl._es = open; A.echoSend(open ? 1 : 0); }
+    }
     if (pl.type === 'cut') {
       const cut = ramp(x, sw - 0.06, sw + 0.06);
       put(-1, 'xf', xfAt(lerp(0.5, 1, cut)));
@@ -844,7 +887,7 @@ export class Controller extends EventTarget {
   }
   autoEnd(A, B) {
     const a = this.auto;
-    A.sync = false; B.sync = false;
+    A.sync = false; B.sync = false; A.brakeOn(false); A.echoSend(0);
     this.set(-1, 'xf', B.i === 1 ? 1 : 0, { src: 'auto' });
     this.pause(A.i); this.unload(A.i);
     this.set(A.i, 'tempo', 0, { src: 'auto' });

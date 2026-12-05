@@ -64,6 +64,9 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
     beat grid onto your taps; the ◂ ▸ buttons in the waveform corner nudge the grid by 5 ms steps. Pinch (or − / +) zooms a waveform and *OVL* draws
     the other deck's waveform over it. **BPM − / +** change the grid tempo in 0.1 steps (hold to repeat) around the beat under the
     playhead. Saved per song. Hold a hot cue pad to remove it. Loop buttons are off by default (*Settings → Loop buttons*).
+  - **Transition toolbox** (controller AUTO and the player's Auto-DJ): bass swap with jerks (`js/jerks.js`), echo-out (a feedback delay at a dotted eighth per deck, fed after the EQ and returned
+    straight to the bus so the tail outlives the fader), tape stop (controller only: `playbackRate` ramps down with `preservesPitch` off, used when the tempos cannot be matched),
+    resonant filter sweeps (the biquad Q grows towards the ends), and a mix length from the sections (shorter of outro and intro: 4 / 8 / 16 bars, the idea of Mixxx's AutoDJ).
   - **Detailed colour waveform**: `detailPass` in `js/dsp.js` stores 100 columns per second (peak, low, mid, high; low < 150 Hz, high > 2.5 kHz,
     each band scaled by its own 99th percentile) at the end of every `.wcdata`. The deck waveform colours them like Serato (bass red, mids green, highs blue,
     a brighter core that grows with the bass) and shows what happens in the song: a ribbon with intro / main / melody / break / outro, DROP markers

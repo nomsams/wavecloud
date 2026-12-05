@@ -71,6 +71,10 @@ class Deck {
     this.trim = ctx.createGain(); this.vol = ctx.createGain(); this.cf = ctx.createGain();
     const chain = [src, this.hp, this.lo, this.mi, this.hi, this.lp, this.trim, this.vol, this.cf, bus];
     for (let i = 0; i < chain.length - 1; i++) chain[i].connect(chain[i + 1]);
+    // echo unit (echo-out): a darkening feedback delay fed after the EQ and returned straight to the bus, so the echoes carry on after the song has left
+    const snd = this.snd = ctx.createGain(), dl = this.dl = ctx.createDelay(2), fb = ctx.createGain(), tone = bq('lowpass', 3000, 0.5), ret = ctx.createGain();
+    snd.gain.value = 0; fb.gain.value = 0.56; ret.gain.value = 0.85; dl.delayTime.value = 0.4;
+    this.hi.connect(snd); snd.connect(dl); dl.connect(tone); tone.connect(fb); fb.connect(dl); tone.connect(ret); ret.connect(bus);
     this.p = neutral(); this.manual = new Set(); this.rateManual = false;
     try { el.preservesPitch = true; el.webkitPreservesPitch = true; el.mozPreservesPitch = true; } catch { /* old browsers */ }
   }
@@ -78,9 +82,14 @@ class Deck {
   apply(tc = 0.04) {
     const t = this.ctx.currentTime, p = this.p, set = (prm, v) => prm.setTargetAtTime(v, t, tc);
     set(this.hp.frequency, p.hp); set(this.lp.frequency, p.lp);
+    // resonance builds up towards the ends of a filter sweep (the Q of these filters is in dB: up to +3 dB)
+    set(this.hp.Q, 0.7 + 2.3 * Math.min(1, Math.max(0, (Math.log(Math.max(20, p.hp) / 20) / Math.log(300) - 0.45) / 0.4)));
+    set(this.lp.Q, 0.7 + 2.3 * Math.min(1, Math.max(0, (Math.log(20000 / Math.max(300, p.lp)) / Math.log(50) - 0.45) / 0.4)));
     set(this.lo.gain, p.lo); set(this.mi.gain, p.mi); set(this.hi.gain, p.hi);
     set(this.trim.gain, p.trim); set(this.vol.gain, p.vol); set(this.cf.gain, p.cf);
   }
+  /** echo-out: open / close the send; sec = time between the echoes (set while closed) */
+  echo(on, sec) { const t = this.ctx.currentTime; if (on) this.dl.delayTime.setValueAtTime(Math.min(1.9, Math.max(0.05, sec)), t); this.snd.gain.setTargetAtTime(on ? 1 : 0, t, 0.004); }
   reset(cf) { this.p = { ...neutral(), cf }; this.manual.clear(); this.apply(0.05); }
 }
 
@@ -365,7 +374,7 @@ export class DJ extends EventTarget {
       while (gA.o + sN * gA.P < now + 3.5) sN += 4;
       if (sN + swc * 4 + 4 <= (dur - 1.0 - gA.o) / gA.P) {
         const nB0c = Math.max(nSw - (swc * 4) / f2, firstB), cueBc = gB.o + nB0c * gB.P, sA = gA.o + sN * gA.P;
-        return { ...base, ...common, type: 'cut', L: swc + 1, sw: swc, startA: sA, nA0: sN, nB0: nB0c, cueB: cueBc, lead: clamp(cueBc / (tempoA / be), 0, 1.5), D: (swc + 1) * barA, pre: preFor(sA, 12), ge: 0 };
+        return { ...base, ...common, type: 'cut', L: swc + 1, sw: swc, startA: sA, nA0: sN, nB0: nB0c, cueB: cueBc, lead: clamp(cueBc / (tempoA / be), 0, 1.5), D: (swc + 1) * barA, pre: preFor(sA, 12), ge: 0, echo: (Prefs.get('autoStyle') || 'varied') === 'smooth' ? 0 : 'cut' };
       }
     }
 
@@ -405,7 +414,7 @@ export class DJ extends EventTarget {
     const nB0 = Math.max(nSwapB - (sw * 4) / f2, firstB);                               // B is cued so that its intro / pre-drop ends at the swap
     const cueB = gB.o + nB0 * gB.P;
     return { ...base, ...common, type, L, sw, startA, nA0: startN, nB0, cueB, lead: clamp(cueB / (tempoA / be), 0, 1.5), D: L * barA, melodic: bIk === 'm' && type === 'blend', pre: preFor(startA, 6), ge: 0.5 * sw,
-      jerk: wantsJerk(Prefs.get('autoStyle') || 'varied', type, sw, clash || bIk === 'm'), pat: Math.floor(Math.random() * 3) };
+      jerk: wantsJerk(Prefs.get('autoStyle') || 'varied', type, sw, clash || bIk === 'm'), pat: Math.floor(Math.random() * 3), echo: type === 'blend' && (Prefs.get('autoStyle') || 'varied') !== 'smooth' && Math.random() < 0.4 ? 'end' : 0 };
   }
 
   // ---------------------------------------------------------------- the clock
@@ -590,6 +599,10 @@ export class DJ extends EventTarget {
       set(o, 'lp', logLerp(20000, 4000, ramp(x, sw, L)));                                // A washes out
       set(o, 'hi', lerp(0, -6, ramp(x, sw, L)));
     }
+    if (pl.echo && pl.synced) {                                                         // echo-out: dotted eighth echoes of the song that leaves
+      const open = pl.echo === 'cut' ? x >= pl.sw - 0.03 && x < pl.sw + 0.3 : x >= pl.L - 0.5 && x < pl.L - 0.02;
+      if (open !== !!pl._es) { pl._es = open; o.echo(open, (0.75 * 60) / Math.max(60, pl.A.mix.bpm * (o.el.playbackRate || 1))); }
+    }
     o.apply(0.05); n.apply(0.05);
   }
 
@@ -608,7 +621,7 @@ export class DJ extends EventTarget {
     if (!tx.handed) this.handover();
     const { o, n } = tx;
     o.el.pause(); o.el.removeAttribute('src'); delete o.el.dataset.tid; o.el.defaultPlaybackRate = 1; o.el.load();   // (a new song loaded into it later must start at normal speed)
-    o.reset(0); o.rateManual = false; n.rateManual = false; n.el.defaultPlaybackRate = 1;
+    o.reset(0); o.echo(false); o.rateManual = false; n.rateManual = false; n.el.defaultPlaybackRate = 1;
     n.p = { ...neutral(), trim: n.p.trim }; n.manual.clear(); n.apply(0.2);
     if (Math.abs(n.el.playbackRate - 1) < 0.0015) n.el.playbackRate = 1; else this.startRamp(n.el);
     this.tx = null; this.plan = null; this.pg = null; this.ref = this.rms || this.ref;

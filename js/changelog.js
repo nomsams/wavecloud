@@ -2,6 +2,16 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '2.8.0', date: '2026-12-05', title: 'Auto-DJ: echo-outs, tape stops, resonant filter',
+    items: [
+      'Echo-out: when a song leaves, its last beat is sent into a tempo-synced echo (dotted eighth notes that get darker with every repeat). The echoes carry on over the next song after the fader has closed. Used on cuts, and on about 4 in 10 blends. In the controller (AUTO) and in the Auto-DJ of the player.',
+      'Tape stop: when two songs are too far apart in tempo to be matched (or have no usable beat grid) the Auto-DJ of the controller no longer just fades. The leaving song slows down to a stop with its pitch falling, then the next song hits from its first bar.',
+      'Mix length follows the sections: the shorter of the leaving outro and the entering intro sets a 4, 8 or sometimes 16 bar blend (as Mixxx does).',
+      'The filter knob (and every filter sweep of the Auto-DJ) now builds up a little resonance towards the ends of its range, like a real DJ filter.',
+      'Settings → Auto-DJ mix style: Smooth only switches off jerks, echo-outs and tape stops.',
+    ],
+  },
+  {
     v: '2.7.0', date: '2026-12-05', title: 'DJ controller: detailed colour waveform',
     items: [
       'The controller waveforms are now much more detailed: 100 columns per second instead of a few, coloured by what is in the sound. Bass and kick drums are red, vocals and synths green, hats and cymbals blue. A brighter core grows with the bass, so every kick stands out.',
