@@ -12,6 +12,7 @@ import { CHANGELOG, VERSION } from './changelog.js';
 import { EQ_BANDS, EQ_PRESETS, EQ_RANGE, eqActive, presetOf, fmtDb } from './eq.js';
 import { DJ } from './dj.js';
 import { initDjUi } from './djui.js';
+import { initController } from './ctl-ui.js';
 import { localTracks, allLocal, AUDIO_ACCEPT } from './local.js';
 import { LOGOS, logoHTML, logoFile, currentLogo } from './logos.js';
 import { I } from './icons.js';
@@ -323,6 +324,7 @@ function renderSettings() {
     <h2 class="sec">Playback &amp; storage</h2>
     <div class="settings">
       ${navigator.wakeLock ? `<label class="set-row"><span>Keep screen on while playing<small>${navigator.getBattery ? 'Choose “Only while charging” for a bedside / dock mode: the screen stays on while the phone is plugged in and locks normally on battery. ' : 'Stops the phone from locking mid-song (uses more battery). '}Disco mode always keeps it on.</small></span><select id="set-wake"><option value="off"${wakeMode() === 'off' ? ' selected' : ''}>Off</option>${navigator.getBattery ? `<option value="charging"${wakeMode() === 'charging' ? ' selected' : ''}>Only while charging</option>` : ''}<option value="always"${wakeMode() === 'always' ? ' selected' : ''}>Always while playing</option></select></label>` : ''}
+      <div class="set-row"><span>DJ controller<small>Two decks with jog wheels, sync, EQ, cues, loops, a recorder and a sequencer. Best in landscape.</small></span><button class="btn" data-act="controller">Open</button></div>
       <div class="set-row"><span>Sleep timer<small id="sleep-info">Stop the music after a while, or at the end of the song</small></span><button class="btn" data-act="sleep">Set…</button></div>
       <label class="set-row"><span>DJ mode<small>Mixes each song into the next on the beat: <b>Smooth</b> = tempo-matched crossfade, <b>Full DJ</b> = bass swaps, drop swaps and key-aware ordering. Open the DJ tab in the player for the decks.</small></span><select id="set-dj"><option value="off"${dj.mode === 'off' ? ' selected' : ''}>Off</option><option value="smooth"${dj.mode === 'smooth' ? ' selected' : ''}>Smooth</option><option value="full"${dj.mode === 'full' ? ' selected' : ''}>Full DJ</option></select></label>
       <a class="set-row" href="#/eq"><span>Equalizer<small>${eqActive(player.eq) ? 'On: ' + (EQ_PRESETS.find((p) => p[0] === presetOf(player.eq.gains))?.[1] || 'Custom') : 'Off'}</small></span><em class="set-go">Open</em></a>
@@ -542,6 +544,9 @@ const stage = new SheetStage({ loader, player, onChange: () => schedule() });
 const dj = new DJ(player, loader);
 dj.library = () => lib.tracks;
 initDjUi({ dj, player, loader, stage, getTrack: (id) => T(id) });
+const ctl = initController({ player, loader, library: () => lib.tracks, dj });
+window.__ctl = ctl;
+for (const b of $$('.ctl-chip')) b.innerHTML = I.deck + '<small>DJ</small>';
 
 // Mobile mini player: artwork backdrop behind a compact bar (no waveform: the thin line is the scrubber).
 let miniBg = 0;
@@ -834,6 +839,7 @@ document.addEventListener('click', async (e) => {
     case 'save-offline': saveTracks(view.tracks); break;
     case 'save-offline-all': saveTracks(lib.tracks); break;
     case 'sleep': openSleep(); break;
+    case 'controller': ctl.open(); break;
     case 'sleep-set': {
       const v = a.dataset.min; closeModal();
       if (v === 'off') { player.setSleep(null); toast('Sleep timer off', 1400); }

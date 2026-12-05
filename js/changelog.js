@@ -2,6 +2,17 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '2.2.0', date: '2026-12-05', title: 'DJ controller',
+    items: [
+      'New: a manual DJ controller in landscape full screen (the DJ button in the full player replaces the sleep timer button; the sleep timer is still in Settings). Two decks side by side with a waveform each, jog wheels, tempo faders, SYNC, CUE, PLAY, 4 hot cues and beat loops (1, 2, 4, 8).',
+      'Multi touch: every finger drives its own control, so you can ride both channel faders, turn an EQ knob and nudge a jog wheel at the same time. Double tap a knob or fader to reset it.',
+      'Mixer: GAIN, FILTER, HIGH, MID and LOW (kill) per channel, a level meter, channel faders, a crossfader and a small MASTER knob on top. The jog wheel scratches in the middle and bends the speed on the outer ring. SYNC locks both tempo and beat, also half and double time.',
+      'Tap LOAD on a deck to pick any song, with the best matches (key and tempo) first.',
+      'REC records everything you do (knobs, faders, tempo, play, cues, loops) together with the position in the song. SEQ opens a sequencer with a lane for every control, a song lane showing where in the song things happened, and a log. Play a set back, jump around in it, rename or delete it.',
+      'AUTO lets the Auto-DJ run the controller: it picks the next song, loads it on the free deck, matches tempo, swaps the bass and crossfades. Grab any control to take over it.',
+    ],
+  },
+  {
     v: '2.1.0', date: '2026-12-05', title: 'Auto-DJ upgrade, What\'s new',
     items: [
       'New: this What\'s new page, shown once after an update, and a "Check for update" button in Settings. The installed app updates itself, no reinstall needed.',

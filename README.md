@@ -49,7 +49,19 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
     old `.wcdata` files are recomputed automatically once (`ANALYSIS` in `tools/build-manifest.mjs`).
   - Limits: it needs Web Audio, so on iPhone it stops when the screen locks (like Bass Boost); beat sync is within a few milliseconds
     in the browser tests, but tempo-matching only works within about ±12 % (otherwise it falls back to a plain crossfade).
-- **Sleep timer**: the moon button in the full player (or *Settings*) stops the music after 10-60 minutes, fading out over the last
+- **DJ controller** (the *DJ* button in the full player, or *Settings → DJ controller*): a manual two-deck controller for landscape
+  full screen (fullscreen + landscape lock where the browser allows it; on iPhone turn the phone). It has its own audio engine, so it
+  does not disturb the normal player. Everything is multi touch (one pointer per finger):
+  - Each deck: waveform with beat grid (both decks side by side), jog wheel (centre = scratch, rim = pitch bend), tempo fader (±8 / ±16 %),
+    **SYNC** (tempo + beat phase, half / double time), CUE, PLAY, 4 hot cues (saved per song), beat loops 1 / 2 / 4 / 8.
+  - Mixer: GAIN, FILTER (one knob, low-pass / high-pass), HIGH / MID / LOW (LOW fully down = kill), meter and channel fader per deck,
+    crossfader, master knob. Double tap resets a knob or fader. *LOAD* opens a track picker with *Best match* sorting by key and tempo.
+  - **REC / SEQ**: every action (knob, fader, tempo, play, cue, loop, load) is recorded with the time, the position in the song, the tempo
+    and the level. The sequencer shows a lane per control plus a song lane (where in the song was something done), plays a recorded set
+    back on the controller (the controls move by themselves), can start from any point, and has a log. Sets are stored on the device (last 12).
+  - **AUTO**: the Auto-DJ drives the controller (next song, tempo glide, bass swap, crossfade); touching a control takes it over.
+  - Limits: scratching uses seeks on an `<audio>` element, so it is stuttery by design; not tested on every phone.
+- **Sleep timer**: *Settings → Sleep timer* stops the music after 10-60 minutes, fading out over the last
   20 seconds (not on iPhone, which ignores web volume), or at the end of the current song
 - **Equalizer** (sidebar / *Library* / *Settings*): five bands (60 Hz - 14 kHz, ±12 dB) with presets (Flat, Bass, Club, Vocal, Treble, Late night).
   It sits in front of Bass Boost, lowers the overall level by the biggest boost so nothing clips, and is saved on the device
@@ -220,7 +232,7 @@ artwork/waveform/spectrogram · `M` mute · `/` search
 ```
 index.html, embed.html   app + embeddable player
 js/                      app, player (queue, Bass Boost, equalizer, sleep timer, Media Session), loader (cache/preload/decode),
-                         viz + waveform (artwork/waveform/spectrogram), disco, eq, local (files from the device), pwa
+                         viz + waveform (artwork/waveform/spectrogram), disco, eq, ctl-engine + ctl-ui (DJ controller), local (files from the device), pwa
                          (install, offline, new-track alerts), spectro-worker, library, store
 css/style.css            mobile first, desktop ≥ 900px
 sw.js, manifest.webmanifest, assets/   PWA

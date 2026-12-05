@@ -1,0 +1,661 @@
+// The manual DJ controller: two decks, a mixer, tempo / sync / jog / cues / loops, a recorder, a sequencer that plays recordings back,
+// and an autopilot ("Auto") that performs a mix on the same controls.
+//
+//   Deck chain   <audio> -> trim (gain knob) -> high-pass / low-pass (one filter knob) -> low shelf -> mid -> high shelf
+//                -> channel fader -> crossfader gain -> master -> limiter -> speakers
+//
+// Everything a hand can do goes through set() / the transport methods, so the recorder sees it, the sequencer can replay it and the
+// autopilot can do it. All knob values are normalised: knobs 0..1 (0.5 = centre), faders 0..1, tempo -1..1 (times the range of the fader).
+import { Prefs } from './store.js';
+import { clamp, toast, camelotOf } from './util.js';
+import { camelotRelation } from './dj.js';
+
+const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+const db = (x) => Math.pow(10, x / 20);
+const ease = (t) => t * t * t * (t * (t * 6 - 15) + 10);
+const ramp = (x, a, b) => ease(clamp((x - a) / (b - a), 0, 1));
+const lerp = (a, b, t) => a + (b - a) * t;
+const wrap = (x) => x - Math.round(x);                                        // -0.5 .. 0.5
+
+export const RANGES = [0.08, 0.16];                                          // tempo fader range: +-8 % / +-16 %
+export const KEYS = ['gain', 'hi', 'mi', 'lo', 'filt', 'vol', 'tempo'];       // per deck
+export const REV_SEC = 1.8;                                                  // seconds of music per turn of the jog wheel (33 rpm)
+
+/** knob 0..1 -> dB: 0 kills, 0.5 is flat, 1 is +6 dB */
+export const eqDb = (v) => (v >= 0.5 ? (v - 0.5) * 12 : -40 * Math.pow(1 - v / 0.5, 1.6));
+export const dbToV = (d) => (d >= 0 ? 0.5 + d / 12 : 0.5 * (1 - Math.pow(Math.min(1, -d / 40), 1 / 1.6)));
+const volGain = (v) => Math.pow(v, 1.8);
+const DEFAULTS = () => ({ gain: 0.5, hi: 0.5, mi: 0.5, lo: 0.5, filt: 0.5, vol: 1, tempo: 0 });
+
+const gridAt = (m, t, dur) => ({ P: 60 / m.bpm, o: m.bar0 + ((dur && t > dur / 2 ? m.dOut : m.dIn) || 0) });
+
+class CDeck {
+  constructor(eng, i) {
+    const ctx = eng.ctx;
+    this.eng = eng; this.i = i;
+    const el = this.el = new Audio();
+    el.preload = 'auto'; el.setAttribute('playsinline', ''); el.style.display = 'none';
+    try { (document.body || document.documentElement).appendChild(el); } catch { /* ignore */ }
+    try { el.preservesPitch = true; el.webkitPreservesPitch = true; el.mozPreservesPitch = true; } catch { /* old browsers */ }
+    const bq = (type, f, q = 0.7) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = f; n.Q.value = q; return n; };
+    this.trim = ctx.createGain(); this.hpF = bq('highpass', 20, 0.8); this.lpF = bq('lowpass', 20000, 0.8);
+    this.lo = bq('lowshelf', 180); this.mi = bq('peaking', 1100, 0.8); this.hi = bq('highshelf', 4200);
+    this.vol = ctx.createGain(); this.xf = ctx.createGain(); this.tap = ctx.createAnalyser();
+    this.tap.fftSize = 512; this.tap.smoothingTimeConstant = 0; this.buf = new Float32Array(512);
+    const chain = [ctx.createMediaElementSource(el), this.trim, this.hpF, this.lpF, this.lo, this.mi, this.hi, this.vol, this.xf, eng.bus];
+    for (let k = 0; k < chain.length - 1; k++) chain[k].connect(chain[k + 1]);
+    this.vol.connect(this.tap);
+    this.p = DEFAULTS(); this.range = Prefs.get('ctlRange') || RANGES[0];
+    this.empty();
+  }
+  empty() {
+    this.track = null; this.mix = null; this.ready = false; this.cue = 0; this.hot = [null, null, null, null]; this.loop = null;
+    this.sync = false; this.lockRate = 1; this.lockTrim = 0; this.ef = 0; this.bend = 0; this.touch = null; this.hold = 0; this._ct = 0; this._at = 0;
+  }
+  get dur() { const d = this.el.duration; return Number.isFinite(d) && d > 0 ? d : this.track?.duration || 0; }
+  get playing() { return !!this.track && !this.el.paused && !this.el.ended; }
+  /** media time with the coarse clock of phones smoothed out */
+  get pos() {
+    const el = this.el, ct = el.currentTime, now = performance.now();
+    if (ct !== this._ct) { this._ct = ct; this._at = now; }
+    return el.paused ? ct : Math.min(this.dur || 1e9, ct + Math.min(0.1, ((now - this._at) / 1000) * el.playbackRate));
+  }
+  get baseRate() { return this.sync ? this.lockRate * (1 + this.lockTrim) : 1 + this.p.tempo * this.range; }
+  get tempo() { return this.mix ? this.mix.bpm * this.el.playbackRate : 0; }
+  grid(t = this.pos) { return this.mix ? gridAt(this.mix, t, this.dur) : null; }
+  beat(t = this.pos) { const g = this.grid(t); return g ? (t - g.o) / g.P : 0; }
+  updateRate() {
+    const r = Math.round(clamp(this.baseRate * (1 + this.bend), 0.0625, 4) * 10000) / 10000;
+    if (this.touch && this.touch.zone === 'scratch') return;
+    if (this.el.playbackRate !== r) this.el.playbackRate = r;
+  }
+  /** smooth the audio nodes to the knob values */
+  apply(k) {
+    const p = this.p, t = this.eng.ctx.currentTime, set = (prm, v, tc = 0.03) => prm.setTargetAtTime(v, t, tc);
+    if (k === 'gain') set(this.trim.gain, db((p.gain - 0.5) * 24));
+    else if (k === 'hi') set(this.hi.gain, eqDb(p.hi));
+    else if (k === 'mi') set(this.mi.gain, eqDb(p.mi));
+    else if (k === 'lo') set(this.lo.gain, eqDb(p.lo));
+    else if (k === 'vol') set(this.vol.gain, volGain(p.vol), 0.015);
+    else if (k === 'filt') {
+      const v = p.filt, lp = v < 0.48 ? 20000 * Math.pow(150 / 20000, (0.48 - v) / 0.48) : 20000, hp = v > 0.52 ? 20 * Math.pow(6000 / 20, (v - 0.52) / 0.48) : 20;
+      set(this.lpF.frequency, lp); set(this.hpF.frequency, hp);
+    } else if (k === 'tempo') this.updateRate();
+  }
+  applyAll() { for (const k of KEYS) this.apply(k); }
+  level() {
+    this.tap.getFloatTimeDomainData(this.buf);
+    let s = 0; for (let i = 0; i < this.buf.length; i++) s += this.buf[i] * this.buf[i];
+    return Math.sqrt(s / this.buf.length);
+  }
+}
+
+export class Controller extends EventTarget {
+  constructor(player, loader) {
+    super();
+    this.player = player; this.loader = loader;
+    this.library = () => []; this.dj = null;
+    this.ready = false; this.decks = []; this.xf = 0.5; this.master = Prefs.get('ctlMaster') ?? 0.75;
+    this.rec = { on: false }; this.seq = { playing: false, session: null, base: 0, idx: 0 };
+    this.auto = { on: false, state: 'idle', plan: null, used: new Set(), manual: new Set() };
+    this.sessions = []; this.loadSessions();
+  }
+  emit(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail })); }
+
+  // ---------------------------------------------------------------- set-up
+  open() {
+    const p = this.player;
+    if (!this.ready) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) { toast('The DJ controller needs Web Audio, which this browser does not offer'); return false; }
+      const ctx = this.ctx = new AC({ latencyHint: 'interactive' });             // (its own context: low latency for the jog wheel and the cues)
+      const bus = this.bus = ctx.createGain(), mg = this.mg = ctx.createGain(), lim = ctx.createDynamicsCompressor();
+      lim.threshold.value = -3; lim.knee.value = 3; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.12;
+      this.tapM = ctx.createAnalyser(); this.tapM.fftSize = 512; this.tapM.smoothingTimeConstant = 0; this.bufM = new Float32Array(512);
+      bus.connect(mg); mg.connect(lim); lim.connect(ctx.destination); mg.connect(this.tapM);
+      this.decks = [new CDeck(this, 0), new CDeck(this, 1)];
+      for (const d of this.decks) d.applyAll();
+      this.applyXf(); this.applyMaster();
+      for (const d of this.decks) {                                    // iPhones only let an element start later once it has been started inside a tap
+        try { d.el.src = SILENT; d.el.play().then(() => { d.el.pause(); d.el.removeAttribute('src'); d.el.load(); }).catch(() => {}); } catch { /* ignore */ }
+      }
+      this.timer = null; this.lastTick = performance.now();
+      this.ready = true;
+    }
+    p.pause?.();
+    this.ctx.resume?.();
+    this.library = this.library || (() => []);
+    if (!this.timer) this.timer = setInterval(() => this.tick(), 20);
+    return true;
+  }
+  /** Leave the controller: everything stops (a recording is saved). */
+  close() {
+    if (this.rec.on) this.stopRec();
+    this.stopSeq();
+    this.setAuto(false);
+    for (const d of this.decks) { d.el.pause(); d.touch = null; d.bend = 0; }
+    clearInterval(this.timer); this.timer = null;
+    this.emit('state');
+  }
+
+  // ---------------------------------------------------------------- the knobs
+  other(d) { return this.decks[1 - d.i]; }
+  /** key: gain hi mi lo filt vol tempo (deck i), or 'xf' / 'master' (i = -1) */
+  set(i, key, v, { src = 'user', quiet = false } = {}) {
+    if (!this.ready) return;
+    if (src === 'user' && this.auto.state === 'mix') this.auto.manual.add(i + '.' + key);   // the hand takes over that knob for the rest of the mix
+    if (key === 'xf') { this.xf = clamp(v, 0, 1); this.applyXf(); }
+    else if (key === 'master') { this.master = clamp(v, 0, 1); Prefs.set('ctlMaster', this.master); this.applyMaster(); }
+    else {
+      const d = this.decks[i];
+      if (!d) return;
+      d.p[key] = key === 'tempo' ? clamp(v, -1, 1) : clamp(v, 0, 1);
+      if (key === 'tempo' && src !== 'sync' && d.sync && src !== 'auto') d.sync = false;       // moving the tempo fader yourself ends the sync
+      d.apply(key);
+    }
+    if (!quiet) this.emit('param', { i, key, v });
+    if (src !== 'sync') this.record(i, key, key === 'xf' ? this.xf : key === 'master' ? this.master : this.decks[i].p[key]);
+  }
+  get(i, key) { return key === 'xf' ? this.xf : key === 'master' ? this.master : this.decks[i].p[key]; }
+  applyXf() {
+    const t = this.ctx.currentTime, x = this.xf;
+    this.decks[0].xf.gain.setTargetAtTime(Math.min(1, 2 * (1 - x)), t, 0.015);
+    this.decks[1].xf.gain.setTargetAtTime(Math.min(1, 2 * x), t, 0.015);
+  }
+  applyMaster() { this.mg.gain.setTargetAtTime(Math.pow(this.master, 1.6) * 1.6, this.ctx.currentTime, 0.02); }
+  setRange(i, r) {
+    const d = this.decks[i], rate = d.baseRate;
+    d.range = r; Prefs.set('ctlRange', r);
+    d.p.tempo = clamp((rate - 1) / r, -1, 1); d.apply('tempo');
+    this.emit('param', { i, key: 'range', v: r });
+  }
+  masterLevel() { this.tapM.getFloatTimeDomainData(this.bufM); let s = 0; for (let k = 0; k < this.bufM.length; k++) s += this.bufM[k] * this.bufM[k]; return Math.sqrt(s / this.bufM.length); }
+
+  // ---------------------------------------------------------------- loading and transport
+  load(i, track, { src = 'user' } = {}) {
+    const d = this.decks[i];
+    if (!d || !track) return Promise.resolve(false);
+    d.el.pause();
+    d.empty();
+    d.track = track; d.mix = track.mix || null;
+    d.p = { ...DEFAULTS(), vol: d.p.vol };                                               // knobs go back to the middle, the fader stays where it is
+    d.applyAll();
+    const el = d.el;
+    try { el.crossOrigin = new URL(track.url, location.href).origin === location.origin ? null : 'anonymous'; } catch { /* ignore */ }
+    el.src = track.url; el.playbackRate = 1; el.load();
+    const m = d.mix;
+    if (m) { const P = 60 / m.bpm, c = (m.bar0 + (m.dIn || 0)) % (4 * P); d.cue = c < 0 ? c + 4 * P : c; }
+    d.hot = (Prefs.get('ctlCues') || {})[track.id]?.slice(0, 4) || [null, null, null, null];
+    while (d.hot.length < 4) d.hot.push(null);
+    if (!this.loader.peaks(track)) this.loader.precomputed?.(track);
+    this.emit('load', { i });
+    this.record(i, 'load', track.id);
+    return new Promise((res) => {
+      const done = (ok) => { el.removeEventListener('loadedmetadata', onOk); el.removeEventListener('error', onErr); d.ready = ok; if (ok && d.cue > 0.01) el.currentTime = d.cue; this.emit('load', { i }); res(ok); };
+      const onOk = () => done(true), onErr = () => done(false);
+      el.addEventListener('loadedmetadata', onOk); el.addEventListener('error', onErr);
+      if (el.readyState >= 1) done(true);
+    });
+  }
+  unload(i) {
+    const d = this.decks[i];
+    d.el.pause(); d.el.removeAttribute('src'); d.el.load(); d.empty(); d.p = { ...DEFAULTS(), vol: d.p.vol }; d.applyAll();
+    this.emit('load', { i });
+  }
+  play(i, { src = 'user', from = null } = {}) {
+    const d = this.decks[i];
+    if (!d?.track || !d.ready) return;
+    this.ctx.resume?.();
+    if (from != null) this.seek(i, from, { quiet: true });
+    else if (d.sync && !d.playing) this.alignTo(d, this.other(d), true);                // a synced deck starts in phase
+    d.updateRate();
+    d.el.play().catch(() => { toast('Tap play once more: the browser blocked it'); });
+    this.emit('state');
+    this.record(i, 'play', 1);
+  }
+  pause(i) {
+    const d = this.decks[i];
+    if (!d?.track) return;
+    d.el.pause();
+    this.emit('state');
+    this.record(i, 'pause', 0);
+  }
+  toggle(i) { const d = this.decks[i]; if (!d?.track) return; d.playing ? this.pause(i) : this.play(i); }
+  seek(i, t, { quiet = false } = {}) {
+    const d = this.decks[i];
+    if (!d?.track) return;
+    const to = clamp(t, 0, Math.max(0, (d.dur || 1e9) - 0.05));
+    try { d.el.currentTime = to; } catch { /* not seekable yet */ }
+    d._ct = to; d._at = performance.now();
+    if (!quiet) this.record(i, 'seek', to);
+    this.emit('state');
+  }
+  /** CUE: playing -> back to the cue point and stop; paused on the cue point -> preview while held; elsewhere -> set the cue point here */
+  cueDown(i) {
+    const d = this.decks[i];
+    if (!d?.track) return;
+    if (d.playing) { this.pause(i); this.seek(i, d.cue); return; }
+    if (Math.abs(d.el.currentTime - d.cue) < 0.06) { d.preview = true; this.play(i); return; }
+    d.cue = this.quant(d, d.el.currentTime);
+    this.record(i, 'cue', d.cue);
+    this.emit('state');
+  }
+  cueUp(i) {
+    const d = this.decks[i];
+    if (d?.preview) { d.preview = false; this.pause(i); this.seek(i, d.cue); }
+  }
+  /** snap a time to the nearest beat (when the song has a beat grid) */
+  quant(d, t) { const g = d.grid(t); return g ? Math.max(0, g.o + Math.round((t - g.o) / g.P) * g.P) : t; }
+  /** hot cue pad: empty -> store here; set -> jump there (and play while held when paused) */
+  hotDown(i, n) {
+    const d = this.decks[i];
+    if (!d?.track) return;
+    if (d.hot[n] == null) { d.hot[n] = this.quant(d, d.pos); this.saveCues(d); this.record(i, 'hotset', n); }
+    else { this.seek(i, d.hot[n]); if (!d.playing) { d.preview = true; this.play(i); } this.record(i, 'hot', n); }
+    this.emit('state');
+  }
+  hotUp(i) { const d = this.decks[i]; if (d?.preview) { d.preview = false; this.pause(i); } }
+  hotClear(i, n) { const d = this.decks[i]; if (d?.track) { d.hot[n] = null; this.saveCues(d); this.emit('state'); } }
+  saveCues(d) { const all = { ...(Prefs.get('ctlCues') || {}) }; all[d.track.id] = d.hot; Prefs.set('ctlCues', all); }
+  /** beat loop of n beats starting at the current beat; the same pad again (or n = 0) ends it */
+  setLoop(i, beats) {
+    const d = this.decks[i];
+    if (!d?.track) return;
+    const g = d.grid();
+    if (!g || !beats || (d.loop && d.loop.beats === beats)) { d.loop = null; this.record(i, 'loop', 0); this.emit('state'); return; }
+    const a = g.o + Math.floor((d.pos - g.o) / g.P + 0.15) * g.P;                              // the beat we are on (a little early counts as the next one)
+    d.loop = { a, b: a + beats * g.P, beats };
+    this.record(i, 'loop', beats);
+    this.emit('state');
+  }
+
+  // ---------------------------------------------------------------- sync
+  /** start of a synced deck: the same place in the beat as the other deck */
+  alignTo(d, m, force = false) {
+    const gd = d.grid(), gm = m.grid();
+    if (!gd || !gm) return false;
+    const k = Math.round(Math.log2(m.tempo / (d.mix.bpm * 1))), q = Math.pow(2, k);
+    const fm = m.beat() % 1, bd = d.beat();
+    const fd = (bd * q) % 1;
+    const e = wrap(fd - fm) / q;                                                             // beats (of d) ahead
+    if (!force && Math.abs(e * gd.P) < 0.012) return true;
+    this.seek(d.i, d.pos - e * gd.P + (d.playing ? 0.04 : 0), { quiet: true });
+    return true;
+  }
+  /** SYNC: match the tempo of the other deck and stay in phase with it */
+  setSync(i, on) {
+    const d = this.decks[i], m = this.other(d);
+    if (!d?.track) return false;
+    if (!on) { d.sync = false; d.lockTrim = 0; d.updateRate(); this.record(i, 'sync', 0); this.emit('state'); return true; }
+    if (!d.mix || !m.track || !m.mix) { toast('SYNC needs a song with beat data on both decks'); return false; }
+    d.sync = true; m.sync = false; m.lockTrim = 0; d.ef = 0;
+    this.lockRate(d, m);
+    if (d.playing && m.playing) this.alignTo(d, m, true);
+    d.updateRate();
+    this.record(i, 'sync', 1);
+    this.emit('state');
+    return true;
+  }
+  lockRate(d, m) {
+    const tm = m.mix.bpm * m.baseRate, k = Math.round(Math.log2(tm / d.mix.bpm));
+    d.lockRate = clamp(tm / (d.mix.bpm * Math.pow(2, k)), 0.5, 2);
+    const t = clamp((d.lockRate - 1) / d.range, -1, 1);
+    if (Math.abs(t - d.p.tempo) > 0.0005) { d.p.tempo = t; this.emit('param', { i: d.i, key: 'tempo', v: t }); }
+  }
+
+  // ---------------------------------------------------------------- jog wheel
+  jogStart(i, zone) {
+    const d = this.decks[i];
+    if (!d?.track) return;
+    d.touch = { zone, wasPlaying: d.playing, v: 0, lastSeek: 0, rate: d.baseRate };
+    d.hold = performance.now() + 1e9;
+    if (zone === 'scratch' && d.playing) d.el.playbackRate = 1;
+  }
+  /** dTheta: radians turned (+ = clockwise = forward), dt seconds */
+  jogMove(i, dTheta, dt) {
+    const d = this.decks[i], tc = d?.touch;
+    if (!tc) return;
+    const sec = (dTheta / (2 * Math.PI)) * REV_SEC;
+    if (tc.zone === 'bend') {
+      d.bend = clamp(d.bend + (sec / Math.max(dt, 0.008)) * 0.012 - d.bend * 0.1, -0.08, 0.08);
+      d.updateRate();
+      this.record(i, 'bend', d.bend);
+      return;
+    }
+    tc.v = tc.v * 0.6 + (sec / Math.max(dt, 0.008)) * 0.4;
+    const now = performance.now();
+    if (tc.v > 0.08) {                                                                      // pushed forward: the music plays at the speed of the hand
+      if (d.el.paused) d.el.play().catch(() => {});
+      d.el.playbackRate = clamp(tc.v, 0.0625, 4);
+    } else {
+      if (!d.el.paused) d.el.pause();
+      if (now - tc.lastSeek > 60) { tc.lastSeek = now; this.seek(i, d.el.currentTime + sec * 1.0, { quiet: true }); this.record(i, 'seek', d.el.currentTime); }
+    }
+  }
+  jogEnd(i) {
+    const d = this.decks[i], tc = d?.touch;
+    if (!tc) return;
+    d.touch = null; d.hold = performance.now() + 700;
+    if (tc.zone === 'scratch') {
+      d.updateRate();
+      if (tc.wasPlaying) d.el.play().catch(() => {}); else d.el.pause();
+      this.record(i, 'seek', d.el.currentTime);
+      this.record(i, tc.wasPlaying ? 'play' : 'pause', tc.wasPlaying ? 1 : 0);
+    }
+    this.emit('state');
+  }
+  /** pitch bend by buttons: v -1..1 (x 4 %) */
+  nudge(i, v) { const d = this.decks[i]; if (!d) return; d.holdBend = v !== 0; d.bend = v * 0.04; d.updateRate(); this.record(i, 'bend', d.bend); }
+
+  // ---------------------------------------------------------------- the clock
+  tick() {
+    if (!this.ready) return;
+    const now = performance.now(), dt = clamp((now - this.lastTick) / 1000, 0, 0.2);
+    this.lastTick = now;
+    if (this.seq.playing) this.seqTick(now);
+    for (const d of this.decks) {
+      if (!d.track) continue;
+      if (!d.touch && d.bend !== 0 && !d.holdBend) { d.bend = Math.abs(d.bend) < 0.0005 ? 0 : d.bend * (1 - Math.min(1, dt / 0.25)); d.updateRate(); }
+      const lp = d.loop;
+      if (lp && d.playing) {                                                                // loops: jump back a hair before the end (the seek takes a moment)
+        const p = d.el.currentTime, look = 0.02 * d.el.playbackRate;
+        if (p + look >= lp.b) { try { d.el.currentTime = lp.a + (p + look - lp.b); } catch { /* ignore */ } }
+      }
+      if (d.sync) this.syncTick(d, this.other(d), dt, now);
+    }
+    if (this.auto.on) this.autoTick().catch(() => { this.auto.busy = false; });
+  }
+  syncTick(d, m, dt, now) {
+    if (!m.track || !m.mix || !d.mix) return;
+    this.lockRate(d, m);
+    if (d.playing && m.playing && !d.touch && now > d.hold) {
+      const gd = d.grid(), k = Math.round(Math.log2(m.tempo / d.mix.bpm)), q = Math.pow(2, k);
+      const e = (wrap((d.beat() * q) % 1 - (m.beat() % 1)) / q) * gd.P;                      // seconds d is ahead of the beat
+      d.ef += (e - d.ef) * Math.min(1, dt / 0.35);
+      if (Math.abs(e) > 0.2 && !d.preview) this.alignTo(d, m, true);
+      else d.lockTrim = Math.abs(d.ef) < 0.005 ? 0 : clamp(-0.55 * d.ef, -0.012, 0.012);
+    } else d.lockTrim = 0;
+    d.updateRate();
+  }
+
+  // ---------------------------------------------------------------- recorder
+  snapshot() {
+    return {
+      xf: this.xf, master: this.master,
+      decks: this.decks.map((d) => ({ tid: d.track?.id || null, pos: d.pos, playing: d.playing, p: { ...d.p }, sync: d.sync, range: d.range, cue: d.cue, loop: d.loop ? d.loop.beats : 0 })),
+    };
+  }
+  startRec() {
+    if (this.rec.on) return;
+    this.rec = { on: true, t0: performance.now(), ev: [], last: new Map(), init: this.snapshot(), name: '' };
+    this.emit('rec');
+  }
+  stopRec() {
+    const r = this.rec;
+    if (!r.on) return null;
+    this.rec = { on: false };
+    const dur = Math.round(performance.now() - r.t0);
+    this.emit('rec');
+    if (r.ev.length < 1 && !r.init.decks.some((x) => x.playing)) return null;
+    const s = { id: 'r' + Date.now().toString(36), name: 'Set ' + new Date().toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }), date: Date.now(), dur, init: r.init, ev: r.ev };
+    this.sessions = [s, ...this.sessions].slice(0, 12);
+    this.saveSessions();
+    this.emit('sessions');
+    toast('Recording saved: ' + s.name, 2200);
+    return s;
+  }
+  saveSessions() {
+    try { localStorage.setItem('wavecloud.ctlrecs', JSON.stringify(this.sessions)); } catch { try { this.sessions = this.sessions.slice(0, 4); localStorage.setItem('wavecloud.ctlrecs', JSON.stringify(this.sessions)); } catch { toast('Not enough space to keep this recording'); } }
+  }
+  loadSessions() { try { const s = JSON.parse(localStorage.getItem('wavecloud.ctlrecs') || '[]'); if (Array.isArray(s)) this.sessions = s; } catch { /* ignore */ } return this.sessions; }
+  deleteSession(id) { this.sessions = this.sessions.filter((s) => s.id !== id); if (this.seq.session?.id === id) this.stopSeq(); this.saveSessions(); this.emit('sessions'); }
+  renameSession(id, name) { const s = this.sessions.find((x) => x.id === id); if (s) { s.name = name; this.saveSessions(); this.emit('sessions'); } }
+  /** one event: [ms, deck, key, value, song position, speed, playing] */
+  record(i, key, v) {
+    const r = this.rec;
+    if (!r.on || this.seq.playing && this._replaying) return;
+    const t = Math.round(performance.now() - r.t0), d = i >= 0 ? this.decks[i] : null, id = i + key;
+    const last = r.last.get(id);
+    const stream = KEYS.includes(key) || key === 'xf' || key === 'master' || key === 'bend';
+    if (stream && last && last.v === v) return;
+    if (stream && last && t - last.t < 40 && Math.abs(v - last.v) < 0.01) return;                    // thin out knob streams
+    r.last.set(id, { t, v });
+    r.ev.push([t, i, key, typeof v === 'number' ? Math.round(v * 10000) / 10000 : v, d ? Math.round(d.pos * 100) / 100 : 0, d ? Math.round(d.el.playbackRate * 10000) / 10000 : 1, d?.playing ? 1 : 0]);
+    this.emit('recev');
+  }
+
+  // ---------------------------------------------------------------- sequencer: play a recording back on the controller
+  async playSession(s, from = 0) {
+    this.stopSeq();
+    this.seq = { playing: false, session: s, base: 0, idx: 0, busy: true };
+    this.emit('seq');
+    const st = await this.restoreAt(s, from);
+    const ev = s.ev;
+    let idx = 0; while (idx < ev.length && ev[idx][0] < from * 1000) idx++;
+    this.seq = { playing: true, session: s, base: performance.now() - from * 1000, idx, busy: false };
+    for (let i = 0; i < 2; i++) { const d = this.decks[i]; if (d.track && st.decks[i].playing) d.el.play().catch(() => {}); }
+    this.emit('seq');
+  }
+  stopSeq() {
+    if (this.seq.playing || this.seq.busy) for (const d of this.decks || []) if (d.track) d.el.pause();
+    this.seq = { playing: false, session: this.seq.session, base: 0, idx: 0 };
+    this.emit('seq');
+  }
+  get seqTime() { return this.seq.playing ? (performance.now() - this.seq.base) / 1000 : this.seq.at || 0; }
+  seqTick(now) {
+    const s = this.seq, ev = s.session.ev, t = now - s.base;
+    this._replaying = true;
+    while (s.idx < ev.length && ev[s.idx][0] <= t) this.applyEvent(ev[s.idx++]);
+    this._replaying = false;
+    if (t > s.session.dur + 400) { this.seq.at = 0; this.stopSeq(); }
+  }
+  applyEvent(e) {
+    const [, i, key, v, pos] = e, d = i >= 0 ? this.decks[i] : null, o = { src: 'replay' };
+    if (key === 'load') { const tr = this.library().find((x) => x.id === v); if (tr && d.track?.id !== v) this.load(i, tr, o); }
+    else if (key === 'play') { if (d.track && !d.playing) { if (Math.abs(d.el.currentTime - pos) > 0.1) this.seek(i, pos, { quiet: true }); this.play(i, o); } }
+    else if (key === 'pause') { if (d.track) { d.el.pause(); this.emit('state'); } }
+    else if (key === 'seek') { if (d.track) this.seek(i, v, { quiet: true }); }
+    else if (key === 'cue') { if (d.track) { d.cue = v; this.emit('state'); } }
+    else if (key === 'sync') this.setSync(i, !!v);
+    else if (key === 'hot') { if (d.track && d.hot[v] != null) this.seek(i, d.hot[v], { quiet: true }); }
+    else if (key === 'hotset') { if (d.track) { d.hot[v] = this.quant(d, pos); this.emit('state'); } }
+    else if (key === 'loop') this.setLoop(i, v);
+    else if (key === 'bend') { if (d) { d.bend = v; d.updateRate(); } }
+    else this.set(i, key, v, o);
+  }
+  async restoreAt(s, sec) {
+    const ms = sec * 1000, lib = this.library(), state = JSON.parse(JSON.stringify(s.init));
+    for (const e of s.ev) {                                                                  // the last known value of everything before `sec`
+      if (e[0] > ms) break;
+      const [, i, key, v, pos, rate, pl] = e;
+      if (i < 0) { state[key] = v; continue; }
+      const dd = state.decks[i];
+      if (key === 'load') { dd.tid = v; dd.pos = 0; dd.playing = false; dd.p = { ...dd.p, tempo: 0 }; }
+      else if (KEYS.includes(key)) dd.p[key] = v;
+      else if (key === 'sync') dd.sync = !!v;
+      else if (key === 'loop') dd.loop = v;
+      dd.at = e[0]; dd.pos = pos; dd.playing = !!pl; dd.rate = rate;
+    }
+    for (let i = 0; i < 2; i++) {
+      const dd = state.decks[i], d = this.decks[i];
+      d.el.pause();
+      if (dd.tid && d.track?.id !== dd.tid) { const tr = lib.find((x) => x.id === dd.tid); if (tr) await this.load(i, tr, { src: 'replay' }); }
+      else if (!dd.tid && d.track) this.unload(i);
+      if (!d.track) continue;
+      d.p = { ...d.p, ...dd.p }; d.range = dd.range || d.range; d.cue = dd.cue ?? d.cue; d.applyAll();
+      const adv = dd.playing && dd.at != null ? Math.max(0, ms - dd.at) / 1000 * (dd.rate || 1) : 0;
+      this.seek(i, dd.pos + adv, { quiet: true });
+      d.sync = false; d.loop = null;
+    }
+    this.xf = state.xf ?? 0.5; this.master = state.master ?? this.master; this.applyXf(); this.applyMaster();
+    for (let i = 0; i < 2; i++) { const dd = state.decks[i]; if (dd.sync) this.setSync(i, true); if (dd.loop) this.setLoop(i, dd.loop); }
+    this.emit('state'); this.emit('param', { i: -1, key: 'xf', v: this.xf });
+    return state;
+  }
+  async seqSeek(sec) {
+    const s = this.seq.session;
+    if (!s) return;
+    const was = this.seq.playing;
+    if (was) this.seq.playing = false;
+    this.seq.at = sec;
+    if (was) await this.playSession(s, sec); else { await this.restoreAt(s, sec); this.emit('seq'); }
+  }
+
+  // ---------------------------------------------------------------- Auto: the controller plays itself
+  setAuto(on) {
+    const a = this.auto;
+    a.on = !!on && this.ready;
+    if (!a.on) { a.state = 'idle'; a.plan = null; for (const d of this.decks || []) d.holdBend = false; }
+    this.emit('auto');
+    return a.on;
+  }
+  /** the deck that is heard now: the one that is playing on the louder side of the crossfader */
+  live() {
+    const [a, b] = this.decks;
+    const ga = a.playing ? a.xf.gain.value : -1, gb = b.playing ? b.xf.gain.value : -1;
+    if (ga < 0 && gb < 0) return null;
+    return ga >= gb ? a : b;
+  }
+  pickNext(from) {
+    const dj = this.dj, a = this.auto;
+    dj.loadTaste();
+    let pool = this.library().filter((t) => t.mix && !t.local && !a.used.has(t.id) && t.id !== from?.track?.id);
+    if (!pool.length) { a.used.clear(); pool = this.library().filter((t) => t.mix && !t.local && t.id !== from?.track?.id); }
+    if (!pool.length) return null;
+    if (!from?.track) return pool[Math.floor(Math.random() * pool.length)];
+    const cand = pool.map((t) => ({ qi: t.id, i: dj.info(t), t })), prev = dj.info(from.track);
+    const path = dj.planPath(prev, cand, 1);
+    return path.length ? pool.find((t) => t.id === path[0]) : pool[0];
+  }
+  async autoTick() {
+    const a = this.auto;
+    if (a.busy) return;
+    if ((a.state === 'cued' || a.state === 'mix') && a.plan) {                                  // a mix keeps its two decks, even when the crossfader makes the other one the louder
+      const A = this.decks[a.plan.Ai], B = this.decks[a.plan.Bi];
+      if (A.track && B.track) { this.autoRun(A, B, a.plan); return; }
+      a.state = 'idle'; a.plan = null;
+    }
+    const lv = this.live();
+    if (!lv) {
+      if (a.state === 'mix' || a.state === 'cued') { /* playing deck stopped by hand */ a.state = 'idle'; }
+      if (!this.decks.some((d) => d.playing) && a.state === 'idle' && performance.now() - (a.lastStart || 0) > 2500) {     // nothing is playing: start
+        a.lastStart = performance.now(); a.busy = true;
+        try {
+          let d = this.decks.find((x) => x.track && x.ready && x.el.currentTime < 1) || null;
+          if (!d) { const t = this.pickNext(null); if (!t) { a.busy = false; return; } a.used.add(t.id); await this.load(0, t, { src: 'auto' }); d = this.decks[0]; this.set(-1, 'xf', 0, { src: 'auto' }); }
+          this.set(-1, 'xf', d.i === 0 ? 0 : 1, { src: 'auto' });
+          this.set(d.i, 'vol', 1, { src: 'auto' });
+          this.play(d.i, { from: d.cue });
+        } finally { a.busy = false; }
+      }
+      return;
+    }
+    const idle = this.other(lv), m = lv.mix;
+    if (a.state === 'idle' && m) {
+      const left = (m.out || lv.dur) - lv.pos;
+      if (left < 55 && !idle.playing) {                                                    // line up the next song
+        a.busy = true;
+        try {
+          const t = this.pickNext(lv);
+          if (!t) { a.busy = false; return; }
+          a.used.add(t.id);
+          const ok = await this.load(idle.i, t, { src: 'auto' });
+          if (ok) { this.set(idle.i, 'vol', 1, { src: 'auto' }); a.state = 'cued'; a.plan = { ...this.autoPlan(lv, idle), Ai: lv.i, Bi: idle.i }; a.manual = new Set(); }
+        } finally { a.busy = false; }
+      }
+    } else if (a.state === 'idle' && !m && lv.dur && lv.dur - lv.pos < 14 && !idle.playing) {          // no beat data: a plain fade at the end
+      a.busy = true;
+      try { const t = this.pickNext(lv); if (t) { a.used.add(t.id); if (await this.load(idle.i, t, { src: 'auto' })) { a.state = 'cued'; a.plan = { ...this.autoPlan(lv, idle), Ai: lv.i, Bi: idle.i }; a.manual = new Set(); } } } finally { a.busy = false; }
+    }
+  }
+  /** numbers for one mix, in the same terms as the DJ engine: x = bars since the mix began (on the beat grid of the leaving song) */
+  autoPlan(A, B) {
+    const a = A.mix, b = B.mix, dur = A.dur;
+    const D = 10, startAt = Math.max(A.pos + 2, a ? Math.min(a.out + 2, dur - D - 1) : dur - D - 1);          // a plain fade starts where the outro does
+    const fade = (note) => ({ type: 'fade', D, startAt, note, synced: false });
+    if (!a || !b) return fade('no beat data');
+    const tempoA = a.bpm * A.baseRate, k = Math.round(Math.log2(tempoA / b.bpm)), f2 = Math.pow(2, k), be = b.bpm * f2;
+    if (Math.abs(tempoA / be - 1) > 0.1) return fade('tempos too far apart');
+    if (Math.min(a.ok ?? 0.7, b.ok ?? 0.7) < 0.35) return fade('beat grid unsure');
+    const gA = gridAt(a, a.out, dur), gB = gridAt(b, b.intro || 0, B.dur);
+    const rel = a.keyConf >= 0.5 && b.keyConf >= 0.5 ? camelotRelation(camelotOf(a.key), camelotOf(b.key)) : null;
+    const melodic = a.tk === 'm' || a.tk === 'e';
+    let sw = melodic ? 1 : 8, R = melodic ? 1 : 8;
+    if (!melodic && rel && rel.score < 0) { sw = 4; R = 4; }
+    const bar = 4 * gA.P, now = A.pos;
+    const firstB = Math.ceil(((0 - gB.o) / gB.P) / 4 - 1e-6) * 4, nSwapB = Math.max(firstB, Math.round((((b.intro || 0) - gB.o) / gB.P) / 4) * 4);
+    const dropB = (b.drops || []).find((x) => x > 12 * (240 / be));
+    let nSw = nSwapB;
+    if (melodic && dropB != null) { sw = 2; nSw = Math.round(((dropB - gB.o) / gB.P) / 4) * 4; }
+    else if (melodic) nSw = firstB + 4;
+    let startN = Math.round((a.out - gA.o) / gA.P / 4) * 4 - sw * 4;
+    const pre = melodic ? 12 : 6, ge = melodic ? 0 : 0.5 * sw;
+    while (gA.o + startN * gA.P < now + (pre + 1) * bar) startN += 4;                          // not enough time for the tempo glide: swap a bit later
+    const endBeat = (dur - 1 - gA.o) / gA.P;
+    while (startN + (sw + R) * 4 > endBeat && R > 1) R = Math.max(1, R - 4);
+    if (startN + (sw + 1) * 4 > endBeat) return fade('song too short to mix');
+    const nB0 = Math.max(nSw - (sw * 4) / f2, firstB);
+    return { type: melodic ? 'cut' : 'blend', synced: true, gA, gB, f2, k, T0: tempoA, T1: be, sw, R, L: sw + R, pre, ge, startN, nB0, glide: Math.abs(tempoA / be - 1) > 0.004, startedB: false, rel };
+  }
+  autoRun(A, B, pl) {
+    const a = this.auto;
+    if (!pl) { a.state = 'idle'; return; }
+    const man = (i, key) => a.manual.has(i + '.' + key);
+    const put = (i, key, v) => { if (!man(i, key)) this.set(i, key, v, { src: 'auto' }); };
+    const dirB = B.i === 1 ? 1 : 0;                                                         // crossfader position where B is alone
+    const xfAt = (u) => (dirB ? u : 1 - u);
+    if (!pl.synced) {                                                                       // plain fade: start B at its beginning and cross over
+      if (a.state === 'cued' && A.pos >= pl.startAt) { this.seek(B.i, B.cue, { quiet: true }); this.play(B.i, { from: B.cue }); a.state = 'mix'; pl.t0 = performance.now(); }
+      if (a.state === 'mix') {
+        const u = clamp((performance.now() - pl.t0) / (pl.D * 1000), 0, 1);
+        put(-1, 'xf', xfAt(ease(u)));
+        if (u >= 1) this.autoEnd(A, B);
+      }
+      return;
+    }
+    const beatA = A.beat(), x = ((A.pos - pl.gA.o) / pl.gA.P - pl.startN) / 4;
+    const g = pl.glide ? ease(clamp((x + pl.pre) / Math.max(0.25, pl.pre + pl.ge), 0, 1)) : 0;
+    if (x > -pl.pre && x < pl.L + 1 && pl.glide && !man(A.i, 'tempo')) {                    // the tempo glide: A drifts to the tempo of B before B is heard
+      const want = lerp(pl.T0, pl.T1, g) / A.mix.bpm, r = A.range < 0.16 ? (this.setRange(A.i, 0.16), 0.16) : A.range;
+      const v = clamp((want - 1) / r, -1, 1), rr = A.p.tempo;
+      this.set(A.i, 'tempo', rr + clamp(v - rr, -0.02, 0.02), { src: 'auto' });
+    }
+    if (a.state === 'cued' && x >= 0) {                                                     // the mix starts: B comes in on A's beat grid
+      const nB = pl.nB0 + (beatA - pl.startN) / pl.f2, want = pl.gB.o + nB * pl.gB.P;
+      this.set(-1, 'xf', xfAt(pl.type === 'cut' ? 0.5 : 0), { src: 'auto' });
+      this.set(B.i, 'lo', 0, { src: 'auto' }); this.set(B.i, 'filt', pl.type === 'cut' ? 0.8 : 0.78, { src: 'auto' });
+      B.sync = true; A.sync = false; this.lockRate(B, A);
+      this.seek(B.i, want + 0.05, { quiet: true });
+      this.play(B.i, { from: want + 0.05 });
+      a.state = 'mix'; pl.startedB = true; a.manual = new Set();
+      this.emit('auto');
+    }
+    if (a.state !== 'mix') return;
+    const { sw, L } = pl;
+    if (pl.type === 'cut') {
+      const cut = ramp(x, sw - 0.06, sw + 0.06);
+      put(-1, 'xf', xfAt(lerp(0.5, 1, cut)));
+      put(B.i, 'filt', lerp(0.8, 0.5, cut)); put(B.i, 'lo', lerp(0, 0.5, cut)); put(A.i, 'lo', lerp(0.5, 0, cut));
+      put(A.i, 'filt', lerp(0.5, 0.3, ramp(x, sw, sw + 0.7)));
+    } else {
+      const u = x < sw ? 0.5 * ramp(x, 0, sw) : 0.5 + 0.5 * ramp(x, sw, L);
+      put(-1, 'xf', xfAt(u));
+      const s = ramp(x, sw - 0.14, sw + 0.14);
+      put(B.i, 'lo', lerp(0, 0.5, s)); put(A.i, 'lo', lerp(0.5, 0, s));
+      put(B.i, 'filt', lerp(0.78, 0.5, ramp(x, sw * 0.25, sw))); put(A.i, 'filt', lerp(0.5, 0.3, ramp(x, sw, L)));
+    }
+    if (x >= L) this.autoEnd(A, B);
+  }
+  autoEnd(A, B) {
+    const a = this.auto;
+    A.sync = false; B.sync = false;
+    this.set(-1, 'xf', B.i === 1 ? 1 : 0, { src: 'auto' });
+    this.pause(A.i); this.unload(A.i);
+    this.set(A.i, 'tempo', 0, { src: 'auto' });
+    this.set(B.i, 'filt', 0.5, { src: 'auto' }); this.set(B.i, 'lo', 0.5, { src: 'auto' });
+    B.lockTrim = 0; B.lockRate = 1; B.p.tempo = 0; B.updateRate(); this.emit('param', { i: B.i, key: 'tempo', v: 0 });
+    a.state = 'idle'; a.plan = null;
+    this.emit('auto'); this.emit('state');
+  }
+}
+
