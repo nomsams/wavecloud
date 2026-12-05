@@ -105,6 +105,9 @@ export class DJ extends EventTarget {
     return true;
   }
 
+  /** Called inside a tap (Player.load / toggle): builds the two decks while the browser still lets audio start (iPhone is strict). */
+  prime() { if (this.mode !== 'off' && !this.ready && this.ensure()) this.start(); }
+
   setMode(mode) {
     if (mode === 'off') { this.stop(); this.mode = 'off'; Prefs.set('dj', 'off'); this.emitChange(); return true; }
     this.mode = mode; Prefs.set('dj', mode);
@@ -119,7 +122,9 @@ export class DJ extends EventTarget {
   stop() {
     clearInterval(this.timer); this.timer = null;
     this.cancel();
-    if (this.ready) { this.neutralize(); this.levNode.gain.setTargetAtTime(1, this.player.ctx.currentTime, 0.1); this.lev = 1; }
+    if (this.ready) {
+      const c = this.cur; if (c && !c.rateManual) { c.el.defaultPlaybackRate = 1; c.el.playbackRate = 1; }   // a song that was tempo-matched goes back to its own speed
+      this.neutralize(); this.levNode.gain.setTargetAtTime(1, this.player.ctx.currentTime, 0.1); this.lev = 1; }
   }
   /** Both decks to their resting state: the playing one open, the other silent. */
   neutralize() { this.decks.forEach((d, i) => d.reset(i === this.curIdx ? 1 : 0)); }
@@ -285,7 +290,7 @@ export class DJ extends EventTarget {
     const playing = p.playing;
     for (const d of [o, n]) {                                                                      // pause / resume both decks together
       if (!playing && !d.el.paused) d.el.pause();
-      else if (playing && d.el.paused && !d.el.ended && d.el.dataset.tid !== undefined) d.el.play().catch(() => {});
+      else if (playing && d.el.paused && !d.el.ended && d.el.hasAttribute('src')) d.el.play().catch(() => {});
     }
     if (!playing) return;
     if (tx.forceFinish) { this.finishNow(); return; }
@@ -338,23 +343,23 @@ export class DJ extends EventTarget {
     if (!tx) return;
     if (!tx.handed) this.handover();
     const { o, n } = tx;
-    o.el.pause(); o.el.removeAttribute('src'); delete o.el.dataset.tid; o.el.load();
-    o.reset(0);
+    o.el.pause(); o.el.removeAttribute('src'); delete o.el.dataset.tid; o.el.defaultPlaybackRate = 1; o.el.load();   // (a new song loaded into it later must start at normal speed)
+    o.reset(0); o.rateManual = false; n.rateManual = false; n.el.defaultPlaybackRate = 1;
     n.p = { ...neutral(), trim: n.p.trim }; n.manual.clear(); n.apply(0.2);
     this.tx = null; this.plan = null; this.ref = this.rms || this.ref;
     this.emitChange();
   }
-  finishNow() { const tx = this.tx; if (tx) { if (!tx.handed) this.handover(); this.tx.o.cfFast = true; this.finish(); } }
+  finishNow() { if (this.tx) this.finish(); }
   /** The user changed song or seeked away: stop the incoming deck and put everything back. */
   abort() {
     const tx = this.tx;
     if (!tx) return;
-    tx.n.el.pause(); tx.n.el.removeAttribute('src'); delete tx.n.el.dataset.tid; tx.n.el.load();
+    tx.n.el.pause(); tx.n.el.removeAttribute('src'); delete tx.n.el.dataset.tid; tx.n.el.defaultPlaybackRate = 1; tx.n.el.load();
     this.tx = null; this.plan = null;
     this.neutralize();
     this.emitChange();
   }
-  cancel() { if (this.tx && !this.tx.handed) this.abort(); else if (this.tx) this.finish(); this.plan = null; this.lastOrderFor = null; this.failFor = null; if (this.ready) { const n = this.idle; if (n && !n.el.paused) { n.el.pause(); } } }
+  cancel() { for (const d of this.decks) d.rateManual = false; if (this.tx && !this.tx.handed) this.abort(); else if (this.tx) this.finish(); this.plan = null; this.lastOrderFor = null; this.failFor = null; if (this.ready) { const n = this.idle; if (n && !n.el.paused) { n.el.pause(); } } }
 
   /** "Next" while DJ mode is on: a short beat-synced transition at the next bar line. Pressing it again during the mix finishes it. */
   mixNext() {

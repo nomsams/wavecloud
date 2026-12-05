@@ -211,6 +211,7 @@ export class Player extends EventTarget {
     let started = null;
     if (autoplay) {
       if (this.fxWanted) this.ensureGraph();
+      this.dj?.prime();
       started = a.play();
     }
     if (offlineBlob) this.onError();      // goes straight to the stored copy
@@ -300,6 +301,7 @@ export class Player extends EventTarget {
     if (!this.track) return;
     if (this.audio.paused || this.audio.ended) {
       if (this.fxWanted) this.ensureGraph();
+      this.dj?.prime();
       this.ctx?.resume?.();
       try { await this.audio.play(); }
       catch (e) {
@@ -339,7 +341,7 @@ export class Player extends EventTarget {
     this.sleepMode = mode || null;
     this.sleepEnd = mode === 'time' ? Date.now() + minutes * 60000 : 0;
     this._sleepSec = -1;
-    this.audio.volume = Prefs.get('volume');          // undo a fade that was under way
+    for (const a of this.decks) a.volume = Prefs.get('volume');          // undo a fade that was under way
     if (this.sleepMode === 'time') this._sleepTimer = setInterval(() => this.sleepTick(), 500);
     this.emit('sleep');
   }
@@ -347,7 +349,7 @@ export class Player extends EventTarget {
     if (this.sleepMode !== 'time') return;
     const left = this.sleepEnd - Date.now();
     if (left <= 0) { this.pause(); this.setSleep(null); toast('Sleep timer: good night'); return; }
-    if (left < 20000 && this.playing) this.audio.volume = clamp(Prefs.get('volume') * (left / 20000), 0, 1);   // iPhones ignore this (fixed volume)
+    if (left < 20000 && this.playing) { const v = clamp(Prefs.get('volume') * (left / 20000), 0, 1); for (const a of this.decks) a.volume = v; }   // iPhones ignore this (fixed volume)
     const s = Math.ceil(left / 1000);
     if (s !== this._sleepSec) { this._sleepSec = s; this.emit('sleep'); }
   }

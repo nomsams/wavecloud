@@ -200,6 +200,7 @@ http.createServer(async (req, res) => {
       const ext = (q('ext') || 'jpg').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'jpg';
       const orig = q('orig') || 'artwork';
       const body = await readBody(req);
+      if (!body.length) throw new Error('empty picture');
       const dir = artDir(file), reg = loadRegistry();
       fs.mkdirSync(dir, { recursive: true });
       if (mode === 'replace') { for (const n of listArt(file)) fs.rmSync(path.join(dir, n)); forget(reg, file); }
@@ -234,7 +235,7 @@ http.createServer(async (req, res) => {
       const st = await run('git', ['status', '--porcelain', '--', 'songs']);
       if (!st.log.trim()) return json(res, 200, { ok: true, log: 'Nothing changed since the last publish.' });
       const n = st.log.trim().split('\n').length;
-      const c = await run('git', ['commit', '-m', `Update song info and artwork (${n} file${n === 1 ? '' : 's'}) from the CMS`]);
+      const c = await run('git', ['commit', '-m', `Update song info and artwork (${n} file${n === 1 ? '' : 's'}) from the CMS`, '--', 'songs']);
       if (c.code !== 0) return json(res, 200, { ok: false, log: c.log });
       const p = await run('git', ['push', 'origin', 'HEAD']);
       return json(res, 200, { ok: p.code === 0, log: (p.log || '').split('\n').slice(-4).join('\n') });

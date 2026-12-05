@@ -9,6 +9,7 @@ import { CONFIG, MIME } from './config.js';
 import { AudioCache, Prefs, Durations, idbGet, idbSet } from './store.js';
 import { computePeaks, peakCount } from './peaks.js';
 import { decodeWC } from './wcdata.js';
+import { computeMix } from './mixinfo.js';
 
 const MAX_SPECTRA = 6;   // spectrograms kept in memory (each ~100-300 KB)
 
@@ -27,7 +28,7 @@ export class Loader extends EventTarget {
   isCached(track) { return AudioCache.has(track.url); }
   emit(name, detail) { this.dispatchEvent(new CustomEvent(name, { detail })); }
   mime(track) { return MIME[track.ext] || 'audio/mpeg'; }
-  key(track) { return `${track.id}:${track.size || 0}:v3`; }
+  key(track) { return `${track.id}:${track.size || 0}:v4`; }
 
   /** Blob URL for a cached track (the Blob stays backed by the browser's storage), or null if it has to be streamed. */
   async cachedBlobUrl(track) {
@@ -92,6 +93,7 @@ export class Loader extends EventTarget {
         if (stored.peaks) this.setPeaks(track, stored.peaks, stored.duration);
         if (stored.spectro) this.rememberSpectro(track.id, stored.spectro);
         if (stored.bpm) { track.bpm = stored.bpm; track.beatOffset = stored.beatOffset; }
+        if (stored.mix) track.mix = stored.mix;
         if (!spectro || stored.spectro) return stored;
       }
       if (!spectro && this.peaks(track)) return { peaks: this.peaks(track), duration: track.duration };
@@ -104,7 +106,10 @@ export class Loader extends EventTarget {
       const peaks = computePeaks(mono.samples, peakCount(mono.duration));
       this.setPeaks(track, peaks, mono.duration);
       const a = await this.runAnalysis(track, mono.samples, mono.rate).catch(() => null);
-      const result = { peaks, duration: mono.duration, spectro: a?.spectro || null, bpm: a?.bpm || 0, beatOffset: a?.beatOffset || 0 };
+      // the same beat grid / drops / key data the build precomputes, so DJ mode also works for these songs
+      const mix = a ? computeMix({ bpm: a.bpm, beatOffset: a.beatOffset, bpmConf: a.bpmConf, key: a.key.name, keyConf: a.key.conf, rmsDb: a.rmsDb }, a.spectro, mono.duration) : null;
+      const result = { peaks, duration: mono.duration, spectro: a?.spectro || null, bpm: a?.bpm || 0, beatOffset: a?.beatOffset || 0, mix };
+      if (mix) track.mix = mix;
       if (a) { this.rememberSpectro(track.id, a.spectro); track.bpm = a.bpm; track.beatOffset = a.beatOffset; track.keyName = a.key.name; }
       this.progress.delete(track.id);
       await idbSet(this.key(track), result);
