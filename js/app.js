@@ -112,7 +112,7 @@ function cardHTML(t, opts = {}) {
 }
 const listHTML = (tracks, empty = 'Nothing here yet.', opts = {}) =>
   tracks.length ? `<div class="list">${tracks.map((t, i) => cardHTML(t, { ...opts, first: i === 0, last: i === tracks.length - 1 })).join('')}</div>` : `<p class="empty-note">${esc(empty)}</p>`;
-const tileHTML = (t) => `<button class="tile" data-act="play-card" data-id="${esc(t.id)}">${coverHTML(t)}<b>${esc(t.title)}</b><span>${esc(t.artist || '')}</span></button>`;
+const tileHTML = (t) => `<button class="tile" data-act="play-card" data-id="${esc(t.id)}">${coverHTML(t)}<b>${esc(t.title)}</b><span class="t-artist">${esc(t.artist || '')}</span></button>`;
 const head = (title, sub = '', actions = '') => `<div class="page-head"><div><h1>${esc(title)}</h1>${sub ? `<p class="sub">${esc(sub)}</p>` : ''}</div><div class="head-actions">${actions}</div></div>`;
 const playButtons = `<button class="btn primary" data-act="play-all">${I.play}<span>Play</span></button><button class="btn" data-act="shuffle-all">${I.shuffle}<span>Shuffle</span></button><button class="btn" data-act="save-offline" title="Save these tracks on this device so they play without internet">${I.download}<span>Offline</span></button>`;
 

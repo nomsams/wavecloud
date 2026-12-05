@@ -69,8 +69,11 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
     the controller's `js/ctl-engine.js` (`autoCurves`) maps them to its knobs (dB to EQ knob, hp / lp to the single FILTER knob, the two channel gains to one crossfader position).
     The controller adds the tape stop for songs that cannot be tempo matched.
   - **Platter display**: each jog wheel carries a canvas with a song ring (progress, parts, cues, loop), beat dots, BPM, key and time. **÷2 / ×2** rescale the grid tempo.
-    **Fine search**: dragging on a waveform or its overview strip moves the song by the distance dragged at the current magnification; holding still lets the magnification grow
-    (the finger speed decides), moving fast or letting go brings it back.
+    **Fine search**: dragging on a waveform or its overview strip moves the song by the distance dragged at the current magnification. Normal scrubbing never magnifies: the finger has to
+    rest (or crawl below about 28 design units/s) for `FS_DWELL` = 0.45 s, a small ring fills in the corner, then the magnification
+    grows over `FS_RAMP` = 0.9 s (equal steps on a log scale, up to ×10 on the waveform, ×25 on the strip). Speed is measured over 90 ms
+    windows so the jitter of a resting thumb does not count; going faster than `FS_LEAVE` ends it and the dwell starts over.
+    The constants are at the top of `js/ctl-ui.js`.
   - **Transition toolbox** (controller AUTO and the player's Auto-DJ): bass swap with jerks (`js/jerks.js`), echo-out (a feedback delay at a dotted eighth per deck, fed after the EQ and returned
     straight to the bus so the tail outlives the fader), tape stop (controller only: `playbackRate` ramps down with `preservesPitch` off, used when the tempos cannot be matched),
     resonant filter sweeps (the biquad Q grows towards the ends), and a mix length from the sections (shorter of outro and intro: 4 / 8 / 16 bars, the idea of Mixxx's AutoDJ).
@@ -163,6 +166,11 @@ Artwork (any of these):
 | `Artist - Title.jpg` next to the song | cover |
 | `cover.jpg` / `folder.jpg` in the folder | cover |
 | `Artist - Title.art/` folder with `01-a.jpg`, `02-b.jpg` … | first = cover, all of them crossfade along the track in order |
+
+A song without artwork gets a **generated cover** (`js/art.js`): four glowing colour blobs on a dark base. Colours are chosen in OKLCH (perceptually
+uniform, so no blob outshines another) along a colour-harmony scheme (analogous, split-complementary, triad, complement); the base hue comes from the
+artist, so one artist's songs look related, the track id only nudges it and places the blobs (golden-ratio spread). Deterministic: the same song always
+gets the same cover, also for the lock screen (`artDataURL`).
 
 ### Pairing app (songs ↔ artwork by file dates)
 

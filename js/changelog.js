@@ -2,6 +2,14 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.1.0', date: '2026-12-06', title: 'Generated covers, tidy tiles, calmer fine search',
+    items: [
+      'Songs without cover art now get a generated cover: four soft glowing colours on a dark base, no more plain letter. The colours are picked in a perceptual colour space (OKLCH) so none of them shouts, and follow a colour-harmony scheme. The hue comes from the artist, so the songs of one artist look related. The same song always gets the same cover, also on the lock screen.',
+      'Fixed the Recently played tiles: the letter of a cover without art and the artist line were styled like the text under the tile, so they jumped to the top left corner and looked pulled up. The artist now sits neatly under the title.',
+      'DJ controller fine search: the magnification no longer starts while you are scrubbing through a song. You have to rest your finger for about half a second (a small ring fills in the corner), then it zooms in smoothly (10 times on the waveform, 25 times on the overview strip at most). Speeding up again ends it and you have to rest again.',
+    ],
+  },
+  {
     v: '3.0.0', date: '2026-12-05', title: 'One Auto-DJ for the player and the controller',
     items: [
       'The Auto-DJ of the player (DJ mode) and AUTO on the DJ controller are now the same brain with two faces: the same planner decides how two songs are mixed and the same curves move the EQ, filter and fader. The player moves audio nodes, the controller moves its knobs. Every improvement now reaches both.',

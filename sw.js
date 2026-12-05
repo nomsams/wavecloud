@@ -7,7 +7,7 @@
 //    everything else goes straight to the network.
 //  - periodic background sync (installed Chrome on Android): looks for tracks you have not seen yet, puts a number on
 //    the app icon and (if you allowed it) shows a notification. No push server involved.
-const VERSION = 'wavecloud-shell-v23';
+const VERSION = 'wavecloud-shell-v24';
 const AUDIO_CACHE = 'wavecloud-audio-v1';
 const META_CACHE = 'wavecloud-meta-v1';      // the page writes "__seen" (the tracks it has shown you), this worker writes "__notified"
 const PERIODIC_TAG = 'wavecloud-new-tracks';

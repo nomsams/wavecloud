@@ -126,6 +126,8 @@ export function initController({ player, loader, library, dj }) {
 
   // ------------------------------------------------------------------ touch handling (every finger is its own pointer)
   const touches = new Map();
+  const FS_SLOW = 28, FS_LEAVE = 260, FS_DWELL = 0.45, FS_RAMP = 0.9;                              // fine search: resting speed (design units/s), speed that ends it, seconds to rest before it starts, seconds to reach full magnification
+  const fsWait = [0, 0];                                                                         // 0..1: how far the resting finger is from starting the magnification
   const zf = [1, 1], zmode = ['', ''], zAnchor = [{ t: 0, fx: 0 }, { t: 0, fx: 0 }];                // magnification while a finger holds still on a waveform / the overview strip (1 = normal)
   const waveTouch = (d) => { for (const t of touches.values()) if (t.kind === 'wave' && t.d === d && t.moved && !t.pinch) return t; return null; };
   const pinch = new Map();                                                                 // pointerId -> what it is doing
@@ -190,7 +192,7 @@ export function initController({ player, loader, library, dj }) {
       const pn = pinch.get(tc.d);
       if (tc.pinch) { if (pn && pn.a.pinch && pn.b.pinch) wz[tc.d] = clamp(pn.w0 * pn.dist0 / (Math.hypot(pn.a.px - pn.b.px, pn.a.py - pn.b.py) || 1), 1.2, 40); return; }
       const nowM = performance.now();
-      tc.vel += ((Math.abs(e.clientX - tc.lastX) / Math.max(1, nowM - tc.lastT)) * 1000 / px() - tc.vel) * 0.5; tc.lastX = e.clientX; tc.lastT = nowM;       // how fast the finger moves (design units / s)
+      if (nowM - tc.lastT >= 90) { tc.vel = (Math.abs(e.clientX - tc.lastX) / (nowM - tc.lastT)) * 1000 / px(); tc.lastX = e.clientX; tc.lastT = nowM; }       // how fast the finger moves (design units / s), measured over ~90 ms so the jitter of a resting thumb does not count
       if (!tc.moved && Math.abs(dx) < 4 * px()) return;
       if (!tc.moved) { tc.moved = true; if (tc.wasPlaying) eng.pause(tc.d); }
       const dur = dk.dur || 1, mv = e.clientX - tc.ax; tc.ax = e.clientX;
@@ -286,11 +288,18 @@ export function initController({ player, loader, library, dj }) {
       let tgt = 1;
       if (ft) {
         ft.vel *= Math.exp(-dtF / 0.15);
-        const mn = ft.over ? 0.04 : 0.1;
-        tgt = mn + (1 - mn) * clamp((ft.vel - 30) / 270, 0, 1);
+        const mn = ft.over ? 0.04 : 0.1, deep = zf[d.i] < 0.9;
+        // only a finger that rests (or crawls) for FS_DWELL seconds magnifies, so scrubbing through a song at normal speed never starts it;
+        // once magnified it stays while the finger crawls, and falls back (and has to dwell again) when it speeds up
+        if (ft.vel < FS_SLOW) ft.dwell = (ft.dwell || 0) + dtF; else if (ft.vel > (deep ? FS_LEAVE : FS_SLOW)) ft.dwell = 0;
+        let g = clamp(((ft.dwell || 0) - FS_DWELL) / FS_RAMP, 0, 1); g = g * g * (3 - 2 * g);                // 0 → 1 eased
+        g *= 1 - clamp((ft.vel - FS_SLOW) / (FS_LEAVE - FS_SLOW), 0, 1);                                   // crawling a little: only partly
+        fsWait[d.i] = ft.vel < FS_SLOW && !deep ? clamp((ft.dwell || 0) / (FS_DWELL + 0.15), 0, 1) : 0;
+        tgt = Math.pow(mn, g);                                                                           // magnification steps are equal on a log scale: ×1 → ×10 feels even
         zmode[d.i] = ft.over ? 'o' : 'w'; zAnchor[d.i] = { t: ft.to, fx: clamp((ft.px - ft.left) / ft.w, 0, 1) };
       }
-      zf[d.i] += (tgt - zf[d.i]) * (1 - Math.exp(-dtF / (tgt < zf[d.i] ? 0.5 : 0.18)));
+      if (!ft) fsWait[d.i] = 0;
+      zf[d.i] += (tgt - zf[d.i]) * (1 - Math.exp(-dtF / (tgt < zf[d.i] ? 0.12 : 0.2)));
       if (!ft && zf[d.i] > 0.995) { zf[d.i] = 1; zmode[d.i] = ''; }
       drawWave(d); drawJog(d);
       const jog = stage.querySelector(`.c-jog[data-d="${d.i}"]`);
@@ -459,6 +468,9 @@ export function initController({ player, loader, library, dj }) {
     }
     d.hot.forEach((t, n) => { if (t != null) { c.fillStyle = HOT[n]; c.fillRect(ox(t), oy, 2 * r, oh); } });
     c.fillStyle = '#fff'; c.fillRect(ox(p) - r, oy - r, 2 * r, oh + 2 * r);
+    if (fsWait[d.i] > 0.02 && zf[d.i] >= 0.9) {                                                // the finger is resting: a little ring fills up before the magnification starts
+      c.strokeStyle = '#ffd24a'; c.lineWidth = 2 * r; c.globalAlpha = 0.85; c.beginPath(); c.arc(w - 12 * r, top + 12 * r, 6 * r, -Math.PI / 2, -Math.PI / 2 + TAU * fsWait[d.i]); c.stroke(); c.globalAlpha = 1;
+    }
     if (zf[d.i] < 0.9) {                                                                       // the magnification
       c.font = '700 ' + (9 * r) + 'px sans-serif'; c.textAlign = 'right'; c.textBaseline = 'top'; c.fillStyle = '#ffd24a';
       c.fillText('×' + Math.round(1 / zf[d.i]) + (zmode[d.i] === 'o' ? '  FINE SEARCH' : '  FINE'), w - 4 * r, top + 5 * r); c.textAlign = 'left'; c.textBaseline = 'alphabetic';
