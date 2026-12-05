@@ -16,12 +16,22 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
 - **DJ mode** (the *DJ* tab in the full player, or *Settings → DJ mode*): the next song is lined up on a second deck and mixed in
   on the beat while the current one plays. Two decks, each with tempo, high-pass, low / mid / high, low-pass and volume, plus a crossfader;
   the sliders move by themselves while a mix runs and can be grabbed any time, and the *Next* button becomes a quick synced cut.
-  - **Smooth**: tempo-matched (pitch preserved) crossfade with the beats lined up.
-  - **Full DJ**: the second song comes in on the highs with its bass cut, the fader rises slowly while the first song dips a little, then
-    a **bass swap** on a bar line (first song's lows out, second song's in) and the first song fades out. If the next song has a drop,
+  - **Smooth**: tempo-matched (pitch preserved) crossfade with the beats lined up, 16 bars long, centred on the start of the outro.
+  - **Full DJ**: a long (up to 32 bars, about 45 s) phrase-aligned blend: the second song comes in on the highs with its bass cut, the
+    fader rises slowly while the first song dips a little, then a **bass swap** exactly where the first song's outro starts (the second
+    song is cued so that its intro ends right there) and the first song fades out. If the next song has a drop,
     its pre-drop plays under the outgoing song and the **drops are switched**; clashing keys get a short cut instead of a long blend.
-    **Auto-DJ order** picks the next song from your queue by Camelot key (same key, ±1 = energy up/down, relative major/minor),
-    close tempo (half / double time counts) and an energy arc that builds up and comes back down.
+    **Auto-DJ order** plans the next 8 songs of your queue as one path around the Camelot wheel / circle of fifths (a beam search over
+    key: same, ±1 = a fifth up / down, relative major / minor, +2 boost; close tempo, half / double time counts; and an energy arc that
+    builds up and comes back down). The console shows the planned songs with their key and tempo.
+  - **Tempo and sync**: both songs follow one shared tempo that glides smoothly (S curve) from the first song's tempo to the second's own,
+    so the second song arrives at its natural speed and never has to be sped back up. The beat grid is fitted at build time (tempo to
+    0.001 BPM, separate phase near the start and the end of every song) and the second deck is phase-locked to the first one's beats
+    (smoothed PI controller, at most 2 % speed trim; the console shows the live error, typically a few ms). A song that is still off
+    its own speed (after a quick *Next*) glides back over 15-60 seconds.
+  - **Next / lock screen**: *Next* starts a 2-bar synced blend on the next beat and switches the screen and lock-screen info at once.
+    The mix clock runs in a worker so it keeps going with the screen off, and phones that only load the metadata of the second deck
+    are handled (it joins at the right place in the bar). If the blend cannot start within 4 s the app just skips normally.
   - A **master level tracker** remembers how loud the music was before a mix and holds the sum of both songs at that level (plus a
     limiter and loudness matching of the two songs), so two songs adding up never cause a volume jump.
   - Everything is worked out beforehand: the build stores beat grid, bar line, intro / outro, drops, energy, loudness and key per song

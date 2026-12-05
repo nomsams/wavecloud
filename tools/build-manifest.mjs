@@ -162,7 +162,7 @@ function findArtworks(file) {
 // Everything heavy is computed HERE, once, and saved next to the song as "<song>.wcdata" (waveform, spectrogram,
 // BPM + beat grid, key). The app downloads that small file lazily instead of decoding the song on the phone.
 // Files are reused as long as the audio file size is unchanged; commit them so CI doesn't have to recompute.
-const ANALYSIS = 2;   // bump when the analysis changes: older .wcdata files are then recomputed (2 = tempo octave check + loudness)
+const ANALYSIS = 3;   // bump when the analysis changes: older .wcdata files are then recomputed (2 = tempo octave check + loudness, 3 = fitted beat grid)
 async function wcFor(file, size) {
   const p = file + '.wcdata';
   if (fs.existsSync(p)) {
@@ -172,7 +172,7 @@ async function wcFor(file, size) {
   if (!pcm) return null;
   const a = analyzeAudio(pcm.samples, pcm.rate);
   const peaks = computePeaks(pcm.samples, peakCount(a.duration));
-  const header = { size, an: ANALYSIS, duration: a.duration, bpm: a.bpm, beatOffset: a.beatOffset, bpmConf: a.bpmConf, key: a.key.name, keyIdx: a.key.idx, keyConf: a.key.conf, rmsDb: a.rmsDb };
+  const header = { size, an: ANALYSIS, duration: a.duration, bpm: a.bpm, beatOffset: a.beatOffset, bpmConf: a.bpmConf, dIn: a.dIn, dOut: a.dOut, gridMs: a.gridMs, key: a.key.name, keyIdx: a.key.idx, keyConf: a.key.conf, rmsDb: a.rmsDb };
   fs.writeFileSync(p, await encodeWC({ header, peaks, spectro: a.spectro }));
   return { header, peaks, spectro: a.spectro, fresh: true };
 }

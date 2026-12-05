@@ -2,7 +2,10 @@
 // songs/index.json as "mix"), so nothing has to be worked out while the music plays.
 //
 //   bpm, off     tempo and the time of a beat (beats at off + k * 60/bpm)
-//   bar0         time of a bar start ("the one"): the beat phase where the music changes most often
+//   bar0         time of a bar start ("the one"): the beat phase where the music changes most often. Bars are bar0 + n * 240 / bpm.
+//   dIn, dOut    how far the real beats sit from that grid near the start / near the end of the song (s); the first part of a song is
+//                lined up with bar0 + dIn, the last part with bar0 + dOut (a drummer or a tempo wobble moves the grid a little)
+//   res          how well one straight grid fits the whole song (ms; small = a steady machine tempo)
 //   intro        where the intro ends (the first full-bass bar, snapped to 4 bars)
 //   out          where the outro starts: the earliest sensible moment to start mixing out (snapped to 4 bars)
 //   drops        times where the bass comes crashing back after a quiet part (bar aligned)
@@ -91,7 +94,7 @@ export function computeMix(h, spectro, duration) {
   const energy = 0.5 * (sumT / n) + 0.3 * (sumL / n) + 0.2 * clamp((bpm - 90) / 90, 0, 1);   // raw; the app rescales it over the whole library
 
   return {
-    bpm: Math.round(bpm * 100) / 100, off: r3(t0), bar0: r3(bar0), conf: h.bpmConf || 0, down: r3(nov[phase] / mean4),
+    bpm: Math.round(bpm * 1000) / 1000, off: r3(t0), bar0: r3(bar0), dIn: r3(h.dIn || 0), dOut: r3(h.dOut || 0), res: h.gridMs ?? null, conf: h.bpmConf || 0, down: r3(nov[phase] / mean4),
     intro: r3(bar0 + i0 * bar), out: r3(bar0 + outBar * bar),
     drops: drops.slice(0, 6).map((b) => r3(bar0 + b * bar)), breaks: breaks.slice(0, 6).map((b) => r3(bar0 + b * bar)),
     energy: r3(energy), loud: h.rmsDb ?? null, key: h.key || '', keyConf: h.keyConf ?? 0,

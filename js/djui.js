@@ -4,6 +4,7 @@
 import { $, $$, fmtTime, clamp } from './util.js';
 import { drawWindowWave } from './waveform.js';
 import { camelotOf } from './util.js';
+import { camelotRelation } from './dj.js';
 
 // slider value <-> real value
 const EQ = { toVal: (s) => (s < 0 ? 40 * s : 6 * s), toSlider: (db) => (db < 0 ? db / 40 : db / 6) };
@@ -33,6 +34,7 @@ export function initDjUi({ dj, player, loader, stage, getTrack }) {
       <button class="btn small" id="djMix">Mix now</button>
     </div>
     <p class="dj-info" id="djInfo"></p>
+    <div class="dj-set" id="djSet" aria-label="Next songs, with key and tempo"></div>
     <div class="dj-decks">${deckHTML(0)}${deckHTML(1)}</div>
     <div class="dj-cf"><b>A</b><input type="range" id="djCf" min="0" max="1" step="0.005" aria-label="Crossfader"><b>B</b></div>`;
 
@@ -62,11 +64,27 @@ export function initDjUi({ dj, player, loader, stage, getTrack }) {
 
   function sync() {
     $$('#djMode [data-m]', panel).forEach((b) => b.classList.toggle('on', b.dataset.m === dj.mode));
-    $('#djOrder', panel).checked = dj.order; $('#djOrder', panel).disabled = dj.mode !== 'full';
+    $('#djOrder', panel).checked = dj.order; $('#djOrder', panel).disabled = dj.mode === 'off';
+    syncSet();
     $('#djMix', panel).disabled = dj.mode === 'off';
     $('#djInfo', panel).textContent = dj.mode === 'off' ? 'Turn on Smooth or Full DJ: the next song is lined up on the beat and mixed in while this one plays.' : dj.describe() || 'Waiting for the next song…';
     panel.classList.toggle('off', dj.mode === 'off');
   }
+  // the next songs along the circle of fifths: Camelot code (key) and tempo of each, with the step between them
+  let setKey = '';
+  function syncSet() {
+    const el = $('#djSet', panel), list = dj.mode === 'off' ? [] : dj.setList(6);
+    const key = list.map((x) => x.t.id).join();
+    if (key === setKey) return;
+    setKey = key;
+    el.innerHTML = list.map((x, i) => {
+      const prev = i ? list[i - 1] : { cam: player.track?.mix?.keyConf >= 0.5 ? camelotOf(player.track.mix.key) : '' };
+      const rel = prev.cam && x.cam ? camelotRelation(prev.cam, x.cam) : null;
+      return `<span class="dj-chip${rel && rel.score < 0 ? ' bad' : ''}" title="${x.t.title.replace(/"/g, '&quot;')}${rel ? ' · ' + rel.label : ''}"><b>${x.cam || '–'}</b> ${x.bpm || ''}<i>${(x.t.title || '').replace(/</g, '&lt;').slice(0, 22)}</i></span>`;
+    }).join('<em>›</em>');
+  }
+  player.addEventListener('queue', () => syncSet());
+  player.addEventListener('track', () => syncSet());
   dj.addEventListener('change', sync);
   sync();
 
@@ -74,6 +92,7 @@ export function initDjUi({ dj, player, loader, stage, getTrack }) {
   function frame() {
     if (!dj.ready) { for (const d of decks) { const t = d === decks[0] ? player.track : null; f(d, 'title').textContent = t ? t.title : '–'; } return; }
     const cur = dj.curIdx, tx = dj.tx;
+    if (tx) $('#djInfo', panel).textContent = dj.describe();
     decks.forEach((d, i) => {
       const deck = dj.decks[i], el = deck.el;
       const track = i === cur ? player.track : (tx && tx.n === deck ? tx.pl.B : getTrack(el.dataset.tid || '') || null);
@@ -89,7 +108,7 @@ export function initDjUi({ dj, player, loader, stage, getTrack }) {
       if (track && lane.clientWidth) {
         const peaks = loader.peaks(track), dur = el.duration || track.duration || 0, time = el.currentTime || 0;
         drawWindowWave(lane, peaks, time, dur, { windowSec: 10, barW: 2, gap: 1.5, played: i === cur ? '#fff' : 'rgba(255,255,255,.9)', unplayed: 'rgba(255,255,255,.4)' });
-        if (m) beatLines(lane, m, time, 10, rate);
+        if (m) beatLines(lane, m, time, 10, dur);
       } else if (lane.clientWidth) { const g = lane.getContext('2d'); g.clearRect(0, 0, lane.width, lane.height); }
       // sliders follow the automation (but not while a finger is on them)
       for (const n of KNOBS) {
@@ -108,14 +127,15 @@ export function initDjUi({ dj, player, loader, stage, getTrack }) {
 }
 
 /** Beat lines over a waveform lane (the playhead is the centre line). */
-function beatLines(canvas, m, time, windowSec, rate) {
+function beatLines(canvas, m, time, windowSec, dur) {
   const g = canvas.getContext('2d'), w = canvas.width, h = canvas.height, pps = w / windowSec, cx = w / 2, P = 60 / m.bpm;
   const t0 = time - cx / pps, t1 = time + (w - cx) / pps;
-  const k0 = Math.ceil((t0 - m.off) / P), k1 = Math.floor((t1 - m.off) / P);
+  const o = m.bar0 + ((time > dur * 0.5 ? m.dOut : m.dIn) || 0);          // the grid as fitted near this part of the song
+  const k0 = Math.ceil((t0 - o) / P), k1 = Math.floor((t1 - o) / P);
   g.save();
   for (let k = k0; k <= k1; k++) {
-    const t = m.off + k * P, x = Math.round(cx + (t - time) * pps);
-    const bar = Math.abs(((t - m.bar0) / (4 * P)) - Math.round((t - m.bar0) / (4 * P))) < 0.02;
+    const t = o + k * P, x = Math.round(cx + (t - time) * pps);
+    const bar = k % 4 === 0;
     g.fillStyle = bar ? 'rgba(255,85,0,.95)' : 'rgba(255,255,255,.28)';
     g.fillRect(x, bar ? 0 : h * 0.28, bar ? 2 : 1, bar ? h : h * 0.44);
   }

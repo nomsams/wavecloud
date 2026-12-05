@@ -177,7 +177,72 @@ export function rhythmPass(x, sr, onProgress, opts = {}) {
       if (s > bestScore) { bestScore = s; bestBpm = bpm; bestPhase = ph; }
     }
   }
-  return { bpm: Math.round(bestBpm * 100) / 100, beatOffset: Math.round(((bestPhase * hop + N / 2) / sr) * 1000) / 1000, bpmConf: Math.round((bestScore / (mean || 1)) * 100) / 100 };
+  // Fine grid: the search above is quantised (0.05 BPM, one frame of phase). A 0.03 BPM error is 0.25 s of drift by the end of a 5 minute
+  // song, which is what matters when two songs are lined up near the end of one and the start of the other. So fit the grid again:
+  // measure where the beats really fall in short segments (sub-frame), and fit a straight line through those phases (robust, weighted).
+  const g = fitGrid(env, fps, bestBpm, bestPhase, opts.debug2);
+  const toSec = (fr) => (fr * hop) / sr;
+  return {
+    bpm: Math.round(g.bpm * 1000) / 1000, beatOffset: Math.round((toSec(g.phase) + N / 2 / sr) * 1000) / 1000, bpmConf: Math.round((bestScore / (mean || 1)) * 100) / 100,
+    dIn: Math.round(toSec(g.dIn) * 1000) / 1000, dOut: Math.round(toSec(g.dOut) * 1000) / 1000, gridMs: Math.round(toSec(g.resid) * 10000) / 10,
+  };
+}
+
+/** Beat grid refinement (see rhythmPass). Frames are the unit of time; returns bpm, phase (frames), the local phase shifts near the start / end of the song and the residual. */
+function fitGrid(env, fps, bpm, phase0, dbg) {
+  const frames = env.length, P0 = (60 * fps) / bpm;
+  const at = (t) => { const i = Math.floor(t); if (i < 0 || i >= frames - 1) return 0; const f = t - i; return env[i] * (1 - f) + env[i + 1] * f; };
+  const SEG = 16, STEP = 0.1, range = 0.42 * P0;
+  /** phases (frames, relative to the grid given by P and ph) of every segment of 16 beats that has a clear pulse */
+  const measure = (P, ph, from = 0, to = frames) => {
+    const pts = [];
+    const k0 = Math.max(0, Math.ceil((from - ph) / P)), k1 = Math.floor((to - ph) / P);
+    for (let k = k0; k + SEG <= k1; k += SEG / 2) {
+      let best = -1, bd = 0, sum = 0, n = 0;
+      const sc = [];
+      for (let d = -range; d <= range; d += STEP) {
+        let s = 0;
+        for (let j = 0; j < SEG; j++) s += at(ph + (k + j) * P + d);
+        sc.push(s); sum += s; n++;
+        if (s > best) { best = s; bd = d; }
+      }
+      const i = Math.round((bd + range) / STEP), a = sc[i - 1], b = sc[i], c = sc[i + 1];
+      if (a !== undefined && c !== undefined && a - 2 * b + c < 0) bd += (0.5 * (a - c) / (a - 2 * b + c)) * STEP;
+      const strength = best / ((sum / n) || 1);
+      pts.push({ t: ph + (k + SEG / 2) * P, d: bd, w: Math.max(0, strength - 1.15) * best, at: k });
+    }
+    return pts;
+  };
+  const rms = (pts) => { let s = 0, w = 0; for (const p of pts) { s += p.w * p.d * p.d; w += p.w; } return w ? Math.sqrt(s / w) : 0; };
+  let P = P0, ph = phase0, pts = measure(P, ph);
+  const first = rms(pts);
+  for (let round = 0; round < 3 && pts.length >= 6; round++) {
+    // weighted least squares line d = a + b * t, dropping outliers (breakdowns, tempo changes) between rounds
+    let use = pts.filter((p) => p.w > 0);
+    let a = 0, b = 0;
+    for (let it = 0; it < 4 && use.length >= 4; it++) {
+      let sw = 0, st = 0, sd = 0, stt = 0, std = 0;
+      for (const p of use) { sw += p.w; st += p.w * p.t; sd += p.w * p.d; stt += p.w * p.t * p.t; std += p.w * p.t * p.d; }
+      const den = sw * stt - st * st;
+      b = den ? (sw * std - st * sd) / den : 0; a = (sd - b * st) / sw;
+      const res = use.map((p) => Math.abs(p.d - (a + b * p.t))).sort((x, y) => x - y), mad = res[Math.floor(res.length / 2)] || 0.01;
+      use = use.filter((p) => Math.abs(p.d - (a + b * p.t)) <= Math.max(2.5 * mad, 0.15));
+    }
+    P = P * (1 + b); ph = ph + a + b * ph;
+    pts = measure(P, ph);
+  }
+  const resid = rms(pts);
+  // local phase near the start and the end (a live drummer or a tempo wobble makes the global line wrong there)
+  const local = (from, to) => {
+    const p = measure(P, ph, from, to).filter((x) => x.w > 0);
+    if (!p.length) return 0;
+    let s = 0, w = 0; for (const x of p) { s += x.w * x.d; w += x.w; }
+    return s / w;
+  };
+  const span = 90 * fps;
+  const dIn = local(0, span), dOut = local(frames - span, frames);
+  if (dbg) dbg.push({ first: first / fps * 1000, resid: resid / fps * 1000, bpm0: bpm, bpm: (60 * fps) / P });
+  return { bpm: (60 * fps) / P, phase: ph - Math.floor(ph / P) * P, resid, dIn, dOut };
 }
 
 /** Average level in dBFS of everything louder than -50 dB (so silence and fade tails do not drag it down). */
@@ -198,5 +263,5 @@ export function analyzeAudio(x, sr, { cols, rows = 64, onProgress } = {}) {
   cols = cols || Math.max(400, Math.min(4800, Math.round(duration * 10)));
   const s = spectrogramPass(x, sr, cols, rows, onProgress);
   const r = rhythmPass(x, sr, onProgress);
-  return { duration: Math.round(duration * 100) / 100, spectro: s.spectro, key: s.key, bpm: r.bpm, beatOffset: r.beatOffset, bpmConf: r.bpmConf, rmsDb: loudnessDb(x, sr) };
+  return { duration: Math.round(duration * 100) / 100, spectro: s.spectro, key: s.key, bpm: r.bpm, beatOffset: r.beatOffset, bpmConf: r.bpmConf, dIn: r.dIn, dOut: r.dOut, gridMs: r.gridMs, rmsDb: loudnessDb(x, sr) };
 }

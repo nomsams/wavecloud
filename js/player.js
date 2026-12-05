@@ -222,6 +222,7 @@ export class Player extends EventTarget {
         if (e.name === 'NotAllowedError') { this.loading = false; this.emit('state'); toast('Tap play to start'); }
         else if (e.name !== 'AbortError' && e.name !== 'NotSupportedError') { this.loading = false; this.emit('state'); }   // NotSupportedError is reported by the error handler
       }
+      if (token === this.token && autoplay && document.hidden && a.paused && !a.error) a.play().catch(() => {});   // started from the lock screen: try once more
       if (token === this.token) { this.pushRecent(track); this.background(token, cached); }
     }
   }
