@@ -37,8 +37,6 @@ function normalize(raw) {
     tags: raw.tags || [],
     artworkUrls: (raw.artworks || []).map((a) => new URL(encPath(a), base).href),
     peaks: peaksFromB64(raw.peaks),
-    coverFile: raw.cover || '',                              // repo-relative paths (used when editing artwork)
-    artFiles: raw.artworks || (raw.cover ? [raw.cover] : []),
   };
   return t;
 }
@@ -50,7 +48,7 @@ async function fromManifest() {
   return (j.tracks || []).map(normalize);
 }
 
-export function detectRepo() {
+function detectRepo() {
   const g = CONFIG.github;
   if (g.owner && g.repo) return { owner: g.owner, repo: g.repo };
   const m = location.hostname.match(/^(.+)\.github\.io$/);

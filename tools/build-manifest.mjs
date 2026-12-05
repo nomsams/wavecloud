@@ -217,7 +217,7 @@ for (const file of files) {
     title: side.title || meta.title || fromName.title,
     artist: side.artist !== undefined ? side.artist : (meta.artist || fromName.artist),
     tags: side.tags && side.tags.length ? side.tags : undefined,
-    album: side.album !== undefined ? side.album : side.scrambled ? '' : (meta.album || ''),
+    album: side.scrambled ? '' : (meta.album || ''),
     folder: dir === '.' ? '' : dir,
     duration: duration ? Math.round(duration * 100) / 100 : 0,
     size: fs.statSync(file).size,
