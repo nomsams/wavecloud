@@ -406,6 +406,15 @@ export class Controller extends EventTarget {
     this.setGrid(d, d.mix.bpm, g.o + dt);
     return d.gridShift;
   }
+  /** ÷2 / ×2: the grid is twice as slow / fast (a song read as 88 that is really 176); the bar lines stay where they are */
+  scaleBpm(i, k) {
+    const d = this.decks[i];
+    if (!d?.track || !d.mix) { if (d?.track) toast('Tap the tempo first (TAP) or load a song with beat data', 2000); return null; }
+    const bpm = Math.round(d.mix.bpm * k * 100) / 100;
+    if (bpm < 40 || bpm > 260) { toast('That tempo is out of range', 1400); return null; }
+    this.setGrid(d, bpm, gridAt(d.mix, d.pos, d.dur).o);
+    return bpm;
+  }
   /** BPM - / +: change the tempo of the grid by a tenth of a BPM, keeping the beat under the playhead */
   adjustBpm(i, delta) {
     const d = this.decks[i];

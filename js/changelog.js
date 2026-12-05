@@ -2,6 +2,14 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '2.9.0', date: '2026-12-05', title: 'DJ controller: platter display, half / double, fine search',
+    items: [
+      'The platters show what is going on, like Serato: a ring around the platter is the whole song (played part lit, the parts of the song in colour on the outside, hot cues and the cue point as ticks, a loop as a green arc, a white dot at the playhead), and in the middle the tempo, key, the four beats of the bar (the downbeat in orange), the time played and the time left. The ring glows on every beat.',
+      'New ÷2 and ×2 buttons under the BPM buttons of each deck: halve or double the tempo of the beat grid, for a song that was read as 88 when it is really 176 (the bar lines stay where they are and the speed does not change). Saved per song.',
+      'Fine search: when you drag on a waveform or on the strip under it and then hold still (or move very slowly), it magnifies around your finger, up to about ×10 on the waveform and ×25 on the strip, like searching in a video. Moving fast zooms back out, and when you let go it returns to normal. A yellow ×N label shows the magnification.',
+    ],
+  },
+  {
     v: '2.8.0', date: '2026-12-05', title: 'Auto-DJ: echo-outs, tape stops, resonant filter',
     items: [
       'Echo-out: when a song leaves, its last beat is sent into a tempo-synced echo (dotted eighth notes that get darker with every repeat). The echoes carry on over the next song after the fader has closed. Used on cuts, and on about 4 in 10 blends. In the controller (AUTO) and in the Auto-DJ of the player.',

@@ -33,12 +33,13 @@ export function initController({ player, loader, library, dj }) {
         <div class="c-load" data-ctl="btn" data-a="load" data-d="${i}">LOAD</div>
         ${btn('c-wb', 'gridL', i, 178, 3, 24, 20, '◂')}${btn('c-wb', 'gridR', i, 204, 3, 24, 20, '▸')}${btn('c-wb', 'zout', i, 236, 3, 24, 20, '−')}${btn('c-wb', 'zin', i, 262, 3, 24, 20, '+')}</div>
       ${btn('c-sm', 'range', i, tx, Y0, 56, 26, '±8%')}
-      <div class="a c-fd c-tempo" ${pos(tx, Y0 + 30, 56, 116)} data-ctl="fader" data-d="${i}" data-k="tempo" data-def="0.5" data-map="tempo"><u></u><i></i></div>
-      ${btn('c-sm c-bend', 'bend-', i, tx, Y0 + 150, 27, 32, '−')}${btn('c-sm c-bend', 'bend+', i, tx + 29, Y0 + 150, 27, 32, '+')}
-      <div class="a c-read" ${pos(tx, Y0 + 186, 56, 12)} data-f="tempo${i}">0.0%</div>
-      ${btn('c-tap', 'tap', i, tx, Y0 + 202, 56, 38, 'TAP')}
-      ${btn('c-sm c-bpm', 'bpm-', i, tx, Y0 + 244, 27, 38, '−')}${btn('c-sm c-bpm', 'bpm+', i, tx + 29, Y0 + 244, 27, 38, '+')}
-      <div class="a c-jog" ${pos(jx, Y0 + 4, 196, 196, `--c:${c}`)} data-ctl="jog" data-d="${i}"><div class="c-ring"></div><div class="c-plat"><i></i><em>${'AB'[i]}</em></div></div>
+      <div class="a c-fd c-tempo" ${pos(tx, Y0 + 30, 56, 100)} data-ctl="fader" data-d="${i}" data-k="tempo" data-def="0.5" data-map="tempo"><u></u><i></i></div>
+      ${btn('c-sm c-bend', 'bend-', i, tx, Y0 + 134, 27, 30, '−')}${btn('c-sm c-bend', 'bend+', i, tx + 29, Y0 + 134, 27, 30, '+')}
+      <div class="a c-read" ${pos(tx, Y0 + 167, 56, 12)} data-f="tempo${i}">0.0%</div>
+      ${btn('c-tap', 'tap', i, tx, Y0 + 182, 56, 34, 'TAP')}
+      ${btn('c-sm c-bpm', 'bpm-', i, tx, Y0 + 219, 27, 34, '−')}${btn('c-sm c-bpm', 'bpm+', i, tx + 29, Y0 + 219, 27, 34, '+')}
+      ${btn('c-sm c-hd', 'half', i, tx, Y0 + 256, 27, 30, '÷2')}${btn('c-sm c-hd', 'double', i, tx + 29, Y0 + 256, 27, 30, '×2')}
+      <div class="a c-jog" ${pos(jx, Y0 + 4, 196, 196, `--c:${c}`)} data-ctl="jog" data-d="${i}"><div class="c-ring"></div><div class="c-plat"><i></i><em>${'AB'[i]}</em></div><canvas class="c-jd" data-f="jd${i}"></canvas></div>
       ${btn('c-sync', 'sync', i, bx, Y0 + 4, 90, 58, 'SYNC')}
       ${btn('c-match', 'match', i, bx, Y0 + 66, 90, 46, 'MATCH')}
       ${btn('c-cue', 'cue', i, bx, Y0 + 116, 90, 50, 'CUE')}
@@ -123,6 +124,8 @@ export function initController({ player, loader, library, dj }) {
 
   // ------------------------------------------------------------------ touch handling (every finger is its own pointer)
   const touches = new Map();
+  const zf = [1, 1], zmode = ['', ''], zAnchor = [{ t: 0, fx: 0 }, { t: 0, fx: 0 }];                // magnification while a finger holds still on a waveform / the overview strip (1 = normal)
+  const waveTouch = (d) => { for (const t of touches.values()) if (t.kind === 'wave' && t.d === d && t.moved && !t.pinch) return t; return null; };
   const pinch = new Map();                                                                 // pointerId -> what it is doing
   const px = () => stage.getBoundingClientRect().width / 1000;
   stage.addEventListener('pointerdown', (e) => {
@@ -141,7 +144,7 @@ export function initController({ player, loader, library, dj }) {
       const dk = eng.decks[d];
       if (!dk?.track) return;
       const r = el.getBoundingClientRect(), over = (e.clientY - r.top) > r.height - 17 * px();
-      const tc = { kind, el, d, x: e.clientX, t0: dk.pos, w: r.width, over, moved: false, wasPlaying: dk.playing, last: 0, to: dk.pos, px: e.clientX, py: e.clientY };
+      const tc = { kind, el, d, x: e.clientX, t0: dk.pos, w: r.width, over, moved: false, wasPlaying: dk.playing, last: 0, to: dk.pos, px: e.clientX, py: e.clientY, ax: e.clientX, left: r.left, lastX: e.clientX, lastT: performance.now(), vel: 0 };
       touches.set(e.pointerId, tc);
       const other = [...touches.values()].find((x) => x.kind === 'wave' && x.d === d && x !== tc && !x.over);
       if (other && !over) { pinch.set(d, { dist0: Math.hypot(other.px - tc.px, other.py - tc.py) || 1, w0: wz[d], a: other, b: tc }); other.pinch = tc.pinch = true; return; }   // two fingers on one waveform: pinch to zoom
@@ -184,10 +187,13 @@ export function initController({ player, loader, library, dj }) {
       tc.px = e.clientX; tc.py = e.clientY;
       const pn = pinch.get(tc.d);
       if (tc.pinch) { if (pn && pn.a.pinch && pn.b.pinch) wz[tc.d] = clamp(pn.w0 * pn.dist0 / (Math.hypot(pn.a.px - pn.b.px, pn.a.py - pn.b.py) || 1), 1.2, 40); return; }
+      const nowM = performance.now();
+      tc.vel += ((Math.abs(e.clientX - tc.lastX) / Math.max(1, nowM - tc.lastT)) * 1000 / px() - tc.vel) * 0.5; tc.lastX = e.clientX; tc.lastT = nowM;       // how fast the finger moves (design units / s)
       if (!tc.moved && Math.abs(dx) < 4 * px()) return;
       if (!tc.moved) { tc.moved = true; if (tc.wasPlaying) eng.pause(tc.d); }
-      const dur = dk.dur || 1;
-      tc.to = clamp(tc.over ? ((e.clientX - tc.el.getBoundingClientRect().left) / tc.w) * dur : tc.t0 - (dx / tc.w) * wz[tc.d] * (dk.el.playbackRate || 1), 0, dur);   // the waveform follows the finger
+      const dur = dk.dur || 1, mv = e.clientX - tc.ax; tc.ax = e.clientX;
+      // the song follows the finger by the distance moved, at the magnification of the moment (so holding still and moving a little searches finely)
+      tc.to = clamp(tc.to + (tc.over ? 1 : -1) * (mv / tc.w) * (tc.over ? dur * zf[tc.d] : wz[tc.d] * zf[tc.d] * (dk.el.playbackRate || 1)), 0, dur);
       const now = performance.now();
       if (now - tc.last > 45) { tc.last = now; eng.seek(tc.d, tc.to, { quiet: true }); }
     } else if (tc.kind === 'jog') {
@@ -232,6 +238,7 @@ export function initController({ player, loader, library, dj }) {
     if (a === 'loopoff') { eng.setLoop(d, 0); return; }
     if (a === 'match') { eng.matchTempo(d); return; }
     if (a === 'tap') { const r = eng.tapTempo(d); if (r) { const sp = tc.el.firstChild; sp.textContent = r.bpm ? r.bpm.toFixed(1) : 'TAP ' + r.n; clearTimeout(tc.el._rt); tc.el._rt = setTimeout(() => { sp.textContent = 'TAP'; }, 2500); } return; }
+    if (a === 'half' || a === 'double') { const was = dk.mix?.bpm, b = eng.scaleBpm(d, a === 'half' ? 0.5 : 2); if (b != null) toast(was.toFixed(1) + ' → ' + b.toFixed(1) + ' BPM (the grid, not the speed)', 1600); return; }
     if (a === 'bpm-' || a === 'bpm+') { const step = a === 'bpm-' ? -0.1 : 0.1; const go = (k) => { const b = eng.adjustBpm(d, step); if (b != null) toast(b.toFixed(1) + ' BPM', 700); tc.rep = setTimeout(() => go(k + 1), k > 8 ? 60 : 130); }; go(0); return; }
     if (a === 'lead') { if (eng.leadIn(d, n) && !hintLead) { hintLead = true; toast('Pre-roll: jumps ' + n + ' beats before this point, on the grid, so the song reaches it after ' + n + ' beats', 3400); } return; }
     if (a === 'play') eng.toggle(d);
@@ -267,11 +274,23 @@ export function initController({ player, loader, library, dj }) {
   // ------------------------------------------------------------------ the frame loop
   let raf = 0;
   const dpr = () => Math.min(2.5, window.devicePixelRatio || 1);
+  let lastF = 0;
   function frame() {
     raf = requestAnimationFrame(frame);
     if (root.hidden || !eng.ready) return;
+    const nowF = performance.now(), dtF = Math.min(0.1, (nowF - (lastF || nowF)) / 1000); lastF = nowF;
     for (const d of eng.decks) {
-      drawWave(d);
+      const ft = waveTouch(d.i);                                                                 // hold still while dragging: more detail around the finger; let go: back to normal
+      let tgt = 1;
+      if (ft) {
+        ft.vel *= Math.exp(-dtF / 0.15);
+        const mn = ft.over ? 0.04 : 0.1;
+        tgt = mn + (1 - mn) * clamp((ft.vel - 30) / 270, 0, 1);
+        zmode[d.i] = ft.over ? 'o' : 'w'; zAnchor[d.i] = { t: ft.to, fx: clamp((ft.px - ft.left) / ft.w, 0, 1) };
+      }
+      zf[d.i] += (tgt - zf[d.i]) * (1 - Math.exp(-dtF / (tgt < zf[d.i] ? 0.5 : 0.18)));
+      if (!ft && zf[d.i] > 0.995) { zf[d.i] = 1; zmode[d.i] = ''; }
+      drawWave(d); drawJog(d);
       const jog = stage.querySelector(`.c-jog[data-d="${d.i}"]`);
       const rot = d.track ? (d.pos / REV_SEC) * 360 : 0;
       jog.style.setProperty('--rot', (rot % 360).toFixed(1));
@@ -335,7 +354,7 @@ export function initController({ player, loader, library, dj }) {
     if (!d.track) return;
     const peaks = loader.peaks(d.track), dur = d.dur || d.track.duration || 1, p = d.pos;
     const ovH = 16 * r, top = 26 * r, mid = top + (h - ovH - top) / 2, amp = (h - ovH - top) / 2 * 0.95, ph = 0.4;
-    const rate = d.el.playbackRate || 1, win = wz[d.i] * rate;                                 // seconds of the song across the window (wz is real time)
+    const rate = d.el.playbackRate || 1, zw = zmode[d.i] === 'w' ? zf[d.i] : 1, win = wz[d.i] * zw * rate;                                 // seconds of the song across the window (wz is real time)
     const t0 = p - win * ph, tx = (t) => ((t - t0) / win) * w;
     const det = loader.detail(d.track), mixi = d.mix;
     const step = Math.max(1, Math.round(r)), bot = h - ovH;
@@ -367,7 +386,7 @@ export function initController({ player, loader, library, dj }) {
     // the other deck on top of it
     const o = eng.decks[1 - d.i];
     if (overlayOn && o.track && o.track !== d.track) {
-      const oc = COLORS[o.i], orate = o.el.playbackRate || 1, owin = wz[d.i] * orate, ot0 = o.pos - owin * ph, opeaks = loader.peaks(o.track), odur = o.dur || o.track.duration || 1;
+      const oc = COLORS[o.i], orate = o.el.playbackRate || 1, owin = wz[d.i] * zw * orate, ot0 = o.pos - owin * ph, opeaks = loader.peaks(o.track), odur = o.dur || o.track.duration || 1;
       if (opeaks) {
         c.lineWidth = Math.max(1, 1.2 * r); c.strokeStyle = oc + 'dd';
         c.beginPath();
@@ -416,22 +435,75 @@ export function initController({ player, loader, library, dj }) {
     mark(d.cue, '#ff9a1f');
     d.hot.forEach((t, n) => mark(t, HOT[n]));
     c.fillStyle = '#fff'; c.fillRect(w * ph - r, top, 2 * r, h - ovH - top);
-    // overview of the whole song
-    const oy = h - ovH + 2 * r, oh = ovH - 4 * r;
-    c.fillStyle = '#ffffff12'; c.fillRect(0, oy, w, oh);
+    // overview of the whole song. While a finger drags it and stays in one place it magnifies around that place (like searching in a video)
+    const oy = h - ovH + 2 * r, oh = ovH - 4 * r, zo = zmode[d.i] === 'o' && zf[d.i] < 0.995;
+    const span = zo ? dur * zf[d.i] : dur, tA = zo ? zAnchor[d.i].t - zAnchor[d.i].fx * span : 0, ox = (t) => ((t - tA) / span) * w;
+    c.fillStyle = zo ? '#ffffff1f' : '#ffffff12'; c.fillRect(0, oy, w, oh);
     if (det) {
       for (let x = 0; x < w; x += step) {
-        if (!detMax(det, (x / w) * dur, ((x + step) / w) * dur, dcol)) continue;
+        const t1 = tA + (x / w) * span;
+        if (t1 < 0 || t1 > dur || !detMax(det, t1, t1 + (step / w) * span, dcol)) continue;
         const v = Math.pow(dcol[0] / 255, 0.95) * (oh - 3 * r);
         c.fillStyle = 'hsl(' + detHue(dcol[1], dcol[2], dcol[3]) + ',85%,50%)'; c.fillRect(x, oy + oh - 3 * r - v, step, v);
       }
-    } else if (peaks) { const n = peaks.length; for (let x = 0; x < w; x += 2 * r) { const v = peaks[Math.floor((x / w) * n)] / 255; c.fillStyle = col + '88'; c.fillRect(x, oy + oh * (1 - v), r, oh * v); } }
+    } else if (peaks) { const n = peaks.length; for (let x = 0; x < w; x += 2 * r) { const t1 = tA + (x / w) * span; if (t1 < 0 || t1 > dur) continue; const v = peaks[Math.min(n - 1, Math.floor((t1 / dur) * n))] / 255; c.fillStyle = col + '88'; c.fillRect(x, oy + oh * (1 - v), r, oh * v); } }
     if (mixi?.secs?.length) for (let n = 0; n < mixi.secs.length; n++) {
       const s0 = n === 0 ? 0 : mixi.secs[n][0], s1 = n + 1 < mixi.secs.length ? mixi.secs[n + 1][0] : dur;
-      c.fillStyle = (SEC[mixi.secs[n][1]] || SEC.d)[1]; c.fillRect((s0 / dur) * w, oy + oh - 2.5 * r, Math.max(r, ((s1 - s0) / dur) * w - r), 2.5 * r);
+      c.fillStyle = (SEC[mixi.secs[n][1]] || SEC.d)[1]; c.fillRect(ox(s0), oy + oh - 2.5 * r, Math.max(r, ((s1 - s0) / span) * w - r), 2.5 * r);
     }
-    d.hot.forEach((t, n) => { if (t != null) { c.fillStyle = HOT[n]; c.fillRect((t / dur) * w, oy, 2 * r, oh); } });
-    c.fillStyle = '#fff'; c.fillRect((p / dur) * w - r, oy - r, 2 * r, oh + 2 * r);
+    if (zo) {                                                                                  // beat ticks make the magnified strip readable
+      const gg = d.grid(p);
+      if (gg) { const b0 = Math.ceil((tA - gg.o) / gg.P), b1 = Math.floor((tA + span - gg.o) / gg.P); if (b1 - b0 < 300) for (let b = b0; b <= b1; b++) { c.fillStyle = ((b % 4) + 4) % 4 === 0 ? '#ffffff99' : '#ffffff40'; c.fillRect(ox(gg.o + b * gg.P), oy, r, oh); } }
+    }
+    d.hot.forEach((t, n) => { if (t != null) { c.fillStyle = HOT[n]; c.fillRect(ox(t), oy, 2 * r, oh); } });
+    c.fillStyle = '#fff'; c.fillRect(ox(p) - r, oy - r, 2 * r, oh + 2 * r);
+    if (zf[d.i] < 0.9) {                                                                       // the magnification
+      c.font = '700 ' + (9 * r) + 'px sans-serif'; c.textAlign = 'right'; c.textBaseline = 'top'; c.fillStyle = '#ffd24a';
+      c.fillText('×' + Math.round(1 / zf[d.i]) + (zmode[d.i] === 'o' ? '  FINE SEARCH' : '  FINE'), w - 4 * r, top + 5 * r); c.textAlign = 'left'; c.textBaseline = 'alphabetic';
+    }
+  }
+
+  /** the platter of a deck: progress ring with cues, beat dots, BPM, key, time (the spoke and the deck letter turn with the platter below it) */
+  const jds = [stage.querySelector('[data-f="jd0"]'), stage.querySelector('[data-f="jd1"]')];
+  function drawJog(d) {
+    const cv = jds[d.i], r = dpr(), s = Math.round(cv.clientWidth * r);
+    if (!s) return;
+    if (cv.width !== s) { cv.width = cv.height = s; }
+    const c = cv.getContext('2d'), k = s / 196, cx = s / 2;
+    c.clearRect(0, 0, s, s);
+    if (!d.track) return;
+    const col = COLORS[d.i], dur = d.dur || 1, p = d.pos, a0 = -Math.PI / 2, ang = (t) => a0 + (clamp(t, 0, dur) / dur) * TAU, m = d.mix;
+    const b = m ? d.beat(p) : 0, bi = Math.floor(b), frac = b - bi, pulse = d.playing && m ? Math.pow(1 - frac, 3) : 0;
+    const rr = 85 * k;
+    c.lineWidth = 5 * k; c.lineCap = 'butt';
+    c.strokeStyle = '#ffffff16'; c.beginPath(); c.arc(cx, cx, rr, 0, TAU); c.stroke();
+    if (m?.secs) for (let n = 0; n < m.secs.length; n++) {                                     // the parts of the song, on the outside of the ring
+      const s0 = n === 0 ? 0 : m.secs[n][0], s1 = n + 1 < m.secs.length ? m.secs[n + 1][0] : dur;
+      c.strokeStyle = (SEC[m.secs[n][1]] || SEC.d)[1] + 'aa'; c.lineWidth = 2 * k; c.beginPath(); c.arc(cx, cx, rr + 5 * k, ang(s0), ang(s1) - 0.012); c.stroke();
+    }
+    c.lineWidth = 5 * k;
+    c.shadowColor = col; c.shadowBlur = (4 + 12 * pulse) * k;
+    c.strokeStyle = col; c.beginPath(); c.arc(cx, cx, rr, a0, ang(p)); c.stroke();             // played
+    c.shadowBlur = 0;
+    if (d.loop) { c.strokeStyle = '#3ddc84'; c.lineWidth = 8 * k; c.beginPath(); c.arc(cx, cx, rr, ang(d.loop.a), ang(d.loop.b)); c.stroke(); }
+    const tick = (t, color, len) => { const a = ang(t); c.strokeStyle = color; c.lineWidth = 3 * k; c.beginPath(); c.moveTo(cx + Math.cos(a) * (rr - len * k), cx + Math.sin(a) * (rr - len * k)); c.lineTo(cx + Math.cos(a) * (rr + len * k), cx + Math.sin(a) * (rr + len * k)); c.stroke(); };
+    d.hot.forEach((t, n) => { if (t != null) tick(t, HOT[n], 7); });
+    if (d.cue != null) tick(d.cue, '#ff9a1f', 5);
+    const pa = ang(p); c.fillStyle = '#fff'; c.beginPath(); c.arc(cx + Math.cos(pa) * rr, cx + Math.sin(pa) * rr, 4.2 * k, 0, TAU); c.fill();
+    // the centre
+    c.fillStyle = '#080a0ed0'; c.beginPath(); c.arc(cx, cx, 52 * k, 0, TAU); c.fill();
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    if (m) for (let n = 0; n < 4; n++) {                                                       // the four beats of the bar
+      const on = n === ((bi % 4) + 4) % 4 && d.playing;
+      c.fillStyle = on ? (n === 0 ? '#ff9a1f' : '#fff') : '#ffffff30'; c.beginPath(); c.arc(cx + (n - 1.5) * 9 * k, cx - 36 * k, (on ? 3 + 1.2 * pulse : 2.4) * k, 0, TAU); c.fill();
+    }
+    c.fillStyle = d.sync ? col : '#fff'; c.font = '800 ' + 21 * k + 'px ui-monospace, monospace';
+    c.fillText(m ? (m.bpm * d.el.playbackRate).toFixed(1) : '—', cx, cx - 17 * k);
+    const cam = m && m.keyConf >= 0.5 ? camelotOf(m.key) : '';
+    c.font = '700 ' + 10 * k + 'px sans-serif'; c.fillStyle = '#ffffff90'; c.fillText('BPM', cx - (cam ? 18 : 0) * k, cx - 1 * k);
+    if (cam) { c.fillStyle = 'hsl(' + ((parseInt(cam, 10) - 1) * 30) + ',80%,62%)'; c.fillText(cam, cx + 16 * k, cx - 1 * k); }
+    c.fillStyle = '#fff'; c.font = '700 ' + 17 * k + 'px ui-monospace, monospace'; c.fillText(mmss(p), cx, cx + 19 * k);
+    c.fillStyle = '#9aa4b0'; c.font = '600 ' + 10.5 * k + 'px ui-monospace, monospace'; c.fillText('−' + mmss(dur - p), cx, cx + 35 * k);
   }
 
   // ------------------------------------------------------------------ choosing a song
