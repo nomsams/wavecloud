@@ -2,6 +2,16 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.5.0', date: '2026-12-06', title: 'Auto-DJ: mixes that follow the structure of the songs',
+    items: [
+      'The Auto-DJ now reads the same detailed waveform you see in the DJ controller (bass and kick in red, melodies in green, hats in blue) instead of the coarse spectrogram: it knows where the kick is playing, where it leaves for a break and where it comes back as a drop.',
+      'Kicks are found as sharp rises of the bass (a transient in the low band). A bar counts as a drop only when the kick is playing; a bass note under a melody is a melodic part.',
+      'The bars are counted from where a phrase starts: the strongest changes of a song cluster on one of the 4 bars of a phrase, and that bar becomes bar 0. Intro end, outro start, drops and breaks snap to the nearest strong change and onto that phrase grid (before, only about 30 % of them fell on a phrase line; now more than half do).',
+      'The sections in the overview strip are cleaned up: no more flickering one-bar sections, and the intro and outro are cut out of them properly.',
+      'A confident clash of keys now gets a clean cut on the phrase line instead of a long blend of two clashing songs, and a song whose outro has no bass gets its bass swap exactly where the outro starts.',
+    ],
+  },
+  {
     v: '3.4.0', date: '2026-12-06', title: 'Auto-DJ: real blends instead of quick fades',
     items: [
       'Mixes are planned in seconds now, not in a fixed number of bars: Normal aims at about 40 s (Short 28 s, Long 65 s) and is shortened when the keys clash or the song has only a short outro, so in practice 25 to 40 s. A bar lasts 1.4 s at 170 BPM and 2.7 s at 90 BPM, so the old 8 + 8 bars were only 12 to 20 s on most songs.',

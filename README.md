@@ -55,6 +55,9 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
     from the accent of every beat (kick below 130 Hz, snare / clap above 1.5 kHz, on 2 and 4 in 4/4) together with where the music changes; 3/4 is
     detected from the repeat of the accents after 3 and 6 beats against 4 and 8 (4/4 is the default). 3/4 songs get bars of 3 beats everywhere, and a
     mix between different meters is a soft beat-synced crossfade.
+  - **Structure from the coloured waveform**: `computeMix` reads the 100 columns / s detail data (low / mid / high) and finds kicks as low-band
+    transients. Bar-level change peaks vote for the phrase phase (which of the 4 bars starts a phrase); bar 0 is moved there and intro, outro, drops,
+    breaks and sections snap to the strongest change nearby and onto that 4-bar grid. Mixes are planned in seconds (about 40 s for Normal).
   - Limits: it needs Web Audio, so on iPhone it stops when the screen locks (like Bass Boost); beat sync is within a few milliseconds
     in the browser tests, but tempo-matching only works within about ±12 % (otherwise it falls back to a plain crossfade).
 - **DJ controller** (the *DJ* button in the full player, or *Settings → DJ controller*): a manual two-deck controller for landscape

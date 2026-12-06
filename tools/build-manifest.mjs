@@ -227,7 +227,7 @@ for (const file of files) {
     cover: artworks[0] || findCover(file),
     artworks: artworks.length > 1 ? artworks : undefined,
     data: wc ? posix(path.relative(SONGS, file)) + '.wcdata' : undefined,
-    mix: wc ? computeMix(wc.header, wc.spectro, wc.header.duration) || undefined : undefined,   // everything the DJ engine needs (see js/mixinfo.js)
+    mix: wc ? computeMix(wc.header, wc.spectro, wc.header.duration, wc.detail) || undefined : undefined,   // everything the DJ engine needs (see js/mixinfo.js)
     bpm: wc && wc.header.bpm ? Math.round(wc.header.bpm * 10) / 10 : undefined,
     key: wc ? wc.header.key : undefined,
     kbps: duration ? Math.round((fs.statSync(file).size * 8) / duration / 1000) : undefined,   // average bitrate

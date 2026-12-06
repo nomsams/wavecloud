@@ -131,14 +131,16 @@ export function planMix(env, A, B) {
     // ---- the structure of both songs decides the technique
     const aTail = a.tk || 'o', bIk = b.ik || 'd', melt = aTail === 'm' && bIk === 'm';
     const preFor = (startA, n) => (pg ? pg.pre : Math.max(0, Math.min(n, (startA - now) / barA - 0.5)));
-    if (aTail !== 'o' && !melt) {                                  // the last drop ends in a melodic part (or the song just ends): there are no bars to blend into -> CUT
+    // two songs in clashing keys must not play their melodies / bass lines on top of each other: a clean cut on the phrase line, B's build-up filtered
+    const hardClash = !!harm && harm.score <= -1.5 && Math.min(a.keyConf ?? 0, b.keyConf ?? 0) >= 0.6 && !mism && env.mode === 'full';
+    if ((aTail !== 'o' || hardClash) && !melt) {                   // the last drop ends in a melodic part (or the song just ends): there are no bars to blend into -> CUT
       const dropB = (b.drops || []).find((d) => d > 12 * ((UB * 60) / be)), dropOk = dropB != null && env.energyOf(B) >= env.energyOf(A) - 0.2;
       const swc = dropOk ? 2 : 1, nSw = dropOk ? Math.round(pos(gB, dropB) / UB) * UB : firstB + U / f2;       // B's drop (or its first bar) lands on the cut
       let sN = Math.round(pos(gA, a.out) / U) * U - swc * U;
       while (gA.o + sN * gA.P < now + 3.5) sN += U;
       if (sN + swc * U + U <= (dur - 1.0 - gA.o) / gA.P) {
         const nB0c = Math.max(nSw - (swc * U) / f2, firstB), cueBc = gB.o + nB0c * gB.P, sA = gA.o + sN * gA.P;
-        return { ...base, ...common, type: 'cut', L: swc + 1, sw: swc, startA: sA, nA0: sN, nB0: nB0c, cueB: cueBc, lead: clamp(cueBc / (tempoA / be), 0, 1.5), D: (swc + 1) * barA, pre: preFor(sA, 12), ge: 0, echo: (Prefs.get('autoStyle') || 'varied') === 'smooth' ? 0 : 'cut' };
+        return { ...base, ...common, type: 'cut', note: hardClash && aTail === 'o' ? 'clean cut (' + common.note + ')' : common.note, L: swc + 1, sw: swc, startA: sA, nA0: sN, nB0: nB0c, cueB: cueBc, lead: clamp(cueBc / (tempoA / be), 0, 1.5), D: (swc + 1) * barA, pre: preFor(sA, 12), ge: 0, echo: (Prefs.get('autoStyle') || 'varied') === 'smooth' ? 0 : 'cut' };
       }
     }
 
@@ -165,20 +167,24 @@ export function planMix(env, A, B) {
     }
     if (melt || mism) { type = 'smooth'; sw = Math.min(sw, mism ? 12 : 8); Rmax = Math.min(Rmax, 8); }   // melody into melody / different meters: a soft crossfade
     else if (type === 'blend') {
-      if (bIk === 'd') sw = Math.min(sw, r4(16 * LF));                                           // drums from the first bar: they are filtered in, the bass swap decides
+      if (bIk === 'd') { sw = Math.min(sw, r4(16 * LF)); if (sw >= 12) sw = Math.floor(sw / 8) * 8; }   // B's bars count from its first bar: swap on its phrase line (8 bars)                                           // drums from the first bar: they are filtered in, the bass swap decides
       else { const mx = Math.floor(((nSwapB - firstB) * f2) / (4 * U)) * 4; if (mx >= 4) sw = Math.min(sw, mx); }   // B starts with a melody: it plays over A's outro, up to where its intro ends
       Rmax = Math.min(Math.max(4, TB - sw), r4(12 * LF));
     }
     const nOut = Math.round(pos(gA, a.out) / U) * U;                                    // A's outro start, on A's own grid (beats)
     const tmin = now + 3.5, endT = dur - 1.0;                                           // time to line the next song up; A must still play when the mix ends
     const nEnd = Math.floor((endT - gA.o) / gA.P / U) * U;                              // the last bar line before the song ends
+    // When A's outro has no bass (a drum / pad outro), the bass swap belongs exactly where the outro starts: A's bass leaves there anyway, and B's
+    // bass must be there at that moment, otherwise nobody plays the bass for a few bars. So the blend starts sw bars before the outro (B comes in
+    // quietly and filtered under the end of A's main part, which is untouched) and A's outro plays out under B.
+    const swapAtOut = type === 'blend' && (a.ob ?? 1) < 0.5 && (a.tk || 'o') === 'o';
     let startN, R;
     for (;;) {
       // WHERE the mix starts depends on what kind of mix it is:
       //   drop   B's drop must land exactly on the end of A's last main part: the build-up of B overlaps that part, so the mix starts sw bars before it
       //   blend / smooth   the mix ends with the song (A plays its outro to the end), but it may start only a few bars before the outro, and always
       //                    on a phrase line of A (a multiple of 4 bars from where the outro starts)
-      if (type === 'drop') startN = nOut - sw * U;
+      if (type === 'drop' || swapAtOut) startN = nOut - sw * U;
       else {
         const lead = Math.min(r4(12 * LF), Math.round(sw / 2 / 4) * 4);
         startN = Math.max(nOut - lead * U, nEnd - (sw + Rmax) * U);
