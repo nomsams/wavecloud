@@ -421,7 +421,7 @@ export function initController({ player, loader, library, dj }) {
     if (g) {
       const b0 = Math.ceil((t0 - g.o) / g.P), b1 = Math.floor((t0 + win - g.o) / g.P);
       if (b1 - b0 < 400) for (let b = b0; b <= b1; b++) {
-        const x = tx(g.o + b * g.P), bar = ((b % 4) + 4) % 4 === 0;
+        const x = tx(g.o + b * g.P), bar = ((b % (d.mix?.mt || 4)) + (d.mix?.mt || 4)) % (d.mix?.mt || 4) === 0;
         c.fillStyle = bar ? '#ffffff88' : '#ffffff30';
         c.fillRect(x, top, bar ? 1.5 * r : r, h - ovH - top);
       }
@@ -445,7 +445,7 @@ export function initController({ player, loader, library, dj }) {
       if (og) {
         const b0 = Math.ceil((ot0 - og.o) / og.P), b1 = Math.floor((ot0 + owin - og.o) / og.P);
         if (b1 - b0 < 400) for (let b = b0; b <= b1; b++) {
-          const x = ((og.o + b * og.P - ot0) / owin) * w, bar = ((b % 4) + 4) % 4 === 0;
+          const x = ((og.o + b * og.P - ot0) / owin) * w, bar = ((b % (o.mix?.mt || 4)) + (o.mix?.mt || 4)) % (o.mix?.mt || 4) === 0;
           c.fillStyle = oc; c.fillRect(x - r, h - ovH - (bar ? 12 : 7) * r, 2 * r, (bar ? 12 : 7) * r);
         }
       }
@@ -466,7 +466,7 @@ export function initController({ player, loader, library, dj }) {
         c.fillStyle = '#ffd0d0'; c.fillText('DROP', x + 5 * r, bot - 10 * r);
       }
       let cur = 0; while (cur + 1 < secs.length && secs[cur + 1][0] <= p) cur++;
-      const nx = secs[cur + 1], bar = g ? 4 * g.P : (mixi.bpm ? 240 / mixi.bpm : 0);
+      const nx = secs[cur + 1], bar = g ? (mixi?.mt || 4) * g.P : (mixi.bpm ? ((mixi.mt || 4) * 60) / mixi.bpm : 0);
       if (nx && bar) {
         const nb = Math.round((nx[0] - p) / bar), nm = (SEC[nx[1]] || SEC.d)[0];
         if (nb >= 1 && nb <= 64) { c.textAlign = 'left'; c.fillStyle = '#ffffffcc'; c.font = '600 ' + (9 * r) + 'px sans-serif'; c.fillText(nm + ' in ' + nb + (nb === 1 ? ' bar' : ' bars'), 4 * r, bot - 11 * r); c.textAlign = 'left'; }
@@ -497,7 +497,7 @@ export function initController({ player, loader, library, dj }) {
     }
     if (zo) {                                                                                  // beat ticks make the magnified strip readable
       const gg = d.grid(p);
-      if (gg) { const b0 = Math.ceil((tA - gg.o) / gg.P), b1 = Math.floor((tA + span - gg.o) / gg.P); if (b1 - b0 < 300) for (let b = b0; b <= b1; b++) { c.fillStyle = ((b % 4) + 4) % 4 === 0 ? '#ffffff99' : '#ffffff40'; c.fillRect(ox(gg.o + b * gg.P), oy, r, oh); } }
+      if (gg) { const b0 = Math.ceil((tA - gg.o) / gg.P), b1 = Math.floor((tA + span - gg.o) / gg.P); if (b1 - b0 < 300) for (let b = b0; b <= b1; b++) { c.fillStyle = ((b % (d.mix?.mt || 4)) + (d.mix?.mt || 4)) % (d.mix?.mt || 4) === 0 ? '#ffffff99' : '#ffffff40'; c.fillRect(ox(gg.o + b * gg.P), oy, r, oh); } }
     }
     d.hot.forEach((t, n) => { if (t != null) { c.fillStyle = HOT[n]; c.fillRect(ox(t), oy, 2 * r, oh); } });
     c.fillStyle = '#fff'; c.fillRect(ox(p) - r, oy - r, 2 * r, oh + 2 * r);
@@ -540,9 +540,10 @@ export function initController({ player, loader, library, dj }) {
     // the centre
     c.fillStyle = '#080a0ed0'; c.beginPath(); c.arc(cx, cx, 52 * k, 0, TAU); c.fill();
     c.textAlign = 'center'; c.textBaseline = 'middle';
-    if (m) for (let n = 0; n < 4; n++) {                                                       // the four beats of the bar
-      const on = n === ((bi % 4) + 4) % 4 && d.playing;
-      c.fillStyle = on ? (n === 0 ? '#ff9a1f' : '#fff') : '#ffffff30'; c.beginPath(); c.arc(cx + (n - 1.5) * 9 * k, cx - 36 * k, (on ? 3 + 1.2 * pulse : 2.4) * k, 0, TAU); c.fill();
+    const MT = m?.mt || 4;
+    if (m) for (let n = 0; n < MT; n++) {                                                      // the beats of the bar
+      const on = n === ((bi % MT) + MT) % MT && d.playing;
+      c.fillStyle = on ? (n === 0 ? '#ff9a1f' : '#fff') : '#ffffff30'; c.beginPath(); c.arc(cx + (n - (MT - 1) / 2) * 9 * k, cx - 36 * k, (on ? 3 + 1.2 * pulse : 2.4) * k, 0, TAU); c.fill();
     }
     c.fillStyle = d.sync ? col : '#fff'; c.font = '800 ' + 21 * k + 'px ui-monospace, monospace';
     c.fillText(m ? (m.bpm * d.el.playbackRate).toFixed(1) : '—', cx, cx - 17 * k);

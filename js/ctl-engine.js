@@ -247,7 +247,7 @@ export class Controller extends EventTarget {
     d.brakeOn(false);
     el.src = track.url; el.playbackRate = 1; el.load();
     const m = d.mix;
-    if (m) { const P = 60 / m.bpm, c = (m.bar0 + (m.dIn || 0)) % (4 * P); d.cue = c < 0 ? c + 4 * P : c; }
+    if (m) { const P = 60 / m.bpm, U = (m.mt || 4) * P, c = (m.bar0 + (m.dIn || 0)) % U; d.cue = c < 0 ? c + U : c; }
     d.hot = (Prefs.get('ctlCues') || {})[track.id]?.slice(0, 4) || [null, null, null, null];
     while (d.hot.length < 4) d.hot.push(null);
     this.loader.precomputed?.(track);                                                       // peaks, and the detailed waveform
@@ -393,7 +393,7 @@ export class Controller extends EventTarget {
     let cs = 0, sn = 0;                                                                        // the beat position comes from the taps too (circular mean of where they fall in the beat),
     for (let k = 0; k < n; k++) { const a = ((t.ps[k] - idx[k] * P) / P) * Math.PI * 2; cs += Math.cos(a); sn += Math.sin(a); }    // so the grid moves onto the kick you tapped
     const ph = ((Math.atan2(sn, cs) / (Math.PI * 2)) * P + P) % P, old = d.mix ? d.mix.bar0 : 0;
-    const bar0 = ph + Math.round((old - ph) / (4 * P)) * 4 * P;                                // the nearest bar line to the old one (keeps the downbeat)
+    const bar0 = ph + Math.round((old - ph) / ((d.mix?.mt || 4) * P)) * (d.mix?.mt || 4) * P;                                // the nearest bar line to the old one (keeps the downbeat)
     this.setGrid(d, bpm, bar0);
     return { n, bpm };
   }
@@ -778,16 +778,12 @@ export class Controller extends EventTarget {
   }
   /**
    * One mix, planned by the same planner as the player's DJ mode (js/automix.js), fed with the state of the decks (their own beat grids: a grid
-   * set by tapping counts). A plain fade becomes a tape stop now and then; everything else (blend, drop swap, cut, jerks, echo-out) is the planner's.
+   * set by tapping counts). The planner also decides on the tape stop (plain fades only); everything else (blend, drop swap, cut, jerks, echo-out) is the planner's.
    */
   autoPlan(A, B) {
-    const style = Prefs.get('autoStyle') || 'varied', dj = this.dj;
+    const dj = this.dj;
     const tr = (d) => ({ ...d.track, mix: d.mix, duration: d.dur });
     const pl = planMix({ now: A.pos, dur: A.dur, rA: A.el.playbackRate || 1, mode: 'full', length: Prefs.get('djLength') || 'normal', energyOf: (t) => (dj ? dj.energyOf(t) : 0.5), pg: null, trimA: db((A.p.gain - 0.5) * 24), quick: false }, tr(A), tr(B));
-    if (pl.type === 'fade' && style !== 'smooth') {
-      const sA = Math.max(A.pos + 2, Math.min(A.mix ? A.mix.out + 2 : A.dur - 12, A.dur - 4.5));
-      if (A.dur - sA > 3.2 && Math.random() < (style === 'jerk' ? 0.7 : 0.45)) return { ...pl, type: 'brake', brakeT: 1.5, startA: sA, synced: false };   // tempos that cannot be matched: a tape stop into the next song
-    }
     return pl;
   }
   /** the knobs of a mix: the shared curves (dB, Hz, gains) turned into the positions of this controller's knobs and faders */
@@ -832,7 +828,7 @@ export class Controller extends EventTarget {
       }
       return;
     }
-    const beatA = A.beat(), x = ((A.pos - pl.gA.o) / pl.gA.P - pl.nA0) / 4;
+    const beatA = A.beat(), x = ((A.pos - pl.gA.o) / pl.gA.P - pl.nA0) / (pl.U || 4);
     if (x > -pl.pre && x < pl.L + 1 && pl.glide && !man(A.i, 'tempo')) {                    // the tempo glide: A drifts to the tempo of B before B is heard
       const want = logLerp(pl.T0, pl.T1, glideG(pl, x)) / A.mix.bpm, r = A.range < 0.16 ? (this.setRange(A.i, 0.16), 0.16) : A.range;
       const v = clamp((want - 1) / r, -1, 1), rr = A.p.tempo;

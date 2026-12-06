@@ -148,7 +148,7 @@ function beatLines(canvas, m, time, windowSec, dur) {
   g.save();
   for (let k = k0; k <= k1; k++) {
     const t = o + k * P, x = Math.round(cx + (t - time) * pps);
-    const bar = k % 4 === 0;
+    const bar = k % (m.mt || 4) === 0;
     g.fillStyle = bar ? 'rgba(255,85,0,.95)' : 'rgba(255,255,255,.28)';
     g.fillRect(x, bar ? 0 : h * 0.28, bar ? 2 : 1, bar ? h : h * 0.44);
   }

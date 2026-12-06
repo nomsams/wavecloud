@@ -2,6 +2,16 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.3.0', date: '2026-12-06', title: 'Auto-DJ: the one, 3/4 songs, tape stops and later mix-outs',
+    items: [
+      'Every song now gets its downbeat (the "one") from the drums: the kick hits hardest on it and, in 4/4, the snare / clap lands on 2 and 4, so the bar line is the beat before them. This is combined with where the music changes (drops, new sections). The beat grid itself was already fitted to the kick drum wherever the kick is a clear pulse.',
+      'Songs in 3/4 (waltz time) are detected. Their bars are three beats long in the waveform, on the platter dots and in the Auto-DJ, which phrases them in bars of three. A 3/4 song mixed with a 4/4 song gets a soft beat-synced crossfade (no drop swap, no jerks), because their bars cannot be lined up.',
+      'The Auto-DJ lets a song finish: the mix now starts with the outro (not before it), the blend and the tail are shorter, and a drop mix starts exactly so that the next drop lands where the last main part ends.',
+      'The tape stop of the controller is now in the Auto-DJ of the player as well (for songs that cannot be beat-matched, and sometimes at the very end of a song).',
+      'The songs were analysed again (meter and downbeat), so the first start after the update downloads the new analysis.',
+    ],
+  },
+  {
     v: '3.2.0', date: '2026-12-06', title: 'Better beats, keys and loudness, lighter on phones',
     items: [
       'Songs that do not keep perfect time (a live drummer, a tempo that wanders, edited songs) now get a beat tracker of their own (dynamic programming, Ellis 2007): the beat grid follows the song instead of drifting away from it, in the waveform, quantise, sync and the Auto-DJ. Machine-made songs are not touched.',

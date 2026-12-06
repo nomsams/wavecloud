@@ -112,7 +112,7 @@ export class Loader extends EventTarget {
       this.setPeaks(track, peaks, mono.duration);
       const a = await this.runAnalysis(track, mono.samples, mono.rate).catch(() => null);
       // the same beat grid / drops / key data the build precomputes, so DJ mode also works for these songs
-      const mix = a ? computeMix({ bpm: a.bpm, beatOffset: a.beatOffset, bpmConf: a.bpmConf, dIn: a.dIn, dOut: a.dOut, gridOk: a.gridOk, gridMs: a.gridMs, key: a.key.name, keyConf: a.key.conf, keyChroma: a.key.chroma, keyVec: a.key.vec, rmsDb: a.rmsDb, lufs: a.lufs, tempoVar: a.tempoVar, wp: a.wp }, a.spectro, mono.duration) : null;
+      const mix = a ? computeMix({ bpm: a.bpm, beatOffset: a.beatOffset, bpmConf: a.bpmConf, dIn: a.dIn, dOut: a.dOut, gridOk: a.gridOk, gridMs: a.gridMs, key: a.key.name, keyConf: a.key.conf, keyChroma: a.key.chroma, keyVec: a.key.vec, rmsDb: a.rmsDb, lufs: a.lufs, tempoVar: a.tempoVar, wp: a.wp, meter: a.meter, phLow: a.phLow, phMid: a.phMid }, a.spectro, mono.duration) : null;
       const result = { peaks, duration: mono.duration, spectro: a?.spectro || null, bpm: a?.bpm || 0, beatOffset: a?.beatOffset || 0, mix };
       if (mix) track.mix = mix;
       if (a) { this.rememberSpectro(track.id, a.spectro); track.bpm = a.bpm; track.beatOffset = a.beatOffset; track.keyName = a.key.name; }

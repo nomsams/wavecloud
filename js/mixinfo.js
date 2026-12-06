@@ -5,6 +5,8 @@
 //   bar0         time of a bar start ("the one"): the beat phase where the music changes most often. Bars are bar0 + n * 240 / bpm.
 //   dIn, dOut    how far the real beats sit from that grid near the start / near the end of the song (s); the first part of a song is
 //                lined up with bar0 + dIn, the last part with bar0 + dOut (a drummer or a tempo wobble moves the grid a little)
+//   mt           beats per bar when it is not 4 (3 = waltz time); every "bar" below, bar0 + n * mt * 60/bpm, is then that long
+//   down         how clearly the downbeat (the one) stands out from the other beats (1 = not at all, 1.5+ = clear)
 //   ok           0..1: how much of the song a single beat grid fits within 30 ms (steady machine tempo: ~1; unsure: low)
 //   res          how well one straight grid fits the whole song (ms; small = a steady machine tempo)
 //   intro        where the intro ends (the first full-bass bar, snapped to 4 bars)
@@ -31,7 +33,8 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 export function computeMix(h, spectro, duration) {
   const bpm = h?.bpm;
   if (!bpm || !spectro || !duration || duration < 20) return null;
-  const P = 60 / bpm, bar = 4 * P, { cols, rows, data } = spectro, cps = cols / duration;
+  const M = h.meter === 3 ? 3 : 4;                                    // beats per bar (the analysis finds 3/4 against the 4/4 default)
+  const P = 60 / bpm, bar = M * P, { cols, rows, data } = spectro, cps = cols / duration;
 
   // per-column level of the bass (below ~150 Hz) and of everything, 0..1, with prefix sums for fast window averages
   const LOW_ROWS = 14;
@@ -58,11 +61,21 @@ export function computeMix(h, spectro, duration) {
   }
   // only the strongest changes count (drops, new sections): they happen on bar lines, so their beat phase votes for "the one"
   jn.sort((x, y) => y[1] - x[1]);
-  const nov = new Float64Array(4);
-  for (const [j, n] of jn.slice(0, Math.max(8, Math.round(jn.length * 0.05)))) nov[j % 4] += n;
+  const nov = new Float64Array(M);
+  for (const [j, n] of jn.slice(0, Math.max(8, Math.round(jn.length * 0.05)))) nov[j % M] += n;
+  // the drums vote too: the kick lands hardest on the one, and in 4/4 the snare / clap on 2 and 4 (so the one is the beat BEFORE them)
+  const novSum = nov.reduce((p, q) => p + q, 0) || 1, votes = new Float64Array(M);
+  const sh = (a, i) => a[((i % M) + M) % M] ?? 0;
+  const lowS = h.phLow && h.phLow.length === M ? h.phLow : null, midS = h.phMid && h.phMid.length === M ? h.phMid : null;
+  for (let p = 0; p < M; p++) {
+    let a = 0;
+    if (lowS) a += lowS[p] - 1 / M;
+    if (midS) a += M === 4 ? 0.5 * ((sh(midS, p + 1) + sh(midS, p + 3)) / 2 - (sh(midS, p) + sh(midS, p + 2)) / 2) : 0.25 * (((sh(midS, p + 1) + sh(midS, p + 2)) / 2) - midS[p]);
+    votes[p] = 0.45 * nov[p] / novSum + 0.55 * (a + 1 / M);               // both are shares that sum to about 1
+  }
   let phase = 0;
-  for (let k = 1; k < 4; k++) if (nov[k] > nov[phase] * 1.05) phase = k;     // ties stay on the first beat
-  const mean4 = (nov[0] + nov[1] + nov[2] + nov[3]) / 4 || 1;
+  for (let k = 1; k < M; k++) if (votes[k] > votes[phase] * 1.03) phase = k;   // ties stay on the first beat
+  const meanN = 1 / M;
   const bar0 = t0 + phase * P, nBars = Math.floor((duration - bar0) / bar);
   if (nBars < 12) return null;
 
@@ -119,7 +132,7 @@ export function computeMix(h, spectro, duration) {
   const energy = 0.5 * (sumT / n) + 0.3 * (sumL / n) + 0.2 * clamp((bpm - 90) / 90, 0, 1);   // raw; the app rescales it over the whole library
 
   return {
-    bpm: Math.round(bpm * 1000) / 1000, off: r3(t0), bar0: r3(bar0), dIn: r3(h.dIn || 0), dOut: r3(h.dOut || 0), res: h.gridMs ?? null, ok: h.gridOk ?? null, conf: h.bpmConf || 0, down: r3(nov[phase] / mean4),
+    bpm: Math.round(bpm * 1000) / 1000, off: r3(t0), bar0: r3(bar0), dIn: r3(h.dIn || 0), dOut: r3(h.dOut || 0), res: h.gridMs ?? null, ok: h.gridOk ?? null, conf: h.bpmConf || 0, down: r3(votes[phase] / meanN), ...(M !== 4 ? { mt: M } : {}),
     intro: r3(bar0 + i0 * bar), out: r3(bar0 + outBar * bar), ik, tk, secs: secs.slice(0, 14),
     drops: drops.slice(0, 6).map((b) => r3(bar0 + b * bar)), breaks: breaks.slice(0, 6).map((b) => r3(bar0 + b * bar)),
     energy: r3(energy), loud: h.lufs ?? h.rmsDb ?? null, key: h.key || '', keyConf: h.keyConf ?? 0,

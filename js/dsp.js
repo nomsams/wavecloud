@@ -214,6 +214,8 @@ export function rhythmPass(x, sr, onProgress, opts = {}) {
   /** adds the tempo spread and (when the song leaves the straight grid) the warp points to a result */
   const withWarp = (r) => {
     r.tempoVar = tempoSpread(env, fps, r.bpm);
+    const mp = meterAndPhase(beatAccents(x, sr, r.bpm, r.beatOffset));                          // meter and the accents of the beats of the bar, on the final grid
+    if (mp) Object.assign(r, mp);
     if (opts.noWarp) return r;
     const w = warpPoints(env, fps, r.bpm, (r.beatOffset - N / 2 / sr) * fps);
     r.dpGain = Math.round(w.gain * 100) / 100; r.dpRange = Math.round(w.range * 1000) / 1000; r.dpSteady = Math.round((w.steady || 0) * 100) / 100;
@@ -243,6 +245,54 @@ export function rhythmPass(x, sr, onProgress, opts = {}) {
     bpm: Math.round(g.bpm * 1000) / 1000, beatOffset: Math.round((toSec(g.phase) + N / 2 / sr) * 1000) / 1000, bpmConf: Math.round((bestScore / (mean || 1)) * 100) / 100,
     dIn: Math.round(toSec(g.dIn) * 1000) / 1000, dOut: Math.round(toSec(g.dOut) * 1000) / 1000, gridOk: Math.round(g.ok * 100) / 100, gridMs: Math.round(toSec(g.resid) * 10000) / 10,
   });
+}
+
+/**
+ * What is hit on every beat, and in which of the beats of the bar: the basis for "which beat is the ONE" and "is this 4/4".
+ * Two envelopes in 2 ms blocks: below 130 Hz (kick, bass) and above 1.5 kHz (snare, clap, hats). The accent of a beat is how much
+ * louder the 60 ms after the beat are than the 70 ms before it, relative to the level of the two bars around it, so quiet parts count as much as loud ones.
+ * @returns per-beat accents { low, mid } (beat k at t0 + k * P) or null
+ */
+export function beatAccents(x, sr, bpm, beatOffset) {
+  const P = 60 / bpm, t0 = ((beatOffset % P) + P) % P, n = Math.floor((x.length / sr - t0) / P) - 1;
+  if (n < 32) return null;
+  const B = Math.max(8, Math.round(sr * 0.002)), nb = Math.floor(x.length / B), lowE = new Float32Array(nb), midE = new Float32Array(nb);
+  const aL = 1 - Math.exp((-2 * Math.PI * 130) / sr), aH = 1 - Math.exp((-2 * Math.PI * 1500) / sr);
+  let l1 = 0, l2 = 0, h1 = 0, h2 = 0;
+  for (let b = 0; b < nb; b++) {
+    let sl = 0, sm = 0;
+    for (let i = b * B, e = i + B; i < e; i++) { const v = x[i]; l1 += aL * (v - l1); l2 += aL * (l1 - l2); h1 += aH * (v - h1); h2 += aH * (h1 - h2); const hp = v - h2; sl += l2 * l2; sm += hp * hp; }
+    lowE[b] = Math.sqrt(sl / B); midE[b] = Math.sqrt(sm / B);
+  }
+  const bps = sr / B, mean = (arr, a, b) => { const i = Math.max(0, Math.round(a * bps)), j = Math.min(nb, Math.max(i + 1, Math.round(b * bps))); let q = 0; for (let k = i; k < j; k++) q += arr[k]; return q / (j - i); };
+  const low = new Float32Array(n), mid = new Float32Array(n);
+  for (let k = 0; k < n; k++) {
+    const t = t0 + k * P;
+    for (const [arr, out] of [[lowE, low], [midE, mid]]) {
+      const after = mean(arr, t - 0.005, t + 0.06), before = mean(arr, t - 0.09, t - 0.02), around = mean(arr, t - 4 * P, t + 4 * P) + 1e-5;                // the same for every beat of a bar (two bars around), so a beat is not boosted for being surrounded by quiet
+      out[k] = Math.max(0, after - before) / around;
+    }
+  }
+  return { low, mid, n, t0, P };
+}
+
+/**
+ * From the accents: the meter (beats per bar, 3 or 4) and, for that meter, how strongly each beat of the bar is hit.
+ * Meter: the accent of every beat is correlated with itself 3, 4, 6 and 8 beats later; a waltz repeats after 3 and 6, 4/4 after 4 and 8.
+ * 4/4 is the prior: 3 needs a clear win. Phases: the average low / mid accent of the beats k = p (mod meter), as shares that sum to 1.
+ */
+export function meterAndPhase(acc) {
+  if (!acc) return null;
+  const { low, mid, n } = acc;
+  const norm = (a) => { let m = 0; for (let i = 0; i < n; i++) m += a[i]; m /= n || 1; return Array.from(a, (v) => v / (m || 1)); };
+  const nl = norm(low), nm = norm(mid), tot = nl.map((v, i) => v + nm[i]);
+  let mu = 0; for (const v of tot) mu += v; mu /= n;
+  let den = 0; for (const v of tot) den += (v - mu) * (v - mu);
+  const r = (l) => { let q = 0; for (let i = 0; i + l < n; i++) q += (tot[i] - mu) * (tot[i + l] - mu); return den ? q / den : 0; };
+  const r3 = (r(3) + r(6)) / 2, r4 = (r(4) + r(8)) / 2;
+  const meter = r3 > 0.2 && r3 - r4 > 0.1 ? 3 : 4;
+  const ph = (a) => { const o = new Array(meter).fill(0), c = new Array(meter).fill(0); for (let k = 0; k < n; k++) { o[k % meter] += a[k]; c[k % meter]++; } const m = o.map((v, i) => v / (c[i] || 1)), s = m.reduce((p, q) => p + q, 0) || 1; return m.map((v) => Math.round((v / s) * 1000) / 1000); };
+  return { meter, meterScore: Math.round((r3 - r4) * 100) / 100, phLow: ph(nl), phMid: ph(nm) };
 }
 
 /**
@@ -544,5 +594,5 @@ export function analyzeAudio(x, sr, { cols, rows = 64, onProgress, lufs } = {}) 
   cols = cols || Math.max(400, Math.min(4800, Math.round(duration * 10)));
   const s = spectrogramPass(x, sr, cols, rows, onProgress);
   const r = rhythmPass(x, sr, onProgress);
-  return { duration: Math.round(duration * 100) / 100, spectro: s.spectro, key: s.key, bpm: r.bpm, beatOffset: r.beatOffset, bpmConf: r.bpmConf, dIn: r.dIn, dOut: r.dOut, gridOk: r.gridOk, gridMs: r.gridMs, tempoVar: r.tempoVar, wp: r.wp, dpGain: r.dpGain, rmsDb: loudnessDb(x, sr), lufs: lufs ?? lufsOf([x], sr), detail: detailPass(x, sr) };
+  return { duration: Math.round(duration * 100) / 100, spectro: s.spectro, key: s.key, bpm: r.bpm, beatOffset: r.beatOffset, bpmConf: r.bpmConf, dIn: r.dIn, dOut: r.dOut, gridOk: r.gridOk, gridMs: r.gridMs, tempoVar: r.tempoVar, wp: r.wp, meter: r.meter, meterScore: r.meterScore, phLow: r.phLow, phMid: r.phMid, kick: r.kick, dpGain: r.dpGain, rmsDb: loudnessDb(x, sr), lufs: lufs ?? lufsOf([x], sr), detail: detailPass(x, sr) };
 }

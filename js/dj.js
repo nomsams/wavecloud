@@ -336,7 +336,7 @@ export class DJ extends EventTarget {
     const far = pl.startA - ta;
     let period = pl.quick || far < 12 ? 50 : far < 45 ? 200 : 400;                        // nothing to do for a while: wake up less often
     if (pl.synced && pl.glide && !pl.quick && pl.pre > 0 && this.cur && !this.cur.rateManual) {      // the tempo glide starts BEFORE the mix, while A plays alone
-      const xp = ((ta - pl.gA.o) / pl.gA.P - pl.nA0) / 4;
+      const xp = ((ta - pl.gA.o) / pl.gA.P - pl.nA0) / (pl.U || 4);
       if (xp >= -pl.pre && xp < 0) {
         if (!this.pg || this.pg.A !== A.id || this.pg.B !== B.id) this.pg = { A: A.id, B: B.id, T0: pl.T0, pre: pl.pre };
         p.audio.playbackRate = Math.round((logLerp(pl.T0, pl.T1, glideG(pl, xp)) / A.mix.bpm) * 10000) / 10000;
@@ -372,12 +372,14 @@ export class DJ extends EventTarget {
     n.p = { ...neutral(), cf: 0, trim: pl.trimB }; n.manual.clear(); n.apply(0.01);
     o.manual.clear();
     el.playbackRate = pl.rB;
-    try { el.currentTime = Math.max(0, tb + 0.05); } catch { /* not seekable yet */ }     // +50 ms: the time a deck needs to start
     el.volume = p.audio.volume; el.muted = p.audio.muted;
-    const started = el.play();
-    started?.catch((e) => { if (this.tx) this.abort(); this.failFor = pl.B.id; toast(e.name === 'NotAllowedError' ? 'The browser blocked the second deck: tap play once more' : 'Could not start the next deck', 3000); });
+    if (pl.type !== 'brake') {                                                 // (a tape stop starts the next song only when A has stopped)
+      try { el.currentTime = Math.max(0, tb + 0.05); } catch { /* not seekable yet */ }     // +50 ms: the time a deck needs to start
+      const started = el.play();
+      started?.catch((e) => { if (this.tx) this.abort(); this.failFor = pl.B.id; toast(e.name === 'NotAllowedError' ? 'The browser blocked the second deck: tap play once more' : 'Could not start the next deck', 3000); });
+    }
     const T0 = pl.synced ? pl.A.mix.bpm * rA : 0;
-    this.tx = { pl, o, n, handed: false, t0: performance.now(), forceFinish: false, I: 0, ef: 0, lastSeek: 0, T0 };
+    this.tx = { pl, o, n, handed: false, t0: performance.now(), forceFinish: false, I: 0, ef: 0, lastSeek: 0, T0, brake: pl.type === 'brake' ? { t0: 0, r0: 1, bOn: false } : null };
     this.plan = pl;
     this.sync = { err: 0, T: T0, x: 0 };
     if (pl.quick) this.handover();                                          // "Next": the screen and the lock screen switch at once
@@ -396,19 +398,49 @@ export class DJ extends EventTarget {
     const ta = o.el.currentTime;                                                                   // the outgoing deck is the clock
     const playing = p.playing;
     for (const d of [o, n]) {                                                                      // pause / resume both decks together
+      if (d === n && tx.brake && !tx.brake.bOn) continue;                                          // (the next song of a tape stop is still waiting)
       if (!playing && !d.el.paused) d.el.pause();
       else if (playing && d.el.paused && !d.el.ended && d.el.hasAttribute('src')) d.el.play().catch(() => {});
     }
     if (!playing) return;
     if (tx.forceFinish) { this.finish(); return; }
+    if (tx.brake) { this.runBrake(tx, ta); return; }
     let x = 0, pr;
-    if (pl.synced) { x = ((ta - pl.gA.o) / pl.gA.P - pl.nA0) / 4; pr = clamp(x / pl.L, 0, 1); }
+    if (pl.synced) { x = ((ta - pl.gA.o) / pl.gA.P - pl.nA0) / (pl.U || 4); pr = clamp(x / pl.L, 0, 1); }
     else pr = clamp((ta - pl.startA) / pl.D, 0, 1);
     if (ta < pl.startA - pl.lead - 0.8) { this.abort(); return; }                                  // the user seeked back
     if (pl.synced) this.control(pl, tx, x, ta, dt);
     this.automate(pl, x, pr, o, n);
     if (!tx.handed && (pl.synced ? x >= pl.sw + (pl.type === 'cut' ? 0.3 : 1) : pr >= 0.6)) this.handover();
     if (pr >= 1 || ta >= (o.el.duration || 1e9) - 0.05) this.finish();
+  }
+
+  /**
+   * Tape stop: A slows down like a record whose motor is switched off (the pitch falls with the speed, so pitch preservation is off for the
+   * moment), its filter closes, and when it has nearly stopped B hits from its first bar. Used for songs that cannot be beat-matched.
+   */
+  runBrake(tx, ta) {
+    const { pl, o, n } = tx, b = tx.brake, now = performance.now(), p = this.player;
+    if (!b.t0) {
+      if (ta < pl.startA) return;
+      b.t0 = now; b.r0 = o.el.playbackRate || 1; o.rateManual = true;
+      try { o.el.preservesPitch = false; o.el.webkitPreservesPitch = false; o.el.mozPreservesPitch = false; } catch { /* old browsers */ }
+    }
+    const t = (now - b.t0) / 1000, u = clamp(t / pl.brakeT, 0, 1);
+    o.el.playbackRate = Math.max(0.0625, b.r0 * Math.pow(1 - u, 1.6));
+    if (!o.manual.has('lp')) o.p.lp = logLerp(20000, 2200, ramp(u, 0, 1));
+    if (t >= pl.brakeT - 0.2) o.p.vol = 1 - ramp(t, pl.brakeT - 0.2, pl.brakeT + 0.3);
+    if (!b.bOn && t >= pl.brakeT - 0.1) {                                                         // the next song hits
+      b.bOn = true;
+      n.p = { ...neutral(), cf: 1, trim: pl.trimB }; n.manual.clear(); n.apply(0.01);
+      const el = n.el;
+      el.playbackRate = 1;
+      try { el.currentTime = Math.max(0, pl.cueB); } catch { /* not seekable yet */ }
+      el.play()?.catch(() => { this.failFor = pl.B.id; });
+      this.handover();
+    }
+    o.apply(0.03);
+    if (b.bOn && t >= pl.brakeT + 0.45) this.finish();
   }
 
   /** Shared tempo glide (both decks) and the phase lock of B onto A's beats. */
@@ -459,6 +491,7 @@ export class DJ extends EventTarget {
     if (!tx) return;
     if (!tx.handed) this.handover();
     const { o, n } = tx;
+    try { o.el.preservesPitch = true; o.el.webkitPreservesPitch = true; o.el.mozPreservesPitch = true; } catch { /* old browsers */ }
     o.el.pause(); o.el.removeAttribute('src'); delete o.el.dataset.tid; o.el.defaultPlaybackRate = 1; o.el.load();   // (a new song loaded into it later must start at normal speed)
     o.reset(0); o.echo(false); o.rateManual = false; n.rateManual = false; n.el.defaultPlaybackRate = 1;
     n.p = { ...neutral(), trim: n.p.trim }; n.manual.clear(); n.apply(0.2);
@@ -471,7 +504,9 @@ export class DJ extends EventTarget {
     const tx = this.tx;
     if (!tx) return;
     tx.n.el.pause(); tx.n.el.removeAttribute('src'); delete tx.n.el.dataset.tid; tx.n.el.defaultPlaybackRate = 1; tx.n.el.load();
-    const c = this.cur; if (c && !c.rateManual && Math.abs(c.el.playbackRate - 1) > 0.0015) this.startRamp(c.el);
+    const c = this.cur;
+    if (c && tx.brake) { try { c.el.preservesPitch = true; c.el.webkitPreservesPitch = true; c.el.mozPreservesPitch = true; } catch { /* old browsers */ } }   // a tape stop that is cut short must not leave the pitch following the speed
+    if (c && !c.rateManual && Math.abs(c.el.playbackRate - 1) > 0.0015) this.startRamp(c.el);
     this.tx = null; this.plan = null; this.pg = null;
     this.neutralize();
     this.emitChange();
