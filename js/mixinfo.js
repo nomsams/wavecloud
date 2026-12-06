@@ -16,7 +16,10 @@
 //   drops        times where the bass comes crashing back after a quiet part (bar aligned)
 //   breaks       times where a breakdown (no bass) starts (bar aligned)
 //   energy       how intense the song is (loudness, bass, tempo); only meaningful relative to the other songs (the app rescales it)
-//   loud         average level in dBFS (to match the levels of two songs)
+//   loud         integrated loudness in LUFS (ITU-R BS.1770; falls back to the average level in dBFS), to match the levels of two songs
+//   chroma, kvec the 12 pitch-class weights (tuned, 0..1) and the 24 key scores (0-11 major, 12-23 minor) for harmonic matching (see automix.js harmony())
+//   tv           how much the tempo wanders, in % (steady machine tempo ~0.1, live drummer 1-3)
+//   wp           [[time, shift]...] where the real beats leave the straight grid (dips of the tempo, edits): see js/gridmap.js
 //   key, keyConf musical key (Krumhansl-Schmuckler), correlation 0..1
 //
 // DOM-free: used by the build (Node) and for files opened from the device (browser).
@@ -119,6 +122,7 @@ export function computeMix(h, spectro, duration) {
     bpm: Math.round(bpm * 1000) / 1000, off: r3(t0), bar0: r3(bar0), dIn: r3(h.dIn || 0), dOut: r3(h.dOut || 0), res: h.gridMs ?? null, ok: h.gridOk ?? null, conf: h.bpmConf || 0, down: r3(nov[phase] / mean4),
     intro: r3(bar0 + i0 * bar), out: r3(bar0 + outBar * bar), ik, tk, secs: secs.slice(0, 14),
     drops: drops.slice(0, 6).map((b) => r3(bar0 + b * bar)), breaks: breaks.slice(0, 6).map((b) => r3(bar0 + b * bar)),
-    energy: r3(energy), loud: h.rmsDb ?? null, key: h.key || '', keyConf: h.keyConf ?? 0,
+    energy: r3(energy), loud: h.lufs ?? h.rmsDb ?? null, key: h.key || '', keyConf: h.keyConf ?? 0,
+    ...(h.keyChroma ? { chroma: h.keyChroma, kvec: h.keyVec } : {}), ...(h.tempoVar != null ? { tv: h.tempoVar } : {}), ...(h.wp ? { wp: h.wp } : {}),
   };
 }

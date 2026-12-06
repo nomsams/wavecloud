@@ -162,7 +162,7 @@ function findArtworks(file) {
 // Everything heavy is computed HERE, once, and saved next to the song as "<song>.wcdata" (waveform, spectrogram,
 // BPM + beat grid, key). The app downloads that small file lazily instead of decoding the song on the phone.
 // Files are reused as long as the audio file size is unchanged; commit them so CI doesn't have to recompute.
-const ANALYSIS = 6;   // bump when the analysis changes: older .wcdata files are then recomputed (2 = tempo octave check + loudness, 3 = fitted beat grid, 4 = grid trust, 5 = grid fitted to the kick drum, 6 = detailed 3-band waveform)
+const ANALYSIS = 8;   // bump when the analysis changes: older .wcdata files are then recomputed (2 = tempo octave check + loudness, 3 = fitted beat grid, 4 = grid trust, 5 = grid fitted to the kick drum, 6 = detailed 3-band waveform, 7 = BS.1770 loudness, beat-tracker warp points, 8 = peak chroma key with tuning)
 async function wcFor(file, size) {
   const p = file + '.wcdata';
   if (fs.existsSync(p)) {
@@ -170,9 +170,9 @@ async function wcFor(file, size) {
   }
   const pcm = await decodeMono(file, { ffmpeg: FFMPEG });
   if (!pcm) return null;
-  const a = analyzeAudio(pcm.samples, pcm.rate);
+  const a = analyzeAudio(pcm.samples, pcm.rate, { lufs: pcm.lufs });
   const peaks = computePeaks(pcm.samples, peakCount(a.duration));
-  const header = { size, an: ANALYSIS, duration: a.duration, bpm: a.bpm, beatOffset: a.beatOffset, bpmConf: a.bpmConf, dIn: a.dIn, dOut: a.dOut, gridOk: a.gridOk, gridMs: a.gridMs, key: a.key.name, keyIdx: a.key.idx, keyConf: a.key.conf, rmsDb: a.rmsDb };
+  const header = { size, an: ANALYSIS, duration: a.duration, bpm: a.bpm, beatOffset: a.beatOffset, bpmConf: a.bpmConf, dIn: a.dIn, dOut: a.dOut, gridOk: a.gridOk, gridMs: a.gridMs, key: a.key.name, keyIdx: a.key.idx, keyConf: a.key.conf, keyChroma: a.key.chroma, keyVec: a.key.vec, keyTune: a.key.tune, rmsDb: a.rmsDb, lufs: a.lufs, tempoVar: a.tempoVar, wp: a.wp };
   fs.writeFileSync(p, await encodeWC({ header, peaks, spectro: a.spectro, detail: a.detail }));
   return { header, peaks, spectro: a.spectro, detail: a.detail, fresh: true };
 }

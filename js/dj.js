@@ -22,8 +22,8 @@
 // chosen per pair of songs, with Auto-DJ planning the order of the queue along the Camelot wheel (circle of fifths) while shaping energy.
 import { Prefs } from './store.js';
 import { camelotOf, clamp, toast } from './util.js';
-import { planMix, mixCurves, camelotRelation, glideG, ease, ramp, lerp, logLerp, MAX_RATE_GAP } from './automix.js';
-export { camelotRelation };
+import { planMix, mixCurves, harmonyRel, camelotRelation, glideG, ease, ramp, lerp, logLerp, MAX_RATE_GAP } from './automix.js';
+export { camelotRelation, harmonyRel };
 
 const db = (x) => Math.pow(10, x / 20);
 const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
@@ -202,7 +202,7 @@ export class DJ extends EventTarget {
       s += trust >= 0.6 ? 0.5 : trust >= 0.4 ? 0 : -1.8;                                                        // an unsure beat grid only gets a plain fade
       if (a.tail < 12 && a.m.tk !== 'm') s -= 1;                                                                                  // no outro to mix in
       s += gap <= 0.015 ? 2.5 : gap <= 0.06 ? 2.5 * (1 - (gap - 0.015) / 0.045) : gap <= MAX_RATE_GAP ? -3 * ((gap - 0.06) / 0.04) : -4 - Math.min(6, (gap - MAX_RATE_GAP) * 20);   // beyond +-10 % there is only a plain fade: avoid
-      const rel = a.cam && b.cam ? camelotRelation(a.cam, b.cam) : null;
+      const rel = a.cam && b.cam ? harmonyRel(a.m, b.m) : null;
       if (rel) { const conf = Math.min(1, Math.min(a.kc, b.kc) / 0.7); s += rel.score * conf + (rel.up === dir && rel.score > 0 ? 0.8 : 0); }
       else s += 0.4;                                                                                                  // unknown key: neither good nor bad
     } else s -= 1.5;                                                                                                  // no beat data: only a plain crossfade
@@ -339,7 +339,7 @@ export class DJ extends EventTarget {
       const xp = ((ta - pl.gA.o) / pl.gA.P - pl.nA0) / 4;
       if (xp >= -pl.pre && xp < 0) {
         if (!this.pg || this.pg.A !== A.id || this.pg.B !== B.id) this.pg = { A: A.id, B: B.id, T0: pl.T0, pre: pl.pre };
-        p.audio.playbackRate = Math.round((lerp(pl.T0, pl.T1, glideG(pl, xp)) / A.mix.bpm) * 10000) / 10000;
+        p.audio.playbackRate = Math.round((logLerp(pl.T0, pl.T1, glideG(pl, xp)) / A.mix.bpm) * 10000) / 10000;
         this.ramp = null; this.preOn = true; period = Math.min(period, 100);
       }
     }
@@ -414,7 +414,7 @@ export class DJ extends EventTarget {
   /** Shared tempo glide (both decks) and the phase lock of B onto A's beats. */
   control(pl, tx, x, ta, dt) {
     const { o, n } = tx;
-    const bpmA = pl.A.mix.bpm, rNow = o.el.playbackRate, rWant = lerp(pl.T0, pl.T1, glideG(pl, x)) / bpmA;
+    const bpmA = pl.A.mix.bpm, rNow = o.el.playbackRate, rWant = logLerp(pl.T0, pl.T1, glideG(pl, x)) / bpmA;
     const rA = o.rateManual ? rNow : rNow + clamp(rWant - rNow, -0.015 * dt, 0.015 * dt);          // never a sudden speed jump: at most 1.5 % per second
     const T = rA * bpmA;
     if (!o.rateManual) o.el.playbackRate = Math.round(rA * 10000) / 10000;                         // A follows the shared tempo (pitch is kept)

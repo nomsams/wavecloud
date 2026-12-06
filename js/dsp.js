@@ -7,8 +7,13 @@
 // The point of running this at build time: phones never have to decode a whole song just to draw a spectrogram.
 
 const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
-const MAJOR = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
-const MINOR = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
+// Key profiles: how much each pitch class (relative to the tonic) belongs to a major / minor key.
+// Krumhansl-Kessler (1982, listening experiments) and Temperley (2005, from a corpus); a key is scored with both and the scores are averaged,
+// which is steadier than either alone (Krumhansl overrates the dominant, Temperley the mediant).
+const KK_MAJ = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
+const KK_MIN = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
+const TP_MAJ = [5.0, 2.0, 3.5, 2.0, 4.5, 4.0, 2.0, 4.5, 2.0, 3.5, 1.5, 4.0];
+const TP_MIN = [5.0, 2.0, 3.5, 4.5, 2.0, 4.0, 2.0, 4.5, 3.5, 2.0, 1.5, 4.0];
 
 function makeFFT(N, windowed = true) {
   const cosT = new Float32Array(N / 2), sinT = new Float32Array(N / 2), rev = new Uint32Array(N), win = new Float32Array(N);
@@ -51,15 +56,18 @@ function pearson(a, b) {
   return da && db ? num / Math.sqrt(da * db) : 0;
 }
 
+/** Score of all 24 keys (0..11 major, 12..23 minor, tonic = index % 12) for a chroma vector, and the best one. */
 function detectKey(chroma) {
-  let best = -2, idx = 0;
+  const vec = new Array(24);
   for (let t = 0; t < 12; t++) {
-    const maj = MAJOR.map((_, i) => MAJOR[(i - t + 12) % 12]), min = MINOR.map((_, i) => MINOR[(i - t + 12) % 12]);
-    const cM = pearson(chroma, maj), cm = pearson(chroma, min);
-    if (cM > best) { best = cM; idx = t; }
-    if (cm > best) { best = cm; idx = 12 + t; }
+    const rot = (p) => p.map((_, i) => p[(i - t + 12) % 12]);
+    vec[t] = (pearson(chroma, rot(KK_MAJ)) + pearson(chroma, rot(TP_MAJ))) / 2;
+    vec[12 + t] = (pearson(chroma, rot(KK_MIN)) + pearson(chroma, rot(TP_MIN))) / 2;
   }
-  return { idx, name: NOTES[idx % 12] + (idx >= 12 ? ' minor' : ' major'), conf: Math.round(best * 100) / 100 };
+  let idx = 0;
+  for (let i = 1; i < 24; i++) if (vec[i] > vec[idx]) idx = i;
+  const mx = Math.max(...chroma) || 1;
+  return { idx, name: NOTES[idx % 12] + (idx >= 12 ? ' minor' : ' major'), conf: Math.round(vec[idx] * 100) / 100, vec: vec.map((v) => Math.round(v * 100) / 100), chroma: Array.from(chroma, (v) => Math.round((v / mx) * 100) / 100) };
 }
 
 /** Spectrogram + chroma in one FFT pass. */
@@ -71,22 +79,33 @@ function spectrogramPass(x, sr, cols, rows, onProgress) {
     lo[r] = (fmin * Math.pow(ratio, (r - 0.5) / (rows - 1)) * N) / sr;
     hi[r] = (fmin * Math.pow(ratio, (r + 0.5) / (rows - 1)) * N) / sr;
   }
-  const kLo = Math.ceil((65 * N) / sr), kHi = Math.floor((2000 * N) / sr);
-  const pc = new Int8Array(N / 2);
-  for (let k = kLo; k <= kHi; k++) pc[k] = ((Math.round(12 * Math.log2((k * sr) / N / 440) + 69) % 12) + 12) % 12;
-  const data = new Uint8Array(cols * rows), pw = new Float32Array(N / 2 + 1), chroma = new Float64Array(12), fr = new Float64Array(12);
+  // chroma from the spectral PEAKS (110 Hz - 3.5 kHz): each peak is placed at its exact pitch (parabolic interpolation), so a song that is
+  // tuned a little off A440 still lands on the right notes (the tuning is estimated afterwards). (Folding each peak onto the notes it could be
+  // a harmonic of, as HPCP does, was tried: on this library it moved a third of the songs a fifth DOWN, because every note then also votes for
+  // the note a fifth below it. The key profiles already expect overtones, so the plain peak histogram it is.)
+  const kLo = Math.max(2, Math.ceil((110 * N) / sr)), kHi = Math.min(N / 2 - 2, Math.floor((3500 * N) / sr));
+  const peakP = [], peakM = [], PERCOL = 14;
+  const data = new Uint8Array(cols * rows), pw = new Float32Array(N / 2 + 1), chroma = new Float64Array(12);
+  const cand = [];
   const FLOOR = -95, CEIL = -25;
   let used = 0;
   for (let c = 0; c < cols; c++) {
     fft.run(x, Math.round((c + 0.5) * hop - N / 2));
-    fr.fill(0);
-    for (let k = 0; k <= N / 2; k++) {
-      pw[k] = fft.re[k] * fft.re[k] + fft.im[k] * fft.im[k];
-      if (k >= kLo && k <= kHi) fr[pc[k]] += Math.sqrt(pw[k]);
+    for (let k = 0; k <= N / 2; k++) pw[k] = fft.re[k] * fft.re[k] + fft.im[k] * fft.im[k];
+    cand.length = 0;
+    for (let k = kLo; k <= kHi; k++) if (pw[k] > pw[k - 1] && pw[k] >= pw[k + 1] && pw[k] > 1e-9) cand.push(k);
+    if (cand.length) {
+      cand.sort((p, q) => pw[q] - pw[p]);
+      const top = pw[cand[0]];
+      for (let j = 0; j < Math.min(PERCOL, cand.length); j++) {
+        const k = cand[j];
+        if (pw[k] < top * 0.003) break;                                                 // more than 25 dB below the strongest peak
+        const a = Math.log(pw[k - 1] + 1e-12), b = Math.log(pw[k] + 1e-12), g = Math.log(pw[k + 1] + 1e-12), den = a - 2 * b + g;
+        const d = den < 0 ? Math.max(-0.5, Math.min(0.5, (0.5 * (a - g)) / den)) : 0;
+        peakP.push(69 + 12 * Math.log2((((k + d) * sr) / N) / 440)); peakM.push(Math.pow(pw[k] / top, 0.25));   // level compressed: one loud partial must not decide
+      }
+      used++;
     }
-    let sum = 0;
-    for (let i = 0; i < 12; i++) sum += fr[i];
-    if (sum > 1e-6) { for (let i = 0; i < 12; i++) chroma[i] += fr[i] / sum; used++; }
     const o = c * rows;
     for (let r = 0; r < rows; r++) {
       let p;
@@ -98,8 +117,19 @@ function spectrogramPass(x, sr, cols, rows, onProgress) {
     }
     if (onProgress && c % 64 === 0) onProgress((c / cols) * 0.7);
   }
-  for (let i = 0; i < 12; i++) chroma[i] /= used || 1;
-  return { spectro: { cols, rows, fmin, fmax, data }, key: detectKey(chroma) };
+  // tuning: where the peaks sit between the semitone lines (circular mean of their fractional pitch, weighted by strength)
+  let sC = 0, sS = 0;
+  for (let i = 0; i < peakP.length; i++) { const ph = (peakP[i] - Math.floor(peakP[i])) * 2 * Math.PI; sC += peakM[i] * Math.cos(ph); sS += peakM[i] * Math.sin(ph); }
+  let tune = Math.atan2(sS, sC) / (2 * Math.PI);                                       // semitones, -0.5 .. 0.5 (0 = A440)
+  if (tune > 0.5) tune -= 1;
+  for (let i = 0; i < peakP.length; i++) {
+    const w = peakM[i];
+    const p = peakP[i] - tune, lo = Math.floor(p), f = p - lo;
+    chroma[((lo % 12) + 12) % 12] += w * (1 - f); chroma[(((lo + 1) % 12) + 12) % 12] += w * f;
+  }
+  const key = detectKey(chroma);
+  key.tune = Math.round(tune * 100);                                                   // cents
+  return { spectro: { cols, rows, fmin, fmax, data }, key };
 }
 
 /** Tempo + beat grid from the onset envelope (low band weighted double, so kicks dominate). opts.noOctave keeps the old picker (for comparisons). */
@@ -181,6 +211,21 @@ export function rhythmPass(x, sr, onProgress, opts = {}) {
   // song, which is what matters when two songs are lined up near the end of one and the start of the other. So fit the grid again:
   // measure where the beats really fall in short segments (sub-frame), and fit a straight line through those phases (robust, weighted).
   const g = fitGrid(env, fps, bestBpm, bestPhase, opts.debug2);
+  /** adds the tempo spread and (when the song leaves the straight grid) the warp points to a result */
+  const withWarp = (r) => {
+    r.tempoVar = tempoSpread(env, fps, r.bpm);
+    if (opts.noWarp) return r;
+    const w = warpPoints(env, fps, r.bpm, (r.beatOffset - N / 2 / sr) * fps);
+    r.dpGain = Math.round(w.gain * 100) / 100; r.dpRange = Math.round(w.range * 1000) / 1000; r.dpSteady = Math.round((w.steady || 0) * 100) / 100;
+    // only where the straight grid demonstrably fails (it fits under 85 % of the song), the path is a steady beat and follows the music much better
+    if (w.pts && w.range > 0.025 && w.gain > 1.3 && w.steady >= 0.8 && (r.gridOk ?? 0) < 0.85) {
+      // anchor: the shift at the start of the song equals the kick-fitted dIn, the shape comes from the tracker (only the variation matters)
+      const base = w.pts[0][1] / fps, toS = (f) => (f * hop) / sr + N / 2 / sr;
+      r.wp = w.pts.map(([f, d]) => [Math.round(toS(f) * 100) / 100, Math.round(((d / fps - base) + (r.dIn || 0)) * 1000) / 1000]);
+      r.dIn = r.wp[0][1]; r.dOut = r.wp[r.wp.length - 1][1];
+    }
+    return r;
+  };
   const toSec = (fr) => (fr * hop) / sr;
   const out0 = { bpm: g.bpm, off: toSec(g.phase) + N / 2 / sr, dIn: toSec(g.dIn), dOut: toSec(g.dOut), ok: g.ok, gridMs: toSec(g.resid) * 1000 };
   if (!opts.noKick) {
@@ -188,16 +233,108 @@ export function rhythmPass(x, sr, onProgress, opts = {}) {
     if (opts.debug3) opts.debug3.push({ old: out0, kick: k });
     // take the kick grid when the kicks are clearly a pulse of their own and it is close to the grid we had (otherwise something else won)
     if (k && k.ratio >= 2.2 && Math.abs(k.bpm / out0.bpm - 1) < 0.0015 && Math.abs((((k.beatOffset - out0.off) / (60 / out0.bpm)) % 1 + 1.5) % 1 - 0.5) * (60 / out0.bpm) < 0.06 && k.ok >= 0.5) {
-      return {
+      return withWarp({
         bpm: Math.round(k.bpm * 1000) / 1000, beatOffset: Math.round(k.beatOffset * 1000) / 1000, bpmConf: Math.round((bestScore / (mean || 1)) * 100) / 100,
         dIn: Math.round(k.dIn * 1000) / 1000, dOut: Math.round(k.dOut * 1000) / 1000, gridOk: Math.round(k.ok * 100) / 100, gridMs: Math.round(k.resid * 10000) / 10, kick: Math.round(k.ratio * 10) / 10,
-      };
+      });
     }
   }
-  return {
+  return withWarp({
     bpm: Math.round(g.bpm * 1000) / 1000, beatOffset: Math.round((toSec(g.phase) + N / 2 / sr) * 1000) / 1000, bpmConf: Math.round((bestScore / (mean || 1)) * 100) / 100,
     dIn: Math.round(toSec(g.dIn) * 1000) / 1000, dOut: Math.round(toSec(g.dOut) * 1000) / 1000, gridOk: Math.round(g.ok * 100) / 100, gridMs: Math.round(toSec(g.resid) * 10000) / 10,
-  };
+  });
+}
+
+/**
+ * Dynamic-programming beat tracker (Ellis, "Beat Tracking by Dynamic Programming", 2007).
+ * Every frame t gets the best score of a beat sequence that ENDS at t:
+ *     C(t) = O(t) + max over tau of [ C(tau) - alpha * ln((t - tau) / P)^2 ]
+ * O is the onset strength, P the beat period; the log-squared term charges a gap for being longer or shorter than P (a gap of 2P costs
+ * the same as a gap of P/2), alpha ("tightness") says how strictly. The best end is traced back through the stored predecessors.
+ * Unlike a fixed grid the path may speed up and slow down, and it bridges quiet bars (a breakdown) by itself.
+ * @returns beat positions in frames (fractional: each beat is refined to the peak of the onset envelope around it)
+ */
+function beatPath(env, fps, bpm, tightness = 60) {
+  const n = env.length, P = (60 * fps) / bpm;
+  let sd = 0, mu = 0;
+  for (let i = 0; i < n; i++) mu += env[i];
+  mu /= n;
+  for (let i = 0; i < n; i++) sd += (env[i] - mu) * (env[i] - mu);
+  sd = Math.sqrt(sd / n) || 1;
+  const O = new Float32Array(n);
+  for (let i = 0; i < n; i++) O[i] = env[i] / sd;
+  const C = new Float64Array(n), back = new Int32Array(n).fill(-1);
+  const gMin = Math.max(1, Math.round(P / 2)), gMax = Math.round(2 * P);
+  const pen = new Float64Array(gMax + 1);
+  for (let g = gMin; g <= gMax; g++) pen[g] = tightness * Math.log(g / P) * Math.log(g / P);
+  for (let t = 0; t < n; t++) {
+    let best = -1e18, arg = -1;
+    for (let g = gMin; g <= gMax && g <= t; g++) { const v = C[t - g] - pen[g]; if (v > best) { best = v; arg = t - g; } }
+    if (arg >= 0 && best > 0) { C[t] = O[t] + best; back[t] = arg; } else C[t] = O[t];          // a path with a negative score is not worth continuing: start afresh
+  }
+  // the best path ends in the last beat period
+  let end = Math.max(0, n - Math.round(P)), tail = -1e18;
+  for (let t = end; t < n; t++) if (C[t] > tail) { tail = C[t]; end = t; }
+  const beats = [];
+  for (let t = end; t >= 0; t = back[t]) { beats.push(t); if (back[t] < 0) break; }
+  beats.reverse();
+  return beats.map((b) => {                                                                       // refine to the peak (parabola through three frames)
+    const a = env[Math.max(0, b - 1)], m = env[b], c = env[Math.min(n - 1, b + 1)], den = a - 2 * m + c;
+    return b + (den < 0 ? Math.max(-0.5, Math.min(0.5, (0.5 * (a - c)) / den)) : 0);
+  });
+}
+
+/**
+ * Tempogram: the tempo in every 12 s stretch of the song (autocorrelation of the onset envelope around the tempo we have, +-12 %), as a
+ * time series. Returns the spread of the local tempo in percent (p90 - p10 over the median): a machine-made song is ~0.1 %, a live
+ * drummer 1-3 %, and a song that speeds up or has a half-time part is way more.
+ */
+function tempoSpread(env, fps, bpm) {
+  const W = Math.round(12 * fps), H = Math.round(4 * fps), P = (60 * fps) / bpm, lmin = Math.floor(P * 0.88), lmax = Math.ceil(P * 1.12), loc = [];
+  for (let a = 0; a + W <= env.length; a += H) {
+    let e0 = 0; for (let i = a; i < a + W; i++) e0 += env[i] * env[i];
+    if (e0 < 1e-6) continue;
+    let best = lmin, bv = -1; const ac = new Float64Array(lmax + 2);
+    for (let l = lmin - 1; l <= lmax + 1; l++) { let q = 0; for (let i = a; i + l < a + W; i++) q += env[i] * env[i + l]; ac[l] = q; if (l >= lmin && l <= lmax && q > bv) { bv = q; best = l; } }
+    const A = ac[best - 1], B = ac[best], Cc = ac[best + 1], den = A - 2 * B + Cc;
+    loc.push((60 * fps) / (den < 0 ? best + (0.5 * (A - Cc)) / den : best));
+  }
+  if (loc.length < 4) return 0;
+  loc.sort((x, y) => x - y);
+  const q = (p) => loc[Math.min(loc.length - 1, Math.floor(p * loc.length))];
+  return Math.round(((q(0.9) - q(0.1)) / q(0.5)) * 1000) / 10;
+}
+
+/**
+ * Warp points: where the real beats sit relative to the straight grid (bpm, first beat at 'off' seconds), as [time, shift] pairs every ~8 beats.
+ * The tracker's beats give the shape, medians over 8 beats take out single bad beats. Returned only when the song really leaves the straight
+ * grid (shift range over 25 ms) AND following the beats collects clearly more onset energy than the straight grid (otherwise the "beats" are noise).
+ */
+function warpPoints(env, fps, bpm, offFrames, shiftStartSec = 0) {
+  const P = (60 * fps) / bpm, beats = beatPath(env, fps, bpm);
+  if (beats.length < 32) return { wp: null, gain: 0, range: 0 };
+  const at = (t) => { const i = Math.floor(t); if (i < 0 || i >= env.length - 1) return 0; const f = t - i; return env[i] * (1 - f) + env[i + 1] * f; };
+  const dev = [];                                                                                 // [frame, deviation in frames] for beats near the grid
+  for (const b of beats) {
+    const k = Math.round((b - offFrames) / P), d = b - (offFrames + k * P);
+    if (Math.abs(d) < 0.45 * P) dev.push([b, d]);
+  }
+  if (dev.length < 32) return { wp: null, gain: 0, range: 0 };
+  const pts = [];
+  for (let i = 0; i + 4 <= dev.length; i += 8) {
+    const seg = dev.slice(i, i + 8), ds = seg.map((p) => p[1]).sort((x, y) => x - y), ts = seg.map((p) => p[0]).sort((x, y) => x - y);
+    pts.push([ts[ts.length >> 1], ds[ds.length >> 1]]);
+  }
+  // onset energy at the beats of the straight grid vs of the warped grid
+  const warpAt = (t) => { if (t <= pts[0][0]) return pts[0][1]; for (let j = 1; j < pts.length; j++) if (t <= pts[j][0]) { const u = (t - pts[j - 1][0]) / (pts[j][0] - pts[j - 1][0]); return pts[j - 1][1] * (1 - u) + pts[j][1] * u; } return pts[pts.length - 1][1]; };
+  let eS = 0, eW = 0, n = 0;
+  for (let k = Math.ceil(-offFrames / P); offFrames + k * P < env.length - 2; k++) { const t = offFrames + k * P; if (t < 0) continue; eS += at(t); eW += at(t + warpAt(t)); n++; }
+  const gain = eS > 0 ? eW / eS : 1;
+  const ds = pts.map((p) => p[1]), range = (Math.max(...ds) - Math.min(...ds)) / fps;
+  // is the path a steady beat or a scatter? the share of gaps between its beats within 12 % of the beat period
+  let good = 0;
+  for (let i = 1; i < beats.length; i++) if (Math.abs((beats[i] - beats[i - 1]) / P - 1) < 0.12) good++;
+  return { pts, warpAt, gain, range, P, steady: good / (beats.length - 1) };
 }
 
 /**
@@ -316,6 +453,53 @@ function fitGrid(env, fps, bpm, phase0, dbg, rangeFrames = 0) {
   return { bpm: (60 * fps) / P, phase: ph - Math.floor(ph / P) * P, resid, dIn, dOut, ok };
 }
 
+/**
+ * Integrated loudness in LUFS, ITU-R BS.1770-4 (the measure behind EBU R128, streaming loudness targets and ReplayGain 2):
+ *   1. K-weighting per channel: a high shelf (+4 dB above ~1.7 kHz: the head) followed by a 38 Hz high-pass (RLB). The two biquads
+ *      are derived from the analogue prototypes at the sample rate, as in the standard's reference design.
+ *   2. mean square of every 400 ms block (75 % overlap), summed over the channels, L = -0.691 + 10 log10(sum)
+ *   3. gating: blocks below -70 LUFS are dropped; then blocks more than 10 LU below the average of the rest; the loudness of what is left.
+ * `chans` is an array of Float32Array (one per channel, at least one). A mono signal is treated as dual mono (+3 dB), which is what
+ * the standard does when a mono file is played through two speakers. Returns -70 for silence.
+ */
+export function lufsOf(chans, sr) {
+  const shelf = (() => {
+    const f0 = 1681.974450955533, G = 3.999843853973347, Q = 0.7071752369554196, K = Math.tan((Math.PI * f0) / sr);
+    const Vh = Math.pow(10, G / 20), Vb = Math.pow(Vh, 0.4996667741545416), a0 = 1 + K / Q + K * K;
+    return [(Vh + (Vb * K) / Q + K * K) / a0, (2 * (K * K - Vh)) / a0, (Vh - (Vb * K) / Q + K * K) / a0, (2 * (K * K - 1)) / a0, (1 - K / Q + K * K) / a0];
+  })();
+  const rlb = (() => {
+    const f0 = 38.13547087602444, Q = 0.5003270373238773, K = Math.tan((Math.PI * f0) / sr), a0 = 1 + K / Q + K * K;
+    return [1, -2, 1, (2 * (K * K - 1)) / a0, (1 - K / Q + K * K) / a0];
+  })();
+  const blk = Math.round(0.4 * sr), step = Math.round(0.1 * sr), len = chans[0].length;
+  if (len < blk) return -70;
+  const nb = Math.floor((len - blk) / step) + 1, z = new Float64Array(nb), sq = new Float64Array(len);
+  for (const x of chans) {
+    let a1 = 0, a2 = 0, b1 = 0, b2 = 0, c1 = 0, c2 = 0, d1 = 0, d2 = 0;                  // the two biquads (direct form I)
+    for (let i = 0; i < len; i++) {
+      const v = x[i];
+      const y = shelf[0] * v + shelf[1] * a1 + shelf[2] * a2 - shelf[3] * b1 - shelf[4] * b2;
+      a2 = a1; a1 = v; b2 = b1; b1 = y;
+      const w = rlb[0] * y + rlb[1] * c1 + rlb[2] * c2 - rlb[3] * d1 - rlb[4] * d2;
+      c2 = c1; c1 = y; d2 = d1; d1 = w;
+      sq[i] += w * w;
+    }
+  }
+  const dual = chans.length === 1 ? 2 : 1;
+  const pre = new Float64Array(len + 1);
+  for (let i = 0; i < len; i++) pre[i + 1] = pre[i] + sq[i];
+  for (let b = 0; b < nb; b++) z[b] = (dual * (pre[b * step + blk] - pre[b * step])) / blk;
+  const lk = (m) => -0.691 + 10 * Math.log10(m + 1e-12);
+  let s = 0, n = 0;
+  for (let b = 0; b < nb; b++) if (lk(z[b]) > -70) { s += z[b]; n++; }
+  if (!n) return -70;
+  const rel = lk(s / n) - 10;
+  s = 0; n = 0;
+  for (let b = 0; b < nb; b++) if (lk(z[b]) > -70 && lk(z[b]) > rel) { s += z[b]; n++; }
+  return n ? Math.round(lk(s / n) * 10) / 10 : -70;
+}
+
 /** Average level in dBFS of everything louder than -50 dB (so silence and fade tails do not drag it down). */
 export function loudnessDb(x, sr) {
   const win = Math.max(1, Math.round(sr * 0.05));
@@ -355,10 +539,10 @@ export function detailPass(x, sr, perSec = 100) {
   return { perSec, cols: n, data: out };
 }
 
-export function analyzeAudio(x, sr, { cols, rows = 64, onProgress } = {}) {
+export function analyzeAudio(x, sr, { cols, rows = 64, onProgress, lufs } = {}) {
   const duration = x.length / sr;
   cols = cols || Math.max(400, Math.min(4800, Math.round(duration * 10)));
   const s = spectrogramPass(x, sr, cols, rows, onProgress);
   const r = rhythmPass(x, sr, onProgress);
-  return { duration: Math.round(duration * 100) / 100, spectro: s.spectro, key: s.key, bpm: r.bpm, beatOffset: r.beatOffset, bpmConf: r.bpmConf, dIn: r.dIn, dOut: r.dOut, gridOk: r.gridOk, gridMs: r.gridMs, rmsDb: loudnessDb(x, sr), detail: detailPass(x, sr) };
+  return { duration: Math.round(duration * 100) / 100, spectro: s.spectro, key: s.key, bpm: r.bpm, beatOffset: r.beatOffset, bpmConf: r.bpmConf, dIn: r.dIn, dOut: r.dOut, gridOk: r.gridOk, gridMs: r.gridMs, tempoVar: r.tempoVar, wp: r.wp, dpGain: r.dpGain, rmsDb: loudnessDb(x, sr), lufs: lufs ?? lufsOf([x], sr), detail: detailPass(x, sr) };
 }

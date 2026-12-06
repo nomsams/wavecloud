@@ -7,7 +7,7 @@
 //    everything else goes straight to the network.
 //  - periodic background sync (installed Chrome on Android): looks for tracks you have not seen yet, puts a number on
 //    the app icon and (if you allowed it) shows a notification. No push server involved.
-const VERSION = 'wavecloud-shell-v24';
+const VERSION = 'wavecloud-shell-v25';
 const AUDIO_CACHE = 'wavecloud-audio-v1';
 const META_CACHE = 'wavecloud-meta-v1';      // the page writes "__seen" (the tracks it has shown you), this worker writes "__notified"
 const PERIODIC_TAG = 'wavecloud-new-tracks';
@@ -16,7 +16,7 @@ const SHELL = [
   './', 'index.html', 'embed.html', 'manifest.webmanifest', 'css/style.css',
   'js/app.js', 'js/embed.js', 'js/config.js', 'js/util.js', 'js/art.js', 'js/store.js', 'js/library.js', 'js/loader.js',
   'js/player.js', 'js/viz.js', 'js/waveform.js', 'js/icons.js', 'js/peaks.js', 'js/spectro-worker.js',
-  'js/stage.js', 'js/disco.js', 'js/dsp.js', 'js/wcdata.js', 'js/logos.js', 'js/pwa.js', 'js/eq.js', 'js/local.js', 'js/dj.js', 'js/djui.js', 'js/mixinfo.js', 'js/changelog.js', 'js/ctl-engine.js', 'js/ctl-ui.js', 'js/jerks.js', 'js/automix.js',
+  'js/stage.js', 'js/disco.js', 'js/dsp.js', 'js/wcdata.js', 'js/logos.js', 'js/pwa.js', 'js/eq.js', 'js/local.js', 'js/dj.js', 'js/djui.js', 'js/mixinfo.js', 'js/changelog.js', 'js/ctl-engine.js', 'js/ctl-ui.js', 'js/jerks.js', 'js/automix.js', 'js/gridmap.js',
   'assets/icon.svg', 'assets/icon-192.png', 'assets/icon-512.png',
 ];
 const AUDIO = /\.(mp3|wav|ogg|oga|opus|m4a|aac|flac|weba|webm)$/i;

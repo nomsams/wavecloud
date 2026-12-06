@@ -9,7 +9,8 @@
 // autopilot can do it. All knob values are normalised: knobs 0..1 (0.5 = centre), faders 0..1, tempo -1..1 (times the range of the fader).
 import { Prefs } from './store.js';
 import { clamp, toast, camelotOf } from './util.js';
-import { planMix, mixCurves, glideG } from './automix.js';
+import { planMix, mixCurves, glideG, logLerp } from './automix.js';
+import { gridAt as gridAtMap } from './gridmap.js';
 
 const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
 const db = (x) => Math.pow(10, x / 20);
@@ -28,7 +29,7 @@ export const dbToV = (d) => (d >= 0 ? 0.5 + d / 12 : 0.5 * (1 - Math.pow(Math.mi
 const volGain = (v) => Math.pow(v, 1.8);
 const DEFAULTS = () => ({ gain: 0.5, hi: 0.5, mi: 0.5, lo: 0.5, filt: 0.5, vol: 1, tempo: 0 });
 
-const gridAt = (m, t, dur) => ({ P: 60 / m.bpm, o: m.bar0 + ((dur && t > dur / 2 ? m.dOut : m.dIn) || 0) });
+const gridAt = (m, t, dur) => gridAtMap(m, t, dur);
 
 class CDeck {
   constructor(eng, i) {
@@ -833,7 +834,7 @@ export class Controller extends EventTarget {
     }
     const beatA = A.beat(), x = ((A.pos - pl.gA.o) / pl.gA.P - pl.nA0) / 4;
     if (x > -pl.pre && x < pl.L + 1 && pl.glide && !man(A.i, 'tempo')) {                    // the tempo glide: A drifts to the tempo of B before B is heard
-      const want = lerp(pl.T0, pl.T1, glideG(pl, x)) / A.mix.bpm, r = A.range < 0.16 ? (this.setRange(A.i, 0.16), 0.16) : A.range;
+      const want = logLerp(pl.T0, pl.T1, glideG(pl, x)) / A.mix.bpm, r = A.range < 0.16 ? (this.setRange(A.i, 0.16), 0.16) : A.range;
       const v = clamp((want - 1) / r, -1, 1), rr = A.p.tempo;
       this.set(A.i, 'tempo', rr + clamp(v - rr, -0.02, 0.02), { src: 'auto' });
     }

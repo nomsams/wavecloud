@@ -2,6 +2,17 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.2.0', date: '2026-12-06', title: 'Better beats, keys and loudness, lighter on phones',
+    items: [
+      'Songs that do not keep perfect time (a live drummer, a tempo that wanders, edited songs) now get a beat tracker of their own (dynamic programming, Ellis 2007): the beat grid follows the song instead of drifting away from it, in the waveform, quantise, sync and the Auto-DJ. Machine-made songs are not touched.',
+      'Loudness is now measured the way streaming services do it (LUFS, ITU-R BS.1770, from the real stereo signal), so the Auto-DJ and the controller level two songs more evenly.',
+      'Keys: better detection (notes are found from the exact pitch of the spectral peaks, a song that is slightly out of tune is corrected, two key profiles vote), and the Auto-DJ compares songs softly: an unsure key counts for less, and the notes that really play (not just the key name) are compared.',
+      'Tempo glides between two songs now move in equal steps of musical tempo along a minimum-jerk curve.',
+      'DJ page on a phone: when nothing plays and nothing is touched it redraws 4 times a second instead of 60, the overview strip is drawn once and copied, and the waveform no longer builds thousands of colour strings per frame. Less heat, longer battery.',
+      'The songs were analysed again for this (loudness, key, beat tracker), so the first start after the update downloads the new analysis.',
+    ],
+  },
+  {
     v: '3.1.0', date: '2026-12-06', title: 'Generated covers, tidy tiles, calmer fine search',
     items: [
       'Songs without cover art now get a generated cover: four soft glowing colours on a dark base, no more plain letter. The colours are picked in a perceptual colour space (OKLCH) so none of them shouts, and follow a colour-harmony scheme. The hue comes from the artist, so the songs of one artist look related. The same song always gets the same cover, also on the lock screen.',

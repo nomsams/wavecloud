@@ -4,7 +4,8 @@
 import { $, $$, fmtTime, clamp } from './util.js';
 import { drawWindowWave } from './waveform.js';
 import { camelotOf } from './util.js';
-import { camelotRelation } from './dj.js';
+import { camelotRelation, harmonyRel } from './dj.js';
+import { gridAt } from './gridmap.js';
 
 // slider value <-> real value
 const EQ = { toVal: (s) => (s < 0 ? 40 * s : 6 * s), toSlider: (db) => (db < 0 ? db / 40 : db / 6) };
@@ -90,8 +91,8 @@ export function initDjUi({ dj, player, loader, stage, getTrack }) {
     if (key === setKey) return;
     setKey = key;
     el.innerHTML = list.map((x, i) => {
-      const prev = i ? list[i - 1] : { cam: player.track?.mix?.keyConf >= 0.5 ? camelotOf(player.track.mix.key) : '' };
-      const rel = prev.cam && x.cam ? camelotRelation(prev.cam, x.cam) : null;
+      const prev = i ? { ...list[i - 1], m: list[i - 1].t.mix } : { cam: player.track?.mix?.keyConf >= 0.5 ? camelotOf(player.track.mix.key) : '', m: player.track?.mix };
+      const rel = prev.cam && x.cam ? harmonyRel(prev.m, x.t.mix) : null;
       return `<span class="dj-chip${rel && rel.score < 0 ? ' bad' : ''}" title="${x.t.title.replace(/"/g, '&quot;')}${rel ? ' · ' + rel.label : ''}"><b>${x.cam || '–'}</b> ${x.bpm || ''}<i>${(x.t.title || '').replace(/</g, '&lt;').slice(0, 22)}</i></span>`;
     }).join('<em>›</em>');
   }
@@ -142,7 +143,7 @@ export function initDjUi({ dj, player, loader, stage, getTrack }) {
 function beatLines(canvas, m, time, windowSec, dur) {
   const g = canvas.getContext('2d'), w = canvas.width, h = canvas.height, pps = w / windowSec, cx = w / 2, P = 60 / m.bpm;
   const t0 = time - cx / pps, t1 = time + (w - cx) / pps;
-  const o = m.bar0 + ((time > dur * 0.5 ? m.dOut : m.dIn) || 0);          // the grid as fitted near this part of the song
+  const o = gridAt(m, time, dur).o;                                          // the grid as fitted near this part of the song
   const k0 = Math.ceil((t0 - o) / P), k1 = Math.floor((t1 - o) / P);
   g.save();
   for (let k = k0; k <= k1; k++) {

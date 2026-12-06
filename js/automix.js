@@ -8,6 +8,7 @@
 //                        { o: {...}, n: {...}, echo } with cf (channel crossfade gain), vol, lo / mi / hi (dB), hp / lp (Hz) for the song that leaves (o) and
 //                        the one that comes (n); only the keys that the technique moves are present.
 import { Prefs } from './store.js';
+import { gridAt } from './gridmap.js';
 import { camelotOf, clamp } from './util.js';
 import { wantsJerk, jerkState } from './jerks.js';
 
@@ -20,7 +21,43 @@ export const logLerp = (a, b, t) => a * Math.pow(b / a, t);
 export const MAX_RATE_GAP = 0.1;                    // tempo-matching works up to +-10 % (time-stretching beyond that sounds bad)
 /** The shared tempo glide: A is stretched from its own tempo to the tempo of the next song, starting `pre` bars BEFORE the mix and ending `ge` bars into it. */
 export const glideG = (pl, x) => (pl.glide ? ease(clamp((x + pl.pre) / Math.max(0.25, pl.pre + pl.ge), 0, 1)) : 0);
-export const gridOf = (m, role) => ({ P: 60 / m.bpm, o: m.bar0 + (role === 'out' ? m.dOut || 0 : m.dIn || 0) });
+/** the grid of a song near its end ('out') or its start ('in'); with warp points, near the time t when given */
+export const gridOf = (m, role, t) => (t != null && m.wp ? gridAt(m, t, 0) : { P: 60 / m.bpm, o: m.bar0 + (role === 'out' ? m.dOut || 0 : m.dIn || 0) });
+
+const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const keyName = (i) => NOTE_NAMES[i % 12] + (i >= 12 ? ' minor' : ' major');
+let REL24 = null;                                                    // 24 x 24 table of Camelot scores between every pair of keys
+const rel24 = () => REL24 || (REL24 = Array.from({ length: 24 }, (_, i) => Array.from({ length: 24 }, (_, j) => camelotRelation(camelotOf(keyName(i)), camelotOf(keyName(j)))?.score ?? 0)));
+
+/**
+ * How well two songs go together harmonically, 3.4 (perfect) .. -2.5 (clash), on the same scale as the Camelot wheel but SOFT.
+ * A song is not "in G minor", it is 70 % G minor, 20 % Bb major ...: the 24 key scores of the analysis (a correlation with a key profile
+ * for each key) become probabilities (softmax), and the answer is the expected Camelot score over both songs' possibilities. A song whose
+ * key is unclear therefore lands near the middle instead of being trusted blindly. The second half is the cosine similarity of the two
+ * chroma vectors (the notes that are actually played), which also catches songs whose keys differ on paper but share their notes.
+ * Needs mix.kvec and mix.chroma (analysis 7); otherwise the plain Camelot score is used.
+ */
+export function harmonyRel(ma, mb) {
+  const ca = ma && ma.keyConf >= 0.5 ? camelotOf(ma.key) : '', cb = mb && mb.keyConf >= 0.5 ? camelotOf(mb.key) : '';
+  if (!ca || !cb) return null;
+  const rel = { ...camelotRelation(ca, cb), from: ca, to: cb };
+  if (ma.kvec?.length === 24 && mb.kvec?.length === 24) {
+    const sm = (v) => { const m = Math.max(...v), e = v.map((x) => Math.exp(14 * (x - m))), s = e.reduce((p, q) => p + q, 0); return e.map((x) => x / s); };
+    const pa = sm(ma.kvec), pb = sm(mb.kvec), R = rel24();
+    let soft = 0;
+    for (let i = 0; i < 24; i++) if (pa[i] > 0.002) for (let j = 0; j < 24; j++) soft += pa[i] * pb[j] * R[i][j];
+    let score = soft;
+    if (ma.chroma?.length === 12 && mb.chroma?.length === 12) {
+      let d = 0, na = 0, nb = 0;
+      for (let i = 0; i < 12; i++) { d += ma.chroma[i] * mb.chroma[i]; na += ma.chroma[i] ** 2; nb += mb.chroma[i] ** 2; }
+      const cos = d / (Math.sqrt(na * nb) || 1);
+      score = 0.7 * soft + 0.3 * clamp((cos - 0.6) / 0.35, -1, 1) * 3;
+      rel.cos = Math.round(cos * 100) / 100;
+    }
+    rel.score = Math.round(score * 100) / 100; rel.soft = true;
+  }
+  return rel;
+}
 
 /**
  * The Camelot wheel is the circle of fifths: +1 = a fifth up (clockwise), the letter is minor (A) / major (B).
@@ -64,9 +101,8 @@ export function planMix(env, A, B) {
     const pg = env.pg || null;       // the tempo glide before the mix has started: keep its start tempo
     const tempoA = pg ? pg.T0 : a.bpm * rA, k = Math.round(Math.log2(tempoA / b.bpm)), f2 = Math.pow(2, k), be = b.bpm * f2, ratio = tempoA / be;
     if (Math.abs(ratio - 1) > MAX_RATE_GAP) return plain('tempos too far apart');
-    const gA = gridOf(a, 'out'), gB = gridOf(b, 'in'), barA = 4 * gA.P;
-    const ca = a.keyConf >= 0.5 ? camelotOf(a.key) : '', cb = b.keyConf >= 0.5 ? camelotOf(b.key) : '';
-    const harm = ca && cb ? { ...camelotRelation(ca, cb), from: ca, to: cb } : null;
+    const gA = gridOf(a, 'out', env.now), gB = gridOf(b, 'in', 0), barA = 4 * gA.P;
+    const harm = harmonyRel(a, b);
     const clash = !!harm && harm.score < 0;
     const pos = (g, t) => (t - g.o) / g.P;                         // beats since the grid anchor
     const common = { synced: true, k, f2, harm, glide: Math.abs(ratio - 1) > 0.004, T0: tempoA, T1: be, gA, gB, trimB: trimB(), note: harm ? harm.label : '', rB: tempoA / be, barA };

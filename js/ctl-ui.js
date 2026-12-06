@@ -1,7 +1,7 @@
 // The DJ controller screen: a landscape, full-screen, multi-touch surface (two decks, mixer, waveforms side by side), the track picker
 // and the sequencer view for recordings. Everything is positioned in "design units" of a 1000 x 440 stage that is scaled to the screen.
 import { $, $$, esc, toast, camelotOf, clamp } from './util.js';
-import { camelotRelation } from './dj.js';
+import { camelotRelation, harmonyRel } from './dj.js';
 import { Prefs } from './store.js';
 import { Controller, RANGES, REV_SEC, KEYS } from './ctl-engine.js';
 
@@ -278,11 +278,18 @@ export function initController({ player, loader, library, dj }) {
   // ------------------------------------------------------------------ the frame loop
   let raf = 0;
   const dpr = () => Math.min(2.5, window.devicePixelRatio || 1);
-  let lastF = 0;
+  let lastF = 0, awakeUntil = 0;                                                                        // awakeUntil: keep drawing at full speed until this time (after the engine changed something)
+  for (const ev of ['state', 'load', 'param', 'auto', 'rec']) eng.addEventListener(ev, () => { awakeUntil = performance.now() + 700; });
+  addEventListener('resize', () => { awakeUntil = performance.now() + 700; });
   function frame() {
     raf = requestAnimationFrame(frame);
     if (root.hidden || !eng.ready) return;
-    const nowF = performance.now(), dtF = Math.min(0.1, (nowF - (lastF || nowF)) / 1000); lastF = nowF;
+    const nowF = performance.now();
+    // Nothing plays, nobody touches the screen and no animation is running: the picture can only change when the engine says so, so run at
+    // 4 frames a second instead of 60 (this is most of the time a phone sits on the DJ page, and what keeps it cool and the battery alive)
+    const busy = touches.size > 0 || eng.decks.some((x) => x.playing) || zf[0] < 0.999 || zf[1] < 0.999 || eng.rec.on || eng.auto?.on || nowF < awakeUntil;
+    if (!busy && nowF - lastF < 250) return;
+    const dtF = Math.min(0.1, (nowF - (lastF || nowF)) / 1000); lastF = nowF;
     for (const d of eng.decks) {
       const ft = waveTouch(d.i);                                                                 // hold still while dragging: more detail around the finger; let go: back to normal
       let tgt = 1;
@@ -330,12 +337,37 @@ export function initController({ player, loader, library, dj }) {
     const a = 2 * lo * lo, b = mi * mi, c = hi * hi, s = a + b + c || 1;
     return Math.round(((b * 0.5 + c) / s) * 215);
   };
+  // every colour of the waveform is one of 216 hues in 5 variants: built once as strings (building them per column, 2000 times a frame, is
+  // what made the detailed waveform heavy on phones: it made garbage for the collector every frame)
+  const HUES = Array.from({ length: 216 }, (_, h) => ({
+    full: 'hsl(' + h + ',85%,46%)', fullDim: 'hsl(' + h + ',50%,27%)', core: 'hsl(' + h + ',90%,66%)', coreDim: 'hsl(' + h + ',55%,38%)', strip: 'hsl(' + h + ',85%,50%)',
+  }));
   const drawCol = (c, x, mid, amp, wd, dcol, dim) => {
-    const v = Math.pow(dcol[0] / 255, 0.95) * amp, hue = detHue(dcol[1], dcol[2], dcol[3]);
-    c.fillStyle = 'hsl(' + hue + ',' + (dim ? 50 : 85) + '%,' + (dim ? 27 : 46) + '%)'; c.fillRect(x, mid - v, wd, 2 * v);                  // the whole sound
+    const v = Math.pow(dcol[0] / 255, 0.95) * amp, hp = HUES[detHue(dcol[1], dcol[2], dcol[3])];
+    c.fillStyle = dim ? hp.fullDim : hp.full; c.fillRect(x, mid - v, wd, 2 * v);                                                              // the whole sound
     const q = v * (0.22 + 0.55 * dcol[1] / 255);                                                                                            // the core grows with the bass: kicks stand out
-    c.fillStyle = 'hsl(' + hue + ',' + (dim ? 55 : 90) + '%,' + (dim ? 38 : 66) + '%)'; c.fillRect(x, mid - q, wd, 2 * q);
+    c.fillStyle = dim ? hp.coreDim : hp.core; c.fillRect(x, mid - q, wd, 2 * q);
   };
+  /**
+   * The overview strip of the whole song never changes while nothing magnifies it, so it is drawn ONCE into an off-screen bitmap
+   * (OffscreenCanvas where the browser has it, a detached canvas elsewhere) and every frame only copies that bitmap: about half of the
+   * drawing work of a deck gone. Redrawn when the song, the width or the detail data change.
+   */
+  const ovCache = [null, null];
+  function overviewBitmap(d, det, w, oh, r, step) {
+    const key = d.track.id + '|' + w + '|' + oh + '|' + step, hit = ovCache[d.i];
+    if (hit && hit.key === key) return hit.cv;
+    const cv = typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(w, oh) : Object.assign(document.createElement('canvas'), { width: w, height: oh });
+    const oc = cv.getContext('2d'), dur = d.dur || d.track.duration || 1, tmp = [0, 0, 0, 0];
+    for (let x = 0; x < w; x += step) {
+      const t1 = (x / w) * dur;
+      if (!detMax(det, t1, t1 + (step / w) * dur, tmp)) continue;
+      const v = Math.pow(tmp[0] / 255, 0.95) * (oh - 3 * r);
+      oc.fillStyle = HUES[detHue(tmp[1], tmp[2], tmp[3])].strip; oc.fillRect(x, oh - 3 * r - v, step, v);
+    }
+    ovCache[d.i] = { key, cv };
+    return cv;
+  }
   /** strongest peak and the average [low, mid, high] of the detailed columns between t1 and t2 (a few are sampled when many fall in one pixel) */
   const detMax = (det, t1, t2, out) => {
     const i0 = Math.max(0, Math.floor(t1 * det.perSec) - 1), i1 = Math.min(det.cols - 1, Math.max(i0 + 2, Math.ceil(t2 * det.perSec)));
@@ -450,12 +482,13 @@ export function initController({ player, loader, library, dj }) {
     const oy = h - ovH + 2 * r, oh = ovH - 4 * r, zo = zmode[d.i] === 'o' && zf[d.i] < 0.995;
     const span = zo ? dur * zf[d.i] : dur, tA = zo ? zAnchor[d.i].t - zAnchor[d.i].fx * span : 0, ox = (t) => ((t - tA) / span) * w;
     c.fillStyle = zo ? '#ffffff1f' : '#ffffff12'; c.fillRect(0, oy, w, oh);
-    if (det) {
+    if (det && !zo) c.drawImage(overviewBitmap(d, det, Math.round(w), Math.round(oh), r, step), 0, oy);
+    else if (det) {
       for (let x = 0; x < w; x += step) {
         const t1 = tA + (x / w) * span;
         if (t1 < 0 || t1 > dur || !detMax(det, t1, t1 + (step / w) * span, dcol)) continue;
         const v = Math.pow(dcol[0] / 255, 0.95) * (oh - 3 * r);
-        c.fillStyle = 'hsl(' + detHue(dcol[1], dcol[2], dcol[3]) + ',85%,50%)'; c.fillRect(x, oy + oh - 3 * r - v, step, v);
+        c.fillStyle = HUES[detHue(dcol[1], dcol[2], dcol[3])].strip; c.fillRect(x, oy + oh - 3 * r - v, step, v);
       }
     } else if (peaks) { const n = peaks.length; for (let x = 0; x < w; x += 2 * r) { const t1 = tA + (x / w) * span; if (t1 < 0 || t1 > dur) continue; const v = peaks[Math.min(n - 1, Math.floor((t1 / dur) * n))] / 255; c.fillStyle = col + '88'; c.fillRect(x, oy + oh * (1 - v), r, oh * v); } }
     if (mixi?.secs?.length) for (let n = 0; n < mixi.secs.length; n++) {
@@ -535,7 +568,7 @@ export function initController({ player, loader, library, dj }) {
   function fillPicker() {
     const other = eng.decks[1 - pickDeck], om = other?.track?.mix, ocam = om && om.keyConf >= 0.5 ? camelotOf(om.key) : '', otempo = other?.track ? other.tempo : 0;
     const rows = library().filter((t) => !pickQ || (t.title + ' ' + (t.artist || '')).toLowerCase().includes(pickQ)).map((t) => {
-      const m = t.mix, cam = m && m.keyConf >= 0.5 ? camelotOf(m.key) : '', rel = ocam && cam ? camelotRelation(ocam, cam) : null;
+      const m = t.mix, cam = m && m.keyConf >= 0.5 ? camelotOf(m.key) : '', rel = ocam && cam ? harmonyRel(om, m) : null;
       let gap = 9;
       if (otempo && m) { const k = Math.round(Math.log2(otempo / m.bpm)); gap = Math.abs(otempo / (m.bpm * Math.pow(2, k)) - 1); }
       const score = (rel ? rel.score : 0) + (otempo ? Math.max(-3, 2.5 - gap * 40) : 0);

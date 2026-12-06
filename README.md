@@ -83,6 +83,22 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
     and a counter such as *BREAK in 8 bars* (from `mix.secs` / `mix.drops` in `js/mixinfo.js`). Songs without `.wcdata` keep the plain peak waveform.
   - **Kick-based sync**: the beat grid is fitted to the kick drum (a low-band transient followed by bass, `kickGrid` in `js/dsp.js`), so synced
     songs line their kicks up. It falls back to the spectral grid when a song has no clear kick pulse.
+  - **Beat tracker for songs that do not keep time** (`beatPath`, `warpPoints`, `tempoSpread` in `js/dsp.js`): the dynamic-programming tracker of
+    Ellis (2007) finds the best path of beats through the onset strength, `C(t) = O(t) + max[C(τ) − α·ln²((t−τ)/P)]`, so it may speed up, slow
+    down and bridge a breakdown. Where the straight grid fits under 85 % of the song, the path is steady and it collects ≥ 1.3× the onset energy
+    of the straight grid, the song gets *warp points* `wp = [[time, shift]…]` (one per ~8 beats); a jump of more than 40 ms between two points is
+    treated as an edit (the grid switches there), smaller shifts are interpolated (`js/gridmap.js`). A tempogram (autocorrelation per 12 s) gives
+    `tv`, how much the tempo wanders in %. Machine-made songs get no warp points and behave exactly as before.
+  - **Loudness**: integrated LUFS to ITU-R BS.1770-4 (K-weighting, 400 ms blocks, absolute gate −70 LUFS, relative gate −10 LU; `lufsOf` in
+    `js/dsp.js`, checked against the EBU −23.0 LUFS reference sine) from the real stereo signal at the build, used to match the levels of two songs.
+  - **Key and harmonic matching**: chroma from spectral peaks (parabolic interpolation, tuning estimated from where the peaks sit between semitones,
+    no harmonic folding (tried, it biased a third of the songs a fifth down)), scored against Krumhansl–Kessler and Temperley profiles (averaged). `automix.js` `harmonyRel` turns
+    the 24 key scores into probabilities (softmax) and takes the expected Camelot score over both songs plus the cosine similarity of the two chroma
+    vectors: an unsure key lands in the middle instead of being trusted. Tempo glides run through a minimum-jerk curve (`ease`, the 10τ³−15τ⁴+6τ⁵
+    polynomial) on a logarithmic tempo scale.
+  - **Idle and mobile**: with nothing playing and no finger down the DJ page redraws 4 times a second instead of 60 (`awakeUntil` in `js/ctl-ui.js`
+    wakes it for 0.7 s after every engine change), the overview strip of a song is drawn once into an `OffscreenCanvas` and only copied each frame,
+    and the waveform colours come from a table instead of strings built per column.
   - **Pre-roll** (⟲4 / ⟲8 / ⟲16 / ⟲32 under the hot cues): takes the point where the deck is (snapped to the beat grid), jumps that many beats before it and plays,
     in phase with the other deck (SYNC on) or on its next beat, so the point (say a drop you marked with a hot cue) lands exactly on the beat.
   - **MATCH** glides a deck's tempo fader to the other deck's tempo (no beat lock). Drag a waveform to scroll through the song, tap its
