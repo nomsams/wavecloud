@@ -4,7 +4,7 @@ export const CHANGELOG = [
   {
     v: '3.9.0', date: '2026-12-06', title: 'Loops in the controller AUTO',
     items: [
-      'The controller's AUTO now does the loop transition too: when the planner picks it, deck A jumps to a steady, voice-free piece of its main part (4 bars, or 2 on slow songs), loops it with the beat loop of the controller (the pad on the deck lights up), the next song comes in over it with the usual filtered build-up, and on the bass swap the loop is dropped for good.',
+      'The AUTO of the controller now does the loop transition too: when the planner picks it, deck A jumps to a steady, voice-free piece of its main part (4 bars, or 2 on slow songs), loops it with the beat loop of the controller (the pad on the deck lights up), the next song comes in over it with the usual filtered build-up, and on the bass swap the loop is dropped for good.',
       'Unlike the player, which loops a decoded snippet without any gap, the controller loops by jumping back in the song, as its own loop pads do, so the loop can have a tiny gap at every turn.',
       'You can still end the loop by hand with the loop pad; the mix goes on and B stays locked to the beat of A.',
     ],
