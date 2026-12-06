@@ -98,6 +98,36 @@ const vMean = (m, t0, t1) => { let n = 0, v = 0; for (let t = t0; t < t1; t += 1
  */
 export const voiceOverlap = (pl, a, b) => overlapStats(pl, a, b).voice;
 
+/**
+ * The staged bass hand-over ("the recipe") of a blend from the outro of A into the intro of B, in bars from the start of the mix. rec = { X, S2, Y, aF }:
+ *   stage 1 (X bars)   B comes in a little, with no bass (30 % at most at the end), and gets louder slowly (in dB: a logarithmic rise)
+ *   stage 2 (S2 bars)  A steps back a little and its bass goes down to 30 %; B gets a bit louder and its bass goes up to about 55 %
+ *   stage 3 (Y bars)   A goes down slowly (in dB), B keeps rising
+ *   the swap (x = sw)  B gets its full bass (100 %), A its bass and its level go to 0: the transition is done
+ */
+const pw = (x, pts) => {
+  if (x <= pts[0][0]) return pts[0][1];
+  for (let i = 1; i < pts.length; i++) if (x <= pts[i][0]) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], t = (x - x0) / Math.max(1e-6, x1 - x0); return lerp(y0, y1, 0.5 * t + 0.5 * ease(t)); }
+  return pts[pts.length - 1][1];
+};
+function recGains(pl, x) {                                           // amplitude of A and B (the fader of each song)
+  const { X, S2 } = pl.rec, t1 = X, t2 = X + S2, t3 = pl.sw;
+  const gA = pw(x, [[0, 0], [t1, -0.6], [t2, -2.5], [t3, -9]]), gB = pw(x, [[0, -26], [t1, -11], [t2, -6.5], [t3, -2.5], [t3 + 0.35, 0]]);
+  return { a: db(gA) * (1 - ramp(x, t3, t3 + 0.6)), b: db(gB) };
+}
+function recCurves(pl, x, set) {
+  const { X, S2, aF } = pl.rec, t1 = X, t2 = X + S2, t3 = pl.sw, L = pl.L, g = recGains(pl, x), cv = pl.carve || 0, cvH = pl.carveH || 0;
+  set('o', 'cf', 1); set('n', 'cf', 1); set('o', 'vol', g.a); set('n', 'vol', g.b);
+  set('n', 'lo', pw(x, [[0, KILL], [0.5 * t1, KILL], [t1, -10.5], [t2, -5.5], [t3, -3], [t3 + 0.12, 0]]));        // B: no bass, 30 %, 55 %, then everything
+  set('o', 'lo', pw(x, [[0, 0], [t1, 0], [t2, aF], [t3, aF], [t3 + 0.12, KILL]]));                                    // A: full, 30 %, then gone
+  set('n', 'hp', logLerp(pl.melodic ? 260 : 1000, 20, ramp(x, 0.15 * t1, t2)));                                       // B opens from the highs downwards
+  set('n', 'mi', lerp((pl.melodic ? -3 : -9) - 4 * cv, 0, ramp(x, 0, t3)));
+  set('o', 'mi', -4 * cv * ramp(x, 0.15 * t3, 0.8 * t3) - 2 * ramp(x, t3, L));
+  set('o', 'lp', logLerp(20000, 4000, ramp(x, t3, L)));
+  set('o', 'hi', -6 * ramp(x, t3, L) - 3 * cvH * ramp(x, 0.3 * t3, t3));
+  if (cvH) set('n', 'hi', -3 * cvH * (1 - ramp(x, 0, 0.8 * t3)));
+}
+
 /** One digit of a per-bar band string (bl / bm / bh of the mix info) at the media time t, 0..~1.3 (1 = as loud as the loud parts of that song). */
 const bandAt = (m, key, t) => { const s = m[key], i = Math.floor((t - m.bar0) / ((m.mt || 4) * (60 / m.bpm))); return !s || i < 0 || i >= s.length ? 0 : (s.charCodeAt(i) - 48) / 7; };
 
@@ -118,6 +148,7 @@ export function overlapStats(pl, a, b) {
     let wA, wB;
     if (pl.type === 'smooth') { const u = ease(pr); wA = Math.cos(u * Math.PI / 2); wB = Math.sin(u * Math.PI / 2); }
     else if (pl.type === 'cut') { wA = x < sw ? 1 : Math.cos(ramp(x, sw, sw + 0.7) * Math.PI / 2); wB = x < sw ? 0.3 : 1; }
+    else if (pl.rec) { const g = recGains(pl, x); wA = g.a; wB = g.b; }
     else { wA = x < sw ? 1 : 1 - ramp(x, sw, L); wB = x < sw ? ramp(x, 0.3 * sw, sw) : 1; }
     const tA = t0A + t, tB = gB.o + (nB0 + (x * U) / f2) * gB.P;
     if (hasV) ov += 0.5 * Math.min(wA * vAt(a, tA), wB * vAt(b, tB));
@@ -258,8 +289,15 @@ export function planMix(env, A, B) {
       const L = sw + R, startA = gA.o + startN * gA.P;
       const nB0 = Math.max(nSwapB - (sw * U) / f2, firstB);                               // B is cued so that its intro / pre-drop ends at the swap
       const cueB = gB.o + nB0 * gB.P;
+      // the recipe: outro of A into intro of B as a staged bass hand-over (see recCurves)
+      let rec = null;
+      if (type === 'blend' && full && !clash && !mism && sw >= 12) {
+        const Y = clamp(Math.round((sw * 0.3) / 4) * 4, 4, 12), S2 = 4;
+        rec = { X: sw - S2 - Y, S2, Y, aF: bIk === 'd' ? -10.5 : -4.5 };                  // (B without bass in its intro: A keeps 60 % of its bass)
+      }
+      const secTrim = Number.isFinite(a.lvo) && Number.isFinite(b.lvi) ? Math.round(clamp(0.5 * (a.lvo - b.lvi), -3, 4) * 10) / 10 : 0;
       return { ...base, ...common, type, L, sw, startA, nA0: startN, nB0, cueB, lead: clamp(cueB / (tempoA / be), 0, 1.5), D: L * barA, U, melodic: bIk === 'm' && type === 'blend', pre: preFor(startA, 6), ge: 0.5 * sw,
-        jerk: U === 4 && !mism && wantsJerk(Prefs.get('autoStyle') || 'varied', type, sw, clash || bIk === 'm', env.energyOf(B) - env.energyOf(A)), pat: Math.floor(Math.random() * 3), echo: type === 'blend' && (Prefs.get('autoStyle') || 'varied') !== 'smooth' && Math.random() < 0.4 ? 'end' : 0 };
+        rec, secTrim, jerk: !rec && U === 4 && !mism && wantsJerk(Prefs.get('autoStyle') || 'varied', type, sw, clash || bIk === 'm', env.energyOf(B) - env.energyOf(A)), pat: Math.floor(Math.random() * 3), echo: type === 'blend' && (Prefs.get('autoStyle') || 'varied') !== 'smooth' && Math.random() < 0.4 ? 'end' : 0 };
     };
     let pl = solve(sw, Rmax);
     if (!pl) return plain('song too short to mix');
@@ -269,19 +307,21 @@ export function planMix(env, A, B) {
     if (full && !mism && a.vx && b.vx) {
       const sexes = a.vc && b.vc && a.vc !== '?' && b.vc !== '?' && a.vc !== b.vc;
       const thr = sexes ? 1.2 : 2.5;
-      let best = pl, bestOv = voiceOverlap(pl, a, b);
+      const gapOf = (c) => (c.type === 'blend' || c.type === 'drop') && c.gA ? 3 * vMean(a, c.gA.o + (c.nA0 + c.sw * (c.U || 4) - (c.U || 4)) * c.gA.P, c.gA.o + (c.nA0 + c.sw * (c.U || 4) + 0.5 * (c.U || 4)) * c.gA.P) : 0;   // do not cut A in the middle of a phrase that is sung
+      const score = (c) => voiceOverlap(c, a, b) + gapOf(c);
+      let best = pl, bestOv = score(pl);
       if (bestOv > thr) {
         const sh = Math.max(4, Math.floor(sw / 2 / 4) * 4), tries = [];
         for (const sw2 of new Set([sw, sh])) for (const R2 of [Math.min(Rmax, 8), 4]) for (const shift of [0, 4, -4, -8]) tries.push([sw2, R2, shift]);
         for (const [sw2, R2, shift] of tries) {
           const c = solve(sw2, R2, shift);
           if (!c) continue;
-          const o = voiceOverlap(c, a, b);
+          const o = score(c);
           if (o < bestOv - 0.2) { best = c; bestOv = o; if (o <= thr) break; }
         }
         if (bestOv > thr && (aTail === 'o' || melt)) {                                    // a clean cut on the phrase line keeps the voices apart
           const c = tryCut();
-          if (c) { const o = voiceOverlap(c, a, b); if (o < bestOv - 0.5) { best = c; bestOv = o; } }
+          if (c) { const o = score(c); if (o < bestOv - 0.5) { best = c; bestOv = o; } }
         }
       }
       pl = best;
@@ -374,6 +414,8 @@ export function mixCurves(pl, x, pr) {
       const s = ramp(x, 0.3, 0.9);
       set(n, 'lo', lerp(-24, 0, s)); set(o, 'lo', lerp(0, -24, s));
       set(n, 'hp', logLerp(400, 20, ramp(x, 0, 0.9)));
+    } else if (pl.rec) {
+      recCurves(pl, x, set);
     } else {
       const L = pl.L, sw = pl.sw, e = 0.14;
       // crossfader: B comes up until the swap (full at the half way point of the fader), then A is faded out
@@ -396,6 +438,7 @@ export function mixCurves(pl, x, pr) {
       set(o, 'hi', lerp(0, -6, ramp(x, sw, L)) - 3 * cvH * ramp(x, 0.3 * sw, sw));
       if (cvH) set(n, 'hi', -3 * cvH * (1 - ramp(x, 0, 0.8 * sw)));
     }
+    if (pl.secTrim && pl.synced && (pl.type === 'blend' || pl.type === 'drop')) set(n, 'trim', pl.trimB * db(pl.secTrim * (1 - ramp(x, 0.5 * pl.sw, pl.sw))));   // the level of the intro next to the outro it plays over
     if (pl.echo && pl.synced) out.echo = pl.echo === 'cut' ? x >= pl.sw - 0.03 && x < pl.sw + 0.3 : x >= pl.L - 0.5 && x < pl.L - 0.02;     // echo-out window
     return out;
 }

@@ -2,6 +2,16 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.8.0', date: '2026-12-06', title: 'Auto-DJ: the staged bass hand-over',
+    items: [
+      'The blend from the outro of one song into the intro of the next now follows a recipe. Stage 1: the new song comes in a little, without bass (30 % at most at the end), and rises slowly in level (in dB, so it is a logarithmic rise). Stage 2: the old song steps back a little and its bass goes to 30 %, the new song gets louder and its bass goes up to about 55 %. Stage 3: the old song goes down slowly while the new one keeps rising. Then, on the phrase line, the new song gets its full bass and the old one goes to nothing.',
+      'The stages are 4 / 4 / 4 to 12 / 4 / 8 bars, depending on how long the mix is (it needs at least 12 bars to the swap, and no key clash). If the new song starts without bass, the old song keeps 60 % of its bass instead of 30 %. The swap lands where the song of the new one has its bass in, with the tempo already matched.',
+      'Section loudness: the planner now knows how loud the first bars and the outro of every song are next to the loud parts, and lifts or lowers the intro of the new song by up to 3-4 dB to fit the outro it plays over (the lift fades away towards the swap).',
+      'Voice gaps: the planner avoids landing the swap in the middle of a sung phrase of the old song; it looks for a phrase line where that song is not singing.',
+      'Loops are in the Auto-DJ of the player (DJ mode), not in the controller mode; the controller AUTO does not use them yet. Nothing here was verified by ear: the planner ran on all 1,722 song pairs, and a recipe mix was run in the live player (levels and bass of both decks followed the stages, the new song stayed beat-locked within 5 ms).',
+    ],
+  },
+  {
     v: '3.7.0', date: '2026-12-06', title: 'Auto-DJ: the mix makes room, and tempos that do not match get a slam',
     items: [
       'Every song now carries its spectral distribution bar by bar (bass, mids, highs). The planner compares the two songs over the planned mix: where both are dense in the mids or the highs, the old song steps back further (up to 4 dB more) and the new one comes in thinner; where one of them is thin nothing is carved.',

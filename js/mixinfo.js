@@ -199,6 +199,8 @@ export function computeMix(h, spectro, duration, detail = null) {
   const tailN = nBars - outBar;
   const tk = tailN < 4 ? 'e' : mean(totN, outBar, nBars) >= 0.45 && mean(lowN, outBar, nBars) < 0.5 && mean(totN, outBar, Math.min(nBars, outBar + 4)) >= 0.5 ? 'm' : 'o';
   const ik = i0 >= 4 ? 'm' : 'd';
+  const lvl = (v) => r3(clamp(20 * Math.log10(Math.max(v, 0.03)), -20, 3));
+  const lvi = lvl(mean(totN, 0, clamp(i0 + 2, 4, 12))), lvo = lvl(mean(totN, outBar, nBars));   // how loud the first bars / the outro are next to the loud parts of the song (dB)
   const ob = r3(Math.min(1.5, mean(lowN, outBar, nBars)));           // how much bass the outro keeps (relative to the loud parts): ~0 = a drum / pad outro, 1 = it keeps playing the bass line
   // the sections: every run boundary goes to the bar of the strongest change nearby (and onto the phrase grid); boundaries that land on the same bar,
   // sections shorter than 4 bars and neighbours of the same kind are merged
@@ -238,7 +240,7 @@ export function computeMix(h, spectro, duration, detail = null) {
   const energy = 0.5 * (sumT / n) + 0.3 * (sumL / n) + 0.2 * clamp((bpm - 90) / 90, 0, 1);   // raw; the app rescales it over the whole library
 
   return {
-    ...voiceInfo(h), bl, bm, bh, ph: pph, phc: r3(pshare), ...(kickOk ? { kk: 1 } : {}),
+    ...voiceInfo(h), bl, bm, bh, lvi, lvo, ph: pph, phc: r3(pshare), ...(kickOk ? { kk: 1 } : {}),
     bpm: Math.round(bpm * 1000) / 1000, off: r3(t0), bar0: r3(bar0), dIn: r3(h.dIn || 0), dOut: r3(h.dOut || 0), res: h.gridMs ?? null, ok: h.gridOk ?? null, conf: h.bpmConf || 0, down: r3(votes[phase] / meanN), ...(M !== 4 ? { mt: M } : {}),
     ob, intro: r3(bar0 + i0 * bar), out: r3(bar0 + outBar * bar), ik, tk, secs: secs.slice(0, 14),
     drops: drops.slice(0, 6).map((b) => r3(bar0 + b * bar)), breaks: breaks.slice(0, 6).map((b) => r3(bar0 + b * bar)),
