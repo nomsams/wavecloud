@@ -157,6 +157,19 @@ export function computeMix(h, spectro, duration, detail = null) {
   for (let b = 0; b < nBars; b++) { const t = bar0 + b * bar; lowB[b] = avg(lowPre, t, t + bar); totB[b] = avg(totPre, t, t + bar); }
   const p90 = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length * 0.9)] || 1;
   const lp = p90(lowB) || 1, lowN = lowB.map((v) => v / lp);
+  // the spectral distribution bar by bar (bass / mids / highs, one digit per bar, 7 = as loud as the loud parts of the song): the planner reads from it
+  // where two songs would fight for the same frequencies
+  const midB = new Float64Array(nBars), hiB = new Float64Array(nBars);
+  for (let b = 0; b < nBars; b++) {
+    const a = bar0 + b * bar, e = a + bar;
+    if (dv) { midB[b] = dv.av(dv.pMi, a, e); hiB[b] = dv.av(dv.pHi, a, e); }
+    else {
+      const c0 = clamp(Math.floor(a * cps), 0, cols - 1), c1 = clamp(Math.floor(e * cps), c0 + 1, cols);
+      for (const [f, r0, r1] of [[midB, LOW_ROWS, Math.min(rows, 40)], [hiB, Math.min(rows, 40), rows]]) { let sm = 0, n = 0; for (let c = c0; c < c1; c++) for (let r = r0; r < r1; r++) { sm += data[c * rows + r]; n++; } f[b] = n ? sm / n / 255 : 0; }
+    }
+  }
+  const digits = (f) => { const p = p90(f) || 1e-6; let o = ''; for (let b = 0; b < f.length; b++) o += Math.min(9, Math.round((f[b] / p) * 7)); return o; };
+  const bl = digits(lowB), bm = digits(midB), bh = digits(hiB);
   const kb = new Float64Array(nBars);                                // kicks per beat in every bar, 0..1 (0 = the drums are out)
   if (dv) for (let b = 0; b < nBars; b++) { const a = bar0 + b * bar; kb[b] = Math.min(1, dv.cnt(a, a + bar) / M); }
   const loud = []; for (let b = 0; b < nBars; b++) if (lowN[b] >= 0.65) loud.push(kb[b]);
@@ -225,7 +238,7 @@ export function computeMix(h, spectro, duration, detail = null) {
   const energy = 0.5 * (sumT / n) + 0.3 * (sumL / n) + 0.2 * clamp((bpm - 90) / 90, 0, 1);   // raw; the app rescales it over the whole library
 
   return {
-    ...voiceInfo(h), ph: pph, phc: r3(pshare), ...(kickOk ? { kk: 1 } : {}),
+    ...voiceInfo(h), bl, bm, bh, ph: pph, phc: r3(pshare), ...(kickOk ? { kk: 1 } : {}),
     bpm: Math.round(bpm * 1000) / 1000, off: r3(t0), bar0: r3(bar0), dIn: r3(h.dIn || 0), dOut: r3(h.dOut || 0), res: h.gridMs ?? null, ok: h.gridOk ?? null, conf: h.bpmConf || 0, down: r3(votes[phase] / meanN), ...(M !== 4 ? { mt: M } : {}),
     ob, intro: r3(bar0 + i0 * bar), out: r3(bar0 + outBar * bar), ik, tk, secs: secs.slice(0, 14),
     drops: drops.slice(0, 6).map((b) => r3(bar0 + b * bar)), breaks: breaks.slice(0, 6).map((b) => r3(bar0 + b * bar)),

@@ -317,7 +317,7 @@ export class DJ extends EventTarget {
   /** A transition from the playing song A to the next song B: the shared planner (js/automix.js) fed with the state of the player. */
   makePlan(A, B, { quick = false } = {}) {
     const p = this.player, el = p.audio, pg = this.pg && this.pg.A === A.id && this.pg.B === B.id ? this.pg : null;
-    return planMix({ now: el.currentTime, dur: p.duration || A.duration || 0, rA: el.playbackRate || 1, mode: this.mode, length: this.length, energyOf: (t) => this.energyOf(t), pg, trimA: this.cur?.p.trim || 1, quick, loops: true }, A, B);
+    return planMix({ now: el.currentTime, dur: p.duration || A.duration || 0, rA: el.playbackRate || 1, mode: this.mode, length: this.length, energyOf: (t) => this.energyOf(t), pg, trimA: this.cur?.p.trim || 1, quick, loops: true, slam: true }, A, B);
   }
 
   // ---------------------------------------------------------------- the clock
@@ -482,24 +482,33 @@ export class DJ extends EventTarget {
     const { pl, o, n } = tx, b = tx.brake, now = performance.now();
     if (!b.t0) {
       if (ta < pl.startA) return;
-      b.t0 = now; b.r0 = o.el.playbackRate || 1; o.rateManual = true;
-      try { o.el.preservesPitch = false; o.el.webkitPreservesPitch = false; o.el.mozPreservesPitch = false; } catch { /* old browsers */ }
+      b.t0 = now; b.r0 = o.el.playbackRate || 1;
+      if (!pl.slam) {
+        o.rateManual = true;
+        try { o.el.preservesPitch = false; o.el.webkitPreservesPitch = false; o.el.mozPreservesPitch = false; } catch { /* old browsers */ }
+      }
     }
     const t = (now - b.t0) / 1000, u = clamp(t / pl.brakeT, 0, 1);
-    o.el.playbackRate = Math.max(0.0625, b.r0 * Math.pow(1 - u, 1.6));
-    if (!o.manual.has('lp')) o.p.lp = logLerp(20000, 2200, ramp(u, 0, 1));
-    if (t >= pl.brakeT - 0.2) o.p.vol = 1 - ramp(t, pl.brakeT - 0.2, pl.brakeT + 0.3);
-    if (!b.bOn && t >= pl.brakeT - 0.1) {                                                         // the next song hits
+    if (pl.slam) {                                                                                // slam: A's last bar goes out in an echo and a closing filter, then it is cut dead
+      if (!b.echoOn && t >= pl.brakeT * 0.45) { b.echoOn = true; o.echo(true, (0.75 * 60) / Math.max(60, pl.A.mix.bpm * (o.el.playbackRate || 1))); }
+      if (!o.manual.has('lp')) o.p.lp = logLerp(20000, 1600, ramp(u, 0.25, 1));
+      if (t >= pl.brakeT - 0.04) o.p.vol = 1 - ramp(t, pl.brakeT - 0.04, pl.brakeT + 0.03);
+    } else {
+      o.el.playbackRate = Math.max(0.0625, b.r0 * Math.pow(1 - u, 1.6));
+      if (!o.manual.has('lp')) o.p.lp = logLerp(20000, 2200, ramp(u, 0, 1));
+      if (t >= pl.brakeT - 0.2) o.p.vol = 1 - ramp(t, pl.brakeT - 0.2, pl.brakeT + 0.3);
+    }
+    if (!b.bOn && t >= pl.brakeT - (pl.slam ? 0.06 : 0.1)) {                                      // the next song hits
       b.bOn = true;
       n.p = { ...neutral(), cf: 1, trim: pl.trimB }; n.manual.clear(); n.apply(0.01);
       const el = n.el;
       el.playbackRate = 1;
-      try { el.currentTime = Math.max(0, pl.cueB); } catch { /* not seekable yet */ }
+      try { el.currentTime = Math.max(0, pl.cueB + (pl.slam ? 0.05 : 0)); } catch { /* not seekable yet */ }       // (+50 ms: the time a deck needs to start)
       el.play()?.catch(() => { this.failFor = pl.B.id; });
       this.handover();
     }
     o.apply(0.03);
-    if (b.bOn && t >= pl.brakeT + 0.45) this.finish();
+    if (b.bOn && t >= pl.brakeT + (pl.slam ? 0.7 : 0.45)) this.finish();
   }
 
   /** Shared tempo glide (both decks) and the phase lock of B onto A's beats. */
@@ -668,7 +677,7 @@ export class DJ extends EventTarget {
     const pl = this.plan, tx = this.tx;
     if (!pl) return '';
     const bits = [`Next: ${pl.B.title}`];
-    const t = { smooth: 'synced crossfade', blend: 'bass-swap blend', cut: 'cut after the drop', drop: 'drop swap', quick: 'quick synced blend', fade: 'crossfade', loop: 'loop and drop', brake: 'tape stop' }[pl.type];
+    const t = { smooth: 'synced crossfade', blend: 'bass-swap blend', cut: 'cut after the drop', drop: 'drop swap', quick: 'quick synced blend', fade: 'crossfade', loop: 'loop and drop', brake: pl.slam ? 'echo out and slam' : 'tape stop' }[pl.type];
     bits.push(`${t}${pl.melodic ? ' (melody over the outro)' : ''}${pl.L ? `, ${pl.L} bars` : ''}`);
     if (pl.synced && pl.B.mix && pl.A.mix) bits.push(`${Math.round(pl.T0)} → ${Math.round(pl.T1)} BPM${pl.glide ? ' (tempo glides)' : ''}`);
     if (pl.harm) bits.push(`${pl.harm.from} → ${pl.harm.to} ${pl.harm.label}`);

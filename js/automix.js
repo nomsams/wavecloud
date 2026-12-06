@@ -3,8 +3,9 @@
 //
 //   planMix(env, A, B)   one transition as a short list of numbers (see the long comment in dj.js for the maths): type, where it starts, how long,
 //                        where the bass swap is, tempo glide, cue of B ...
-//     env = { now, dur, rA, mode: 'full' | 'smooth', length: 'short' | 'normal' | 'long', energyOf(track), pg, trimA, quick, loops }
-//     (loops: the engine can play a loop of the outgoing song: only then the planner may choose the 'loop' type)
+//     env = { now, dur, rA, mode: 'full' | 'smooth', length: 'short' | 'normal' | 'long', energyOf(track), pg, trimA, quick, loops, slam }
+//     (loops: the engine can play a loop of the outgoing song: only then the planner may choose the 'loop' type;
+//      slam: it can do an echo-out cut: the 'brake' type with slam = true)
 //   mixCurves(pl, x, pr) the wanted state of both songs at x bars into the mix (pr = 0..1 over the whole mix):
 //                        { o: {...}, n: {...}, echo } with cf (channel crossfade gain), vol, lo / mi / hi (dB), hp / lp (Hz) for the song that leaves (o) and
 //                        the one that comes (n); only the keys that the technique moves are present.
@@ -95,19 +96,36 @@ const vMean = (m, t0, t1) => { let n = 0, v = 0; for (let t = t0; t < t1; t += 1
  * How many seconds of a planned mix two voices are heard at the same time (the louder the less: every voice counts as much as the knobs let it through).
  * A voice over a voice (and above all a low voice over a high one) is what makes a blend sound muddy; the planner tries other lengths and places for it.
  */
-export function voiceOverlap(pl, a, b) {
-  if (!a?.vx || !b?.vx || pl.type === 'loop' || !pl.gA || !pl.gB) return 0;
+export const voiceOverlap = (pl, a, b) => overlapStats(pl, a, b).voice;
+
+/** One digit of a per-bar band string (bl / bm / bh of the mix info) at the media time t, 0..~1.3 (1 = as loud as the loud parts of that song). */
+const bandAt = (m, key, t) => { const s = m[key], i = Math.floor((t - m.bar0) / ((m.mt || 4) * (60 / m.bpm))); return !s || i < 0 || i >= s.length ? 0 : (s.charCodeAt(i) - 48) / 7; };
+
+/**
+ * How much two songs of a planned mix fight for the same room: seconds of voice over voice, and the average level of what the mids and the highs of
+ * both songs have in common while they are both heard (0..1.3). The knobs of the mix use the last two to carve the mids and highs out of the song that
+ * is already playing as the new one comes in (more when both are dense there, nothing when one of them is thin).
+ */
+export function overlapStats(pl, a, b) {
+  const out = { voice: 0, mid: 0, high: 0 };
+  if (!pl.gA || !pl.gB || pl.type === 'loop' || !a || !b) return out;
+  const hasV = !!(a.vx && b.vx), hasB = !!(a.bm && b.bm && a.bh && b.bh);
+  if (!hasV && !hasB) return out;
   const { gA, gB, nA0, nB0, f2, L, sw, U = 4 } = pl, barA = U * gA.P, t0A = gA.o + nA0 * gA.P, total = Math.min(L * barA, 150);
-  let ov = 0;
+  let ov = 0, mid = 0, hi = 0, n = 0;
   for (let t = 0; t < total; t += 0.5) {
     const x = t / barA, pr = clamp(x / L, 0, 1);
     let wA, wB;
     if (pl.type === 'smooth') { const u = ease(pr); wA = Math.cos(u * Math.PI / 2); wB = Math.sin(u * Math.PI / 2); }
     else if (pl.type === 'cut') { wA = x < sw ? 1 : Math.cos(ramp(x, sw, sw + 0.7) * Math.PI / 2); wB = x < sw ? 0.3 : 1; }
     else { wA = x < sw ? 1 : 1 - ramp(x, sw, L); wB = x < sw ? ramp(x, 0.3 * sw, sw) : 1; }
-    ov += 0.5 * Math.min(wA * vAt(a, t0A + t), wB * vAt(b, gB.o + (nB0 + (x * U) / f2) * gB.P));
+    const tA = t0A + t, tB = gB.o + (nB0 + (x * U) / f2) * gB.P;
+    if (hasV) ov += 0.5 * Math.min(wA * vAt(a, tA), wB * vAt(b, tB));
+    if (hasB) { mid += Math.min(wA * bandAt(a, 'bm', tA), wB * bandAt(b, 'bm', tB)); hi += Math.min(wA * bandAt(a, 'bh', tA), wB * bandAt(b, 'bh', tB)); n++; }
   }
-  return ov;
+  out.voice = ov;
+  if (n) { out.mid = mid / n; out.high = hi / n; }
+  return out;
 }
 
 /**
@@ -136,8 +154,12 @@ export function planMix(env, A, B) {
     if (!a || !b || !a.bpm || !b.bpm) return plain('no beat data');
     const pg = env.pg || null;       // the tempo glide before the mix has started: keep its start tempo
     const tempoA = pg ? pg.T0 : a.bpm * rA, k = Math.round(Math.log2(tempoA / b.bpm)), f2 = Math.pow(2, k), be = b.bpm * f2, ratio = tempoA / be;
-    if (Math.abs(ratio - 1) > MAX_RATE_GAP) return plain('tempos too far apart', true);
     const gA = gridOf(a, 'out', env.now), gB = gridOf(b, 'in', 0);
+    if (Math.abs(ratio - 1) > MAX_RATE_GAP) {
+      // Tempos too far apart to match: two beats overlapping for 15 s sound like a mistake. A DJ throws A out in an echo on a phrase line and lets B hit on its first bar.
+      const sp = full && env.slam && pairRand(A, B, 'slam') < 0.7 ? slamPlan() : null;
+      return sp || plain('tempos too far apart', true);
+    }
     // beats per bar of each song (4/4 unless the analysis found 3/4). Different meters cannot be phrase-aligned: they get a soft beat-synced crossfade.
     const U = a.mt || 4, UB = b.mt || 4, mism = U !== UB, barA = U * gA.P;
     const harm = harmonyRel(a, b);
@@ -270,7 +292,29 @@ export function planMix(env, A, B) {
     } else if (env.loops && full && !mism && !clash && a.vx && pairRand(A, B, 'loop') < 0.15 && (Prefs.get('autoStyle') || 'varied') !== 'smooth') {
       const lp = loopPlan(); if (lp) pl = lp;
     }
+    if (a.bm && b.bm && a.bh && b.bh && pl.type !== 'loop') {
+      const st = overlapStats(pl, a, b);
+      pl.carve = Math.round(clamp((st.mid - 0.18) / 0.3, 0, 1) * 100) / 100;           // both dense in the mids: more of the old song's mids make room
+      pl.carveH = Math.round(clamp((st.high - 0.18) / 0.3, 0, 1) * 100) / 100;
+    }
     return pl;
+
+    /**
+     * Slam: A plays on to the phrase line where its outro would start, its last bar goes out in an echo with the filter closing, and on the line
+     * B hits at its own tempo with its bass (from its intro, or its first bar). No tempo matching, no overlap of two different beats.
+     * It is the 'brake' type of the player without the tape stop. null if a grid cannot be trusted or A does not last long enough.
+     */
+    function slamPlan() {
+      if (Math.min(gridTrust(a), gridTrust(b)) < 0.6 || !a.out) return null;
+      const hm = harmonyRel(a, b);
+      const Ua = a.mt || 4, Ub = b.mt || 4, P = gA.P, barW = (Ua * P) / rA, lastBar = clamp(barW, 1.2, 3.2);
+      let nCut = Math.round((a.out - gA.o) / P / Ua) * Ua;
+      const cutAt = (n) => gA.o + n * P;
+      while (cutAt(nCut) - lastBar * rA < now + 3.5) nCut += 4 * Ua;
+      if (cutAt(nCut) > dur - 1.2) return null;
+      const nIn = Math.round(((b.intro ?? gB.o) - gB.o) / gB.P / Ub) * Ub, cueB = Math.max(0, gB.o + Math.max(0, nIn) * gB.P);
+      return { ...base, type: 'brake', slam: true, synced: false, brakeT: lastBar, startA: cutAt(nCut) - lastBar * rA, D: lastBar + 0.6, cueB, rB: 1, lead: 0.3, trimB: trimB(), harm: hm, note: 'slam out' + (hm ? ' · ' + hm.label : '') };
+    }
 
     /**
      * A loop transition: A is looped on a steady, voice-free piece (2-4 bars of its main part, kick and bass playing), B is mixed in over the loop with the
@@ -316,6 +360,7 @@ export function mixCurves(pl, x, pr) {
       }
       else {
         set(n, 'lo', lerp(-14, 0, ramp(x, pl.L * 0.35, pl.L * 0.6))); set(o, 'lo', lerp(0, -14, ramp(x, pl.L * 0.4, pl.L * 0.65)));    // bass handed over in the middle
+      if (pl.carve) set(o, 'mi', -3 * pl.carve * ramp(pr, 0.15, 0.55) * (1 - ramp(pr, 0.75, 1)));
         set(n, 'hp', logLerp(250, 20, ramp(pr, 0, 0.4)));
       }
     } else if (pl.type === 'cut') {                                                     // drop -> melodic part: B builds up filtered, then a clean cut on the bar line
@@ -343,11 +388,13 @@ export function mixCurves(pl, x, pr) {
       if (jk && jk.back) { loO = 0; loN = -30; }                                         // A takes it back after the drop
       set(n, 'lo', loN); set(o, 'lo', loO);
       if (jk) set(o, 'hp', x < sw ? logLerp(20, 500, ramp(x, sw - 2, sw - 0.05)) : 20);                  // riser: A thins out in the last 2 bars before the swap (the filter resonance sings), then it is open again
-      set(n, 'mi', lerp(pl.melodic ? -3 : -9, 0, ramp(x, 0, sw)));
-      set(o, 'mi', pl.melodic ? lerp(0, -4, ramp(x, 0, sw * 0.5)) - 2 * ramp(x, sw, L) : lerp(0, -5, ramp(x, sw, L)));        // B's melody gets room over A's outro
+      const cv = pl.carve || 0, cvH = pl.carveH || 0;                                      // spectral carving: the denser both songs are, the more the old one steps back
+      set(n, 'mi', lerp((pl.melodic ? -3 : -9) - 4 * cv, 0, ramp(x, 0, sw)));
+      set(o, 'mi', (pl.melodic ? lerp(0, -4, ramp(x, 0, sw * 0.5)) - 2 * ramp(x, sw, L) : lerp(0, -5, ramp(x, sw, L))) - 4 * cv * ramp(x, 0.15 * sw, 0.8 * sw));        // B's melody gets room over A's outro
       set(n, 'hp', jk && (jk.stab || x >= sw) ? 20 : logLerp(pl.melodic ? 260 : 1000, 20, ramp(x, sw * 0.25, sw)));   // B comes in on the highs and opens downwards (fully open on a jerk)
       set(o, 'lp', logLerp(20000, 4000, ramp(x, sw, L)));                                // A washes out
-      set(o, 'hi', lerp(0, -6, ramp(x, sw, L)));
+      set(o, 'hi', lerp(0, -6, ramp(x, sw, L)) - 3 * cvH * ramp(x, 0.3 * sw, sw));
+      if (cvH) set(n, 'hi', -3 * cvH * (1 - ramp(x, 0, 0.8 * sw)));
     }
     if (pl.echo && pl.synced) out.echo = pl.echo === 'cut' ? x >= pl.sw - 0.03 && x < pl.sw + 0.3 : x >= pl.L - 0.5 && x < pl.L - 0.02;     // echo-out window
     return out;

@@ -2,6 +2,14 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.7.0', date: '2026-12-06', title: 'Auto-DJ: the mix makes room, and tempos that do not match get a slam',
+    items: [
+      'Every song now carries its spectral distribution bar by bar (bass, mids, highs). The planner compares the two songs over the planned mix: where both are dense in the mids or the highs, the old song steps back further (up to 4 dB more) and the new one comes in thinner; where one of them is thin nothing is carved.',
+      'New transition: echo out and slam. When two songs are too far apart in tempo to be matched (more than 10 %), the long crossfade of two different beats is gone: the old song plays to the phrase line where its outro would start, its last bar goes out in an echo with the filter closing, and the new song hits on that line at its own tempo, from its intro with the bass in. It needs trusted beat grids on both songs; tape stop and the old fade stay as the other options (the controller AUTO keeps them).',
+      'Both are only in the Auto-DJ of the player for now, and nothing here was verified by ear. The planner ran on all 1,722 song pairs without a broken plan; a slam and a loop mix were run in the live player (filter sweep, cut, next song at its cue, deck back to normal afterwards).',
+    ],
+  },
+  {
     v: '3.6.0', date: '2026-12-06', title: 'Auto-DJ: voices and loops',
     items: [
       'The analysis now looks for a voice (a sung or spoken lead) in every second of every song, and for how high it is. Songs are analysed again once (the first start takes a while for local files).',
