@@ -3,7 +3,8 @@
 //
 //   planMix(env, A, B)   one transition as a short list of numbers (see the long comment in dj.js for the maths): type, where it starts, how long,
 //                        where the bass swap is, tempo glide, cue of B ...
-//     env = { now, dur, rA, mode: 'full' | 'smooth', length: 'short' | 'normal' | 'long', energyOf(track), pg, trimA, quick }
+//     env = { now, dur, rA, mode: 'full' | 'smooth', length: 'short' | 'normal' | 'long', energyOf(track), pg, trimA, quick, loops }
+//     (loops: the engine can play a loop of the outgoing song: only then the planner may choose the 'loop' type)
 //   mixCurves(pl, x, pr) the wanted state of both songs at x bars into the mix (pr = 0..1 over the whole mix):
 //                        { o: {...}, n: {...}, echo } with cf (channel crossfade gain), vol, lo / mi / hi (dB), hp / lp (Hz) for the song that leaves (o) and
 //                        the one that comes (n); only the keys that the technique moves are present.
@@ -83,6 +84,32 @@ export function camelotRelation(a, b) {
   return { score: -2.5, up: 0, steps, label: 'clashing keys' };
 }
 
+/** A number 0..1 that stays the same for a pair of songs (a plan is made again and again before a mix: its random choices must not flip each time). */
+const pairRand = (A, B, salt) => { let h = 2166136261; for (const c of salt + '|' + A.id + '|' + B.id) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return ((h >>> 0) % 10007) / 10007; };
+
+/** How much of the second around the media time t (s) is sung or spoken in the song m, 0..1 (0 when the analysis has no voice data). */
+const vAt = (m, t) => { const s = m.vx, i = Math.floor(t); return !s || i < 0 || i >= s.length ? 0 : (s.charCodeAt(i) - 48) / 9; };
+const vMean = (m, t0, t1) => { let n = 0, v = 0; for (let t = t0; t < t1; t += 1) { v += vAt(m, t); n++; } return n ? v / n : 0; };
+
+/**
+ * How many seconds of a planned mix two voices are heard at the same time (the louder the less: every voice counts as much as the knobs let it through).
+ * A voice over a voice (and above all a low voice over a high one) is what makes a blend sound muddy; the planner tries other lengths and places for it.
+ */
+export function voiceOverlap(pl, a, b) {
+  if (!a?.vx || !b?.vx || pl.type === 'loop' || !pl.gA || !pl.gB) return 0;
+  const { gA, gB, nA0, nB0, f2, L, sw, U = 4 } = pl, barA = U * gA.P, t0A = gA.o + nA0 * gA.P, total = Math.min(L * barA, 150);
+  let ov = 0;
+  for (let t = 0; t < total; t += 0.5) {
+    const x = t / barA, pr = clamp(x / L, 0, 1);
+    let wA, wB;
+    if (pl.type === 'smooth') { const u = ease(pr); wA = Math.cos(u * Math.PI / 2); wB = Math.sin(u * Math.PI / 2); }
+    else if (pl.type === 'cut') { wA = x < sw ? 1 : Math.cos(ramp(x, sw, sw + 0.7) * Math.PI / 2); wB = x < sw ? 0.3 : 1; }
+    else { wA = x < sw ? 1 : 1 - ramp(x, sw, L); wB = x < sw ? ramp(x, 0.3 * sw, sw) : 1; }
+    ov += 0.5 * Math.min(wA * vAt(a, t0A + t), wB * vAt(b, gB.o + (nB0 + (x * U) / f2) * gB.P));
+  }
+  return ov;
+}
+
 /**
  * @returns a plan. Times of song A are media times of the outgoing deck, beats are counted on each song's own grid (see the top).
    *   x = 0 at the start of the mix (a bar line of A); the bass / drop swap is at x = sw; the mix is over at x = L (bars).
@@ -133,7 +160,7 @@ export function planMix(env, A, B) {
     const preFor = (startA, n) => (pg ? pg.pre : Math.max(0, Math.min(n, (startA - now) / barA - 0.5)));
     // two songs in clashing keys must not play their melodies / bass lines on top of each other: a clean cut on the phrase line, B's build-up filtered
     const hardClash = !!harm && harm.score <= -1.5 && Math.min(a.keyConf ?? 0, b.keyConf ?? 0) >= 0.6 && !mism && env.mode === 'full';
-    if ((aTail !== 'o' || hardClash) && !melt) {                   // the last drop ends in a melodic part (or the song just ends): there are no bars to blend into -> CUT
+    const tryCut = () => {                                         // the last drop ends in a melodic part (or the song just ends): there are no bars to blend into -> CUT
       const dropB = (b.drops || []).find((d) => d > 12 * ((UB * 60) / be)), dropOk = dropB != null && env.energyOf(B) >= env.energyOf(A) - 0.2;
       const swc = dropOk ? 2 : 1, nSw = dropOk ? Math.round(pos(gB, dropB) / UB) * UB : firstB + U / f2;       // B's drop (or its first bar) lands on the cut
       let sN = Math.round(pos(gA, a.out) / U) * U - swc * U;
@@ -142,7 +169,9 @@ export function planMix(env, A, B) {
         const nB0c = Math.max(nSw - (swc * U) / f2, firstB), cueBc = gB.o + nB0c * gB.P, sA = gA.o + sN * gA.P;
         return { ...base, ...common, type: 'cut', note: hardClash && aTail === 'o' ? 'clean cut (' + common.note + ')' : common.note, L: swc + 1, sw: swc, startA: sA, nA0: sN, nB0: nB0c, cueB: cueBc, lead: clamp(cueBc / (tempoA / be), 0, 1.5), D: (swc + 1) * barA, pre: preFor(sA, 12), ge: 0, echo: (Prefs.get('autoStyle') || 'varied') === 'smooth' ? 0 : 'cut' };
       }
-    }
+      return null;
+    };
+    if ((aTail !== 'o' || hardClash) && !melt) { const c = tryCut(); if (c) return c; }
 
     // ---- where does the mix start? The swap lands where A's outro starts; B's intro (or its drop) ends at the same moment.
     // How long is the mix? In SECONDS first (a bar lasts 1.4 s at 170 BPM and 2.7 s at 90 BPM, so "8 bars" is a very different thing), then in bars.
@@ -178,34 +207,99 @@ export function planMix(env, A, B) {
     // bass must be there at that moment, otherwise nobody plays the bass for a few bars. So the blend starts sw bars before the outro (B comes in
     // quietly and filtered under the end of A's main part, which is untouched) and A's outro plays out under B.
     const swapAtOut = type === 'blend' && (a.ob ?? 1) < 0.5 && (a.tk || 'o') === 'o';
-    let startN, R;
-    for (;;) {
-      // WHERE the mix starts depends on what kind of mix it is:
-      //   drop   B's drop must land exactly on the end of A's last main part: the build-up of B overlaps that part, so the mix starts sw bars before it
-      //   blend / smooth   the mix ends with the song (A plays its outro to the end), but it may start only a few bars before the outro, and always
-      //                    on a phrase line of A (a multiple of 4 bars from where the outro starts)
-      if (type === 'drop' || swapAtOut) startN = nOut - sw * U;
-      else {
-        const lead = Math.min(r4(12 * LF), Math.round(sw / 2 / 4) * 4);
-        startN = Math.max(nOut - lead * U, nEnd - (sw + Rmax) * U);
-        startN = nOut + Math.round((startN - nOut) / (4 * U)) * 4 * U;
+    // One layout of the mix: where it starts (a phrase line of A), where the bass swaps, how long A's outro plays out under B. shift moves the start by whole phrases.
+    const solve = (swI, RmaxI, shift = 0) => {
+      let sw = swI, startN, R;
+      const Rmax = RmaxI;
+      for (;;) {
+        // WHERE the mix starts depends on what kind of mix it is:
+        //   drop   B's drop must land exactly on the end of A's last main part: the build-up of B overlaps that part, so the mix starts sw bars before it
+        //   blend / smooth   the mix ends with the song (A plays its outro to the end), but it may start only a few bars before the outro, and always
+        //                    on a phrase line of A (a multiple of 4 bars from where the outro starts)
+        if (type === 'drop' || swapAtOut) startN = nOut - sw * U;
+        else {
+          const lead = Math.min(r4(12 * LF), Math.round(sw / 2 / 4) * 4);
+          startN = Math.max(nOut - lead * U, nEnd - (sw + Rmax) * U);
+          startN = nOut + Math.round((startN - nOut) / (4 * U)) * 4 * U + shift * U;
+        }
+        while (gA.o + startN * gA.P < tmin) startN += 4 * U;                              // too late for the ideal start: swap a bit later in the outro
+        R = Math.min(Rmax, Math.floor((endT - (gA.o + (startN + sw * U) * gA.P)) / barA / 4) * 4);
+        if (R >= 4 || sw <= 4) break;
+        sw -= 4;
       }
-      while (gA.o + startN * gA.P < tmin) startN += 4 * U;                              // too late for the ideal start: swap a bit later in the outro
-      R = Math.min(Rmax, Math.floor((endT - (gA.o + (startN + sw * U) * gA.P)) / barA / 4) * 4);
-      if (R >= 4 || sw <= 4) break;
-      sw -= 4;
+      if (R < 4 && type !== 'drop') {                                                     // a very short outro: the mix may begin a little earlier, so that it still ends with the song
+        const sN = nEnd - (sw + 4) * U;
+        if (gA.o + sN * gA.P >= tmin) { startN = sN; R = 4; }
+      }
+      if (R < 4) return null;
+      if (type === 'smooth') R = Math.min(R, melt ? 4 : 12);
+      const L = sw + R, startA = gA.o + startN * gA.P;
+      const nB0 = Math.max(nSwapB - (sw * U) / f2, firstB);                               // B is cued so that its intro / pre-drop ends at the swap
+      const cueB = gB.o + nB0 * gB.P;
+      return { ...base, ...common, type, L, sw, startA, nA0: startN, nB0, cueB, lead: clamp(cueB / (tempoA / be), 0, 1.5), D: L * barA, U, melodic: bIk === 'm' && type === 'blend', pre: preFor(startA, 6), ge: 0.5 * sw,
+        jerk: U === 4 && !mism && wantsJerk(Prefs.get('autoStyle') || 'varied', type, sw, clash || bIk === 'm', env.energyOf(B) - env.energyOf(A)), pat: Math.floor(Math.random() * 3), echo: type === 'blend' && (Prefs.get('autoStyle') || 'varied') !== 'smooth' && Math.random() < 0.4 ? 'end' : 0 };
+    };
+    let pl = solve(sw, Rmax);
+    if (!pl) return plain('song too short to mix');
+
+    // ---- voices. A voice over a voice is muddy, a low (male) voice over a high (female) one is worse. The planner looks for a layout of the mix in which the
+    // voices do not meet: a shorter tail of A, another phrase for the start, a shorter mix, a clean cut, and, where the player can do it, a loop of A.
+    if (full && !mism && a.vx && b.vx) {
+      const sexes = a.vc && b.vc && a.vc !== '?' && b.vc !== '?' && a.vc !== b.vc;
+      const thr = sexes ? 1.2 : 2.5;
+      let best = pl, bestOv = voiceOverlap(pl, a, b);
+      if (bestOv > thr) {
+        const sh = Math.max(4, Math.floor(sw / 2 / 4) * 4), tries = [];
+        for (const sw2 of new Set([sw, sh])) for (const R2 of [Math.min(Rmax, 8), 4]) for (const shift of [0, 4, -4, -8]) tries.push([sw2, R2, shift]);
+        for (const [sw2, R2, shift] of tries) {
+          const c = solve(sw2, R2, shift);
+          if (!c) continue;
+          const o = voiceOverlap(c, a, b);
+          if (o < bestOv - 0.2) { best = c; bestOv = o; if (o <= thr) break; }
+        }
+        if (bestOv > thr && (aTail === 'o' || melt)) {                                    // a clean cut on the phrase line keeps the voices apart
+          const c = tryCut();
+          if (c) { const o = voiceOverlap(c, a, b); if (o < bestOv - 0.5) { best = c; bestOv = o; } }
+        }
+      }
+      pl = best;
+      pl.vo = Math.round(bestOv * 10) / 10; if (sexes) pl.sexes = true;
+      const style = Prefs.get('autoStyle') || 'varied';
+      const wantLoop = bestOv > thr || (style !== 'smooth' && pairRand(A, B, 'loop') < (style === 'jerk' ? 0.3 : 0.15));
+      if (env.loops && wantLoop && !clash) { const lp = loopPlan(); if (lp) { lp.vo = 0; pl = lp; } }
+    } else if (env.loops && full && !mism && !clash && a.vx && pairRand(A, B, 'loop') < 0.15 && (Prefs.get('autoStyle') || 'varied') !== 'smooth') {
+      const lp = loopPlan(); if (lp) pl = lp;
     }
-    if (R < 4 && type !== 'drop') {                                                     // a very short outro: the mix may begin a little earlier, so that it still ends with the song
-      const sN = nEnd - (sw + 4) * U;
-      if (gA.o + sN * gA.P >= tmin) { startN = sN; R = 4; }
+    return pl;
+
+    /**
+     * A loop transition: A is looped on a steady, voice-free piece (2-4 bars of its main part, kick and bass playing), B is mixed in over the loop with the
+     * usual filtered build-up, and on the bass swap the loop is dropped for good: B alone, A leaves in an echo. The loop does not need A's outro at all, so it
+     * also solves the case where both songs sing at the end of A and the start of B. null if A has no suitable piece or B has no room for the build-up.
+     */
+    function loopPlan() {
+      if (Math.abs(ratio - 1) > 0.05 || (a.dur || dur) > 600 || !a.secs) return null;
+      const lb = wallBar * 4 <= 5.7 ? 4 : 2;                                              // loop of 4 bars (2 on slow songs): 4-11 s
+      let swL = clamp(Math.round(20 / wallBar / 4) * 4, 8, 16);
+      const nSw = Math.round(pos(gB, (b.drops || []).find((d) => d > 12 * ((UB * 60) / be)) ?? b.intro ?? gB.o) / UB) * UB;
+      swL = Math.min(swL, Math.floor(((nSw - firstB) * f2) / (4 * U)) * 4);
+      if (swL < 8) return null;
+      let sN = nOut - swL * U;                                                           // the bass swap lands where A's outro would start
+      while (gA.o + sN * gA.P < tmin) sN += 4 * U;
+      if (gA.o + (sN + swL * U + 2 * U) * gA.P > endT) return null;
+      const kindAt = (t) => { let k = 'i'; for (const [ts, kd] of a.secs) if (ts <= t + 0.01) k = kd; return k; };
+      let ls = null;                                                                     // the loop: the nearest steady, voice-free piece before the start
+      for (let m = lb; m <= lb + 24; m += 4) {
+        const n0 = sN - m * U, t0 = gA.o + n0 * gA.P, t1 = t0 + lb * U * gA.P;
+        if (t0 < (a.intro ?? 0) || t1 > (a.out ?? dur)) break;
+        if (kindAt(t0) !== 'd' || kindAt(t1 - 0.05) !== 'd') continue;
+        if (vMean(a, t0, t1) > 0.12) continue;
+        ls = { n: n0, bars: lb, t0, len: t1 - t0 }; break;
+      }
+      if (!ls) return null;
+      const nB0 = nSw - (swL * U) / f2, cueB = gB.o + nB0 * gB.P, startA = gA.o + sN * gA.P, L = swL + 2;
+      return { ...base, ...common, type: 'loop', loop: ls, L, sw: swL, startA, nA0: sN, nB0, cueB, lead: clamp(cueB / (tempoA / be), 0, 1.5), D: L * barA, U, melodic: false, pre: preFor(startA, 6), ge: 0.5 * swL, jerk: false, pat: 0, echo: (Prefs.get('autoStyle') || 'varied') === 'smooth' ? 0 : 'cut', note: 'loop' + (common.note ? ' · ' + common.note : '') };
     }
-    if (R < 4) return plain('song too short to mix');
-    if (type === 'smooth') R = Math.min(R, melt ? 4 : 12);
-    const L = sw + R, startA = gA.o + startN * gA.P;
-    const nB0 = Math.max(nSwapB - (sw * U) / f2, firstB);                               // B is cued so that its intro / pre-drop ends at the swap
-    const cueB = gB.o + nB0 * gB.P;
-    return { ...base, ...common, type, L, sw, startA, nA0: startN, nB0, cueB, lead: clamp(cueB / (tempoA / be), 0, 1.5), D: L * barA, U, melodic: bIk === 'm' && type === 'blend', pre: preFor(startA, 6), ge: 0.5 * sw,
-      jerk: U === 4 && !mism && wantsJerk(Prefs.get('autoStyle') || 'varied', type, sw, clash || bIk === 'm', env.energyOf(B) - env.energyOf(A)), pat: Math.floor(Math.random() * 3), echo: type === 'blend' && (Prefs.get('autoStyle') || 'varied') !== 'smooth' && Math.random() < 0.4 ? 'end' : 0 };
 }
 
   /** The knob movements of a transition. x = bars since the start, pr = 0..1 over the whole mix. */
@@ -238,7 +332,7 @@ export function mixCurves(pl, x, pr) {
     } else {
       const L = pl.L, sw = pl.sw, e = 0.14;
       // crossfader: B comes up until the swap (full at the half way point of the fader), then A is faded out
-      let u = x < sw ? 0.5 * ramp(x, 0, sw) : 0.5 + 0.5 * ramp(x, sw, L);
+      let u = x < sw ? 0.5 * ramp(x, 0, sw) : 0.5 + 0.5 * ramp(x, sw, pl.type === 'loop' ? sw + 0.6 : L);   // (a loop is dropped right at the swap)
       const jk = pl.jerk ? jerkState(x * 4, sw * 4, L * 4, pl.pat) : null;                // bass swap with jerks (js/jerks.js)
       if (jk) u = clamp(u + (jk.stab ? 0.12 : 0) - (jk.back ? 0.1 : 0), 0, 1);
       set(o, 'cf', Math.min(1, 2 * (1 - u))); set(n, 'cf', Math.min(1, 2 * u));

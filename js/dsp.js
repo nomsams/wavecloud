@@ -587,10 +587,66 @@ export function detailPass(x, sr, perSec = 100) {
   return { perSec, cols: n, data: out };
 }
 
+/**
+ * Is there a voice (or another pitched lead in the range of a human voice), and how high is it? Rudimentary, in the spirit of a voiced / unvoiced
+ * detector of speech coding: the signal goes to 8 kHz, a high-pass at ~200 Hz takes away kick and bass (their harmonics still make a periodic
+ * signal, so frames are only accepted when the periodicity is high AND the pitch moves a little: a note held by a synthesizer is dead steady, a
+ * voice never is), then the normalised autocorrelation of 80 ms frames (every 32 ms) is searched for a period of 85..420 Hz.
+ * Output: how much of every second is voiced (a digit 0-9 per second) and the median pitch of the clearly voiced stretches (0 = unknown).
+ */
+export function voicePass(x, sr) {
+  const dec = Math.max(1, Math.round(sr / 8000)), fs = sr / dec, n = Math.floor(x.length / dec);
+  if (n < fs * 4) return null;
+  const y = new Float32Array(n);
+  for (let i = 0; i < n; i++) { let s = 0; for (let k = 0; k < dec; k++) s += x[i * dec + k]; y[i] = s / dec; }
+  const a = 1 - Math.exp((-2 * Math.PI * 200) / fs);                           // two one-pole low-passes subtracted twice: a 200 Hz high-pass of order 2
+  let l1 = 0, l2 = 0;
+  for (let i = 0; i < n; i++) { l1 += a * (y[i] - l1); l2 += a * (l1 - l2); y[i] = y[i] - l2; }
+  const F = Math.round(fs * 0.08), H = Math.round(fs * 0.032), lagMin = Math.floor(fs / 420), lagMax = Math.ceil(fs / 85);
+  const nf = Math.floor((n - F - lagMax) / H);
+  if (nf < 20) return null;
+  const clar = new Float32Array(nf), f0 = new Float32Array(nf), en = new Float32Array(nf), r = new Float32Array(lagMax + 2);
+  for (let f = 0; f < nf; f++) {
+    const o = f * H; let e0 = 0;
+    for (let i = 0; i < F; i++) e0 += y[o + i] * y[o + i];
+    en[f] = Math.sqrt(e0 / F);
+    if (e0 < 1e-9) continue;
+    let best = 0, bl = 0;
+    for (let l = lagMin - 1; l <= lagMax + 1; l++) {
+      let c = 0, e1 = 0;
+      for (let i = 0; i < F; i++) { const v = y[o + i + l]; c += y[o + i] * v; e1 += v * v; }
+      r[l] = c / Math.sqrt(e0 * e1 + 1e-12);
+    }
+    for (let l = lagMin; l <= lagMax; l++) if (r[l] > best && r[l] >= r[l - 1] && r[l] >= r[l + 1]) { best = r[l]; bl = l; }
+    if (!bl) continue;
+    for (let l = lagMin; l < bl; l++) if (r[l] >= 0.88 * best && r[l] >= r[l - 1] && r[l] >= r[l + 1]) { bl = l; break; }   // the shortest strong period (not a lower octave)
+    const d = r[bl - 1] - 2 * r[bl] + r[bl + 1], sh = d < 0 ? Math.max(-0.5, Math.min(0.5, (0.5 * (r[bl - 1] - r[bl + 1])) / d)) : 0;
+    clar[f] = best; f0[f] = fs / (bl + sh);
+  }
+  const sorted = Array.from(en).sort((p, q) => p - q), floor = (sorted[Math.floor(nf * 0.9)] || 0) * 0.08;
+  const voiced = new Uint8Array(nf);
+  for (let f = 0; f < nf; f++) voiced[f] = clar[f] >= 0.62 && en[f] > floor && f0[f] >= 85 && f0[f] <= 420 ? 1 : 0;
+  for (let f = 2; f < nf - 2; f++) {                                           // a note held perfectly steady (pitch within 0.4 % for 5 frames) is a synthesizer, not a voice
+    if (!voiced[f] || !voiced[f - 1] || !voiced[f + 1] || !voiced[f - 2] || !voiced[f + 2]) continue;
+    let lo = Infinity, hi = 0; for (let k = -2; k <= 2; k++) { lo = Math.min(lo, f0[f + k]); hi = Math.max(hi, f0[f + k]); }
+    if ((hi - lo) / lo < 0.004) voiced[f] = 2;
+  }
+  const per = Math.round(1 / (H / fs)), out = Math.floor(nf / per);
+  let vx = ''; const all = [];
+  for (let k = 0; k < out; k++) {
+    let v = 0; const p = [];
+    for (let f = k * per; f < (k + 1) * per; f++) if (voiced[f] === 1) { v++; p.push(f0[f]); }
+    const frac = v / per; vx += String(Math.min(9, Math.round(frac * 9)));
+    if (frac >= 0.4) all.push(...p);
+  }
+  all.sort((u, w) => u - w);
+  return { vx, f0: all.length >= 40 ? Math.round(all[all.length >> 1]) : 0 };
+}
+
 export function analyzeAudio(x, sr, { cols, rows = 64, onProgress, lufs } = {}) {
   const duration = x.length / sr;
   cols = cols || Math.max(400, Math.min(4800, Math.round(duration * 10)));
   const s = spectrogramPass(x, sr, cols, rows, onProgress);
-  const r = rhythmPass(x, sr, onProgress);
-  return { duration: Math.round(duration * 100) / 100, spectro: s.spectro, key: s.key, bpm: r.bpm, beatOffset: r.beatOffset, bpmConf: r.bpmConf, dIn: r.dIn, dOut: r.dOut, gridOk: r.gridOk, gridMs: r.gridMs, tempoVar: r.tempoVar, wp: r.wp, meter: r.meter, meterScore: r.meterScore, phLow: r.phLow, phMid: r.phMid, kick: r.kick, dpGain: r.dpGain, rmsDb: loudnessDb(x, sr), lufs: lufs ?? lufsOf([x], sr), detail: detailPass(x, sr) };
+  const r = rhythmPass(x, sr, onProgress), vo = voicePass(x, sr);
+  return { duration: Math.round(duration * 100) / 100, spectro: s.spectro, key: s.key, bpm: r.bpm, beatOffset: r.beatOffset, bpmConf: r.bpmConf, dIn: r.dIn, dOut: r.dOut, gridOk: r.gridOk, gridMs: r.gridMs, tempoVar: r.tempoVar, wp: r.wp, meter: r.meter, meterScore: r.meterScore, phLow: r.phLow, phMid: r.phMid, vx: vo?.vx, vf0: vo?.f0, kick: r.kick, dpGain: r.dpGain, rmsDb: loudnessDb(x, sr), lufs: lufs ?? lufsOf([x], sr), detail: detailPass(x, sr) };
 }

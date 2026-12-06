@@ -31,6 +31,14 @@
 const r3 = (v) => Math.round(v * 1000) / 1000;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
+/** Voice of the song: vx = how much of every second is sung or spoken (digits 0-9), vc = register of the typical voice (m = low, f = high, ? = unsure), vs = share of the song with a voice. */
+function voiceInfo(h) {
+  if (typeof h.vx !== 'string' || h.vx.length < 10) return {};
+  let n = 0; for (let i = 0; i < h.vx.length; i++) if (h.vx.charCodeAt(i) - 48 >= 4) n++;
+  const f0 = h.vf0 || 0, vs = r3(n / h.vx.length);
+  return { vx: h.vx, vs, vc: vs < 0.06 || !f0 ? '' : f0 < 175 ? 'm' : f0 > 265 ? 'f' : '?' };
+}
+
 /** @param h  the analysis header { bpm, beatOffset, bpmConf, key, keyConf, rmsDb }  @param spectro { cols, rows, data } */
 export function computeMix(h, spectro, duration, detail = null) {
   const bpm = h?.bpm;
@@ -217,7 +225,7 @@ export function computeMix(h, spectro, duration, detail = null) {
   const energy = 0.5 * (sumT / n) + 0.3 * (sumL / n) + 0.2 * clamp((bpm - 90) / 90, 0, 1);   // raw; the app rescales it over the whole library
 
   return {
-    ph: pph, phc: r3(pshare), ...(kickOk ? { kk: 1 } : {}),
+    ...voiceInfo(h), ph: pph, phc: r3(pshare), ...(kickOk ? { kk: 1 } : {}),
     bpm: Math.round(bpm * 1000) / 1000, off: r3(t0), bar0: r3(bar0), dIn: r3(h.dIn || 0), dOut: r3(h.dOut || 0), res: h.gridMs ?? null, ok: h.gridOk ?? null, conf: h.bpmConf || 0, down: r3(votes[phase] / meanN), ...(M !== 4 ? { mt: M } : {}),
     ob, intro: r3(bar0 + i0 * bar), out: r3(bar0 + outBar * bar), ik, tk, secs: secs.slice(0, 14),
     drops: drops.slice(0, 6).map((b) => r3(bar0 + b * bar)), breaks: breaks.slice(0, 6).map((b) => r3(bar0 + b * bar)),

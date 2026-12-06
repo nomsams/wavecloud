@@ -57,7 +57,8 @@ class Deck {
     const bq = (type, f, q = 0.7) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = f; n.Q.value = q; return n; };
     this.hp = bq('highpass', 20); this.lo = bq('lowshelf', 180); this.mi = bq('peaking', 1100, 0.8); this.hi = bq('highshelf', 4200); this.lp = bq('lowpass', 20000);
     this.trim = ctx.createGain(); this.vol = ctx.createGain(); this.cf = ctx.createGain();
-    const chain = [src, this.hp, this.lo, this.mi, this.hi, this.lp, this.trim, this.vol, this.cf, bus];
+    this.srcG = ctx.createGain(); this.lpG = ctx.createGain(); this.lpG.gain.value = 0; this.lpG.connect(this.hp); this.lsrc = null;   // the loop (a decoded snippet) joins in front of the EQ
+    const chain = [src, this.srcG, this.hp, this.lo, this.mi, this.hi, this.lp, this.trim, this.vol, this.cf, bus];
     for (let i = 0; i < chain.length - 1; i++) chain[i].connect(chain[i + 1]);
     // echo unit (echo-out): a darkening feedback delay fed after the EQ and returned straight to the bus, so the echoes carry on after the song has left
     const snd = this.snd = ctx.createGain(), dl = this.dl = ctx.createDelay(2), fb = ctx.createGain(), tone = bq('lowpass', 3000, 0.5), ret = ctx.createGain();
@@ -78,7 +79,27 @@ class Deck {
   }
   /** echo-out: open / close the send; sec = time between the echoes (set while closed) */
   echo(on, sec) { const t = this.ctx.currentTime; if (on) this.dl.delayTime.setValueAtTime(Math.min(1.9, Math.max(0.05, sec)), t); this.snd.gain.setTargetAtTime(on ? 1 : 0, t, 0.004); }
-  reset(cf) { this.p = { ...neutral(), cf }; this.manual.clear(); this.apply(0.05); }
+  reset(cf) { this.endLoop(true); this.p = { ...neutral(), cf }; this.manual.clear(); this.apply(0.05); }
+  /** Play a snippet in a gapless loop INSTEAD of the song: the song goes on running (it is the clock of the mix) but is not heard. phase = where in the snippet (s) to begin. */
+  startLoop(buf, phase, rate) {
+    this.endLoop(true);
+    const ctx = this.ctx, t = ctx.currentTime, when = t + 0.03, s = ctx.createBufferSource();
+    s.buffer = buf; s.loop = true; s.playbackRate.value = rate; s.connect(this.lpG);
+    s.start(when, phase % buf.duration);
+    this.lsrc = s;
+    this.srcG.gain.setTargetAtTime(0, when - 0.004, 0.004); this.lpG.gain.setTargetAtTime(1, when - 0.004, 0.004);
+  }
+  /** The loop is over. back = the song itself is heard again (not while a mix is dropping the loop: the song stays silent until it is stopped). */
+  endLoop(back = false) {
+    const s = this.lsrc;
+    if (!s) { if (back) this.srcG.gain.setTargetAtTime(1, this.ctx.currentTime, 0.01); return; }
+    this.lsrc = null;
+    const t = this.ctx.currentTime;
+    try { s.stop(t + 0.08); } catch { /* already stopped */ }
+    setTimeout(() => { try { s.disconnect(); } catch { /* gone */ } }, 300);
+    this.lpG.gain.setTargetAtTime(0, t, 0.02);
+    if (back) this.srcG.gain.setTargetAtTime(1, t, 0.01);
+  }
 }
 
 /** Beat grid of a song near its end ('out') or near its start ('in'): beats are o + n * P. */
@@ -296,7 +317,7 @@ export class DJ extends EventTarget {
   /** A transition from the playing song A to the next song B: the shared planner (js/automix.js) fed with the state of the player. */
   makePlan(A, B, { quick = false } = {}) {
     const p = this.player, el = p.audio, pg = this.pg && this.pg.A === A.id && this.pg.B === B.id ? this.pg : null;
-    return planMix({ now: el.currentTime, dur: p.duration || A.duration || 0, rA: el.playbackRate || 1, mode: this.mode, length: this.length, energyOf: (t) => this.energyOf(t), pg, trimA: this.cur?.p.trim || 1, quick }, A, B);
+    return planMix({ now: el.currentTime, dur: p.duration || A.duration || 0, rA: el.playbackRate || 1, mode: this.mode, length: this.length, energyOf: (t) => this.energyOf(t), pg, trimA: this.cur?.p.trim || 1, quick, loops: true }, A, B);
   }
 
   // ---------------------------------------------------------------- the clock
@@ -355,6 +376,44 @@ export class DJ extends EventTarget {
     try { el.crossOrigin = new URL(B.url, location.href).origin === location.origin ? null : 'anonymous'; } catch { /* ignore */ }
     el.src = B.url; el.defaultPlaybackRate = pl.rB; el.preload = 'auto'; el.load(); el.playbackRate = pl.rB;
     this.loader.preload(B);
+    if (pl.loop) this.loopBufFor(pl);
+  }
+
+  /** The snippet of A that a loop transition repeats (decoded from the song file; null until it is ready, or when it cannot be had). */
+  loopBufFor(pl) {
+    const L = pl.loop, key = `${pl.A.id}|${L.t0.toFixed(3)}|${L.len.toFixed(3)}`, c = this.loopCache;
+    if (c && c.key === key) return c.buf;
+    this.loopCache = { key, buf: null };
+    const ctx = this.player.ctx;
+    (async () => {
+      try {
+        const ab = await (await fetch(pl.A.url)).arrayBuffer();
+        const buf = await ctx.decodeAudioData(ab);
+        const sr = buf.sampleRate, i0 = Math.round(L.t0 * sr), n = Math.round(L.len * sr);
+        if (i0 < 0 || i0 + n > buf.length) return;
+        const out = ctx.createBuffer(buf.numberOfChannels, n, sr);
+        for (let ch = 0; ch < buf.numberOfChannels; ch++) out.copyToChannel(buf.getChannelData(ch).subarray(i0, i0 + n), ch);
+        if (this.loopCache && this.loopCache.key === key) this.loopCache.buf = out;
+      } catch { /* no loop: the mix then goes on as a blend */ }
+    })();
+    return null;
+  }
+
+  /** The loop of a loop transition: it starts on the first bar line, is dropped at the bass swap, and a pause takes it away (it comes back with the music). */
+  runLoop(tx, pl, x, ta, playing) {
+    const o = tx.o, ctx = this.player.ctx;
+    if (!playing) { if (tx.loopOn) { o.endLoop(true); tx.loopOn = false; } return; }
+    if (!tx.loopOn && !tx.loopOver && x >= 0 && x < pl.sw) {
+      const buf = this.loopBufFor(pl);
+      if (buf && (tx.loopStarted || x < 0.5)) {
+        const r = o.el.playbackRate || 1, per = buf.duration, phase = ((ta + 0.03 * r - pl.loop.t0) % per + per) % per;
+        o.startLoop(buf, phase, r); tx.loopOn = true; tx.loopStarted = true;
+      }
+    }
+    if (tx.loopOn) {
+      o.lsrc?.playbackRate.setTargetAtTime(o.el.playbackRate || 1, ctx.currentTime, 0.1);       // it follows the tempo glide
+      if (x >= pl.sw + 0.7) { o.endLoop(); tx.loopOn = false; tx.loopOver = true; }             // gone for good (A is faded out by now)
+    }
   }
 
   begin(pl) {
@@ -401,6 +460,7 @@ export class DJ extends EventTarget {
       if (!playing && !d.el.paused) d.el.pause();
       else if (playing && d.el.paused && !d.el.ended && d.el.hasAttribute('src')) d.el.play().catch(() => {});
     }
+    if (pl.loop) { const xl = ((ta - pl.gA.o) / pl.gA.P - pl.nA0) / (pl.U || 4); this.runLoop(tx, pl, xl, ta, playing); }
     if (!playing) return;
     if (tx.forceFinish) { this.finish(); return; }
     if (tx.brake) { this.runBrake(tx, ta); return; }
@@ -608,7 +668,7 @@ export class DJ extends EventTarget {
     const pl = this.plan, tx = this.tx;
     if (!pl) return '';
     const bits = [`Next: ${pl.B.title}`];
-    const t = { smooth: 'synced crossfade', blend: 'bass-swap blend', cut: 'cut after the drop', drop: 'drop swap', quick: 'quick synced blend', fade: 'crossfade' }[pl.type];
+    const t = { smooth: 'synced crossfade', blend: 'bass-swap blend', cut: 'cut after the drop', drop: 'drop swap', quick: 'quick synced blend', fade: 'crossfade', loop: 'loop and drop', brake: 'tape stop' }[pl.type];
     bits.push(`${t}${pl.melodic ? ' (melody over the outro)' : ''}${pl.L ? `, ${pl.L} bars` : ''}`);
     if (pl.synced && pl.B.mix && pl.A.mix) bits.push(`${Math.round(pl.T0)} → ${Math.round(pl.T1)} BPM${pl.glide ? ' (tempo glides)' : ''}`);
     if (pl.harm) bits.push(`${pl.harm.from} → ${pl.harm.to} ${pl.harm.label}`);

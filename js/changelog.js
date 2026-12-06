@@ -2,6 +2,16 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.6.0', date: '2026-12-06', title: 'Auto-DJ: voices and loops',
+    items: [
+      'The analysis now looks for a voice (a sung or spoken lead) in every second of every song, and for how high it is. Songs are analysed again once (the first start takes a while for local files).',
+      'The Auto-DJ avoids two voices at the same time: it tries a shorter tail of the old song, another phrase for the start, a shorter mix or a clean cut until the voices no longer meet. A low voice over a high one (male over female or the other way round) is held to a stricter limit than the same register.',
+      'New transition: loop and drop. The old song loops a steady, voice-free piece of its main part (4 bars, or 2 on slow songs) while the next song comes in filtered over it; on the bass swap the loop is dropped for good and the new song plays on alone with its full bass, in its own tempo. It is chosen when the voices cannot be kept apart another way, and now and then for variety (not in Smooth). The player does it gapless from a decoded snippet; the controller AUTO does not use loops yet.',
+      'The bass of the incoming song enters in one piece at the swap: its filter is fully open, the tempo glide is finished (the old song takes the stretch) and, for a loop mix, the new song is already at its own speed.',
+      'Honest limits: voice detection is rudimentary (it finds a pitched lead in the range of a voice, so a synth lead may count as a voice, and male / female is a guess from the pitch; unsure songs count as neither). Nothing here was verified by ear.',
+    ],
+  },
+  {
     v: '3.5.1', date: '2026-12-06', title: 'Bug sweep',
     items: [
       'Fixed: the strength reference for finding the strongest change near a section boundary was taken from the wrong list, so boundaries could snap to weak changes.',
