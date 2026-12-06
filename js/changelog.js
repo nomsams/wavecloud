@@ -2,6 +2,14 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.8.1', date: '2026-12-06', title: 'Auto-DJ: the recipe is counted back from the outro and the intro',
+    items: [
+      'The final switch of the recipe is where the outro of the old song starts and where the new song has its mix-in point (the end of its intro, or a later full part when that one is free of voice). The mix starts Z bars before that on both songs, counted on their own beat grids.',
+      'Z is what the new song has as intro (the bars before its mix-in point, in steps of 4, at least 8, at most about a minute): a long intro makes a slow mix, a short one a quick mix. A song that starts with bass and drums straight away gets the usual length.',
+      'After the switch the old song stays at low bass and fades out under the new one over up to 4 bars (its outro plays on quietly). The stages scale down to 4 / 2 / 2 bars for an 8-bar mix.',
+    ],
+  },
+  {
     v: '3.8.0', date: '2026-12-06', title: 'Auto-DJ: the staged bass hand-over',
     items: [
       'The blend from the outro of one song into the intro of the next now follows a recipe. Stage 1: the new song comes in a little, without bass (30 % at most at the end), and rises slowly in level (in dB, so it is a logarithmic rise). Stage 2: the old song steps back a little and its bass goes to 30 %, the new song gets louder and its bass goes up to about 55 %. Stage 3: the old song goes down slowly while the new one keeps rising. Then, on the phrase line, the new song gets its full bass and the old one goes to nothing.',

@@ -113,13 +113,13 @@ const pw = (x, pts) => {
 function recGains(pl, x) {                                           // amplitude of A and B (the fader of each song)
   const { X, S2 } = pl.rec, t1 = X, t2 = X + S2, t3 = pl.sw;
   const gA = pw(x, [[0, 0], [t1, -0.6], [t2, -2.5], [t3, -9]]), gB = pw(x, [[0, -26], [t1, -11], [t2, -6.5], [t3, -2.5], [t3 + 0.35, 0]]);
-  return { a: db(gA) * (1 - ramp(x, t3, t3 + 0.6)), b: db(gB) };
+  return { a: db(gA) * (1 - ramp(x, t3, t3 + clamp(pl.L - pl.sw, 0.5, 4))), b: db(gB) };      // after the swap A fades out under B (at most 4 bars)
 }
 function recCurves(pl, x, set) {
   const { X, S2, aF } = pl.rec, t1 = X, t2 = X + S2, t3 = pl.sw, L = pl.L, g = recGains(pl, x), cv = pl.carve || 0, cvH = pl.carveH || 0;
   set('o', 'cf', 1); set('n', 'cf', 1); set('o', 'vol', g.a); set('n', 'vol', g.b);
   set('n', 'lo', pw(x, [[0, KILL], [0.5 * t1, KILL], [t1, -10.5], [t2, -5.5], [t3, -3], [t3 + 0.12, 0]]));        // B: no bass, 30 %, 55 %, then everything
-  set('o', 'lo', pw(x, [[0, 0], [t1, 0], [t2, aF], [t3, aF], [t3 + 0.12, KILL]]));                                    // A: full, 30 %, then gone
+  set('o', 'lo', pw(x, [[0, 0], [t1, 0], [t2, aF], [t3, aF], [t3 + 0.12, -18]]));                                    // A: full, 30 %, then (almost) none while it fades out
   set('n', 'hp', logLerp(pl.melodic ? 260 : 1000, 20, ramp(x, 0.15 * t1, t2)));                                       // B opens from the highs downwards
   set('n', 'mi', lerp((pl.melodic ? -3 : -9) - 4 * cv, 0, ramp(x, 0, t3)));
   set('o', 'mi', -4 * cv * ramp(x, 0.15 * t3, 0.8 * t3) - 2 * ramp(x, t3, L));
@@ -253,13 +253,33 @@ export function planMix(env, A, B) {
       else { const mx = Math.floor(((nSwapB - firstB) * f2) / (4 * U)) * 4; if (mx >= 4) sw = Math.min(sw, mx); }   // B starts with a melody: it plays over A's outro, up to where its intro ends
       Rmax = Math.min(Math.max(4, TB - sw), r4(12 * LF));
     }
+    // THE RECIPE, outro of A into intro of B. B's MIX-IN POINT is the end of its intro (or a later full part when that one is free of voice); the mix
+    // starts Z bars before it on B, and Z bars before the start of A's outro on A, so that the final switch of the recipe is exactly the outro of A
+    // meeting the mix-in point of B. Z is what B has as intro (bars before its mix-in point): a long intro makes a slow mix, a short one a quick mix.
+    const recWanted = full && type === 'blend' && !clash && !mism && (a.tk || 'o') === 'o';
+    if (recWanted) {
+      if (b.vx && b.secs) {
+        const win = (n) => vMean(b, gB.o + (n - 2 * UB) * gB.P, gB.o + (n + 4 * UB) * gB.P);
+        let bestN = nSwapB, bestS = win(nSwapB);
+        for (const [ts, kd] of b.secs.slice(0, 8)) {
+          if (kd !== 'd' || ts <= (b.intro ?? 0) + 0.5 || ts > (b.intro ?? 0) + 45) continue;
+          const n = Math.round(pos(gB, ts) / UB) * UB, sc = win(n) + 0.05 * ((n - nSwapB) / UB);
+          if (sc < bestS - 0.25) { bestN = n; bestS = sc; }
+        }
+        nSwapB = bestN;
+      }
+      const introBars = Math.floor(((nSwapB - firstB) * f2) / (4 * U)) * 4;
+      const zMax = Math.max(8, Math.floor(Math.min(110, 60 * LF) / wallBar / 4) * 4);
+      if (introBars >= 8) sw = Math.min(introBars, zMax);
+      Rmax = clamp(TB - sw, 4, r4(8 * LF));
+    }
     const nOut = Math.round(pos(gA, a.out) / U) * U;                                    // A's outro start, on A's own grid (beats)
     const tmin = now + 3.5, endT = dur - 1.0;                                           // time to line the next song up; A must still play when the mix ends
     const nEnd = Math.floor((endT - gA.o) / gA.P / U) * U;                              // the last bar line before the song ends
     // When A's outro has no bass (a drum / pad outro), the bass swap belongs exactly where the outro starts: A's bass leaves there anyway, and B's
     // bass must be there at that moment, otherwise nobody plays the bass for a few bars. So the blend starts sw bars before the outro (B comes in
     // quietly and filtered under the end of A's main part, which is untouched) and A's outro plays out under B.
-    const swapAtOut = type === 'blend' && (a.ob ?? 1) < 0.5 && (a.tk || 'o') === 'o';
+    const swapAtOut = type === 'blend' && ((a.ob ?? 1) < 0.5 || recWanted) && (a.tk || 'o') === 'o';
     // One layout of the mix: where it starts (a phrase line of A), where the bass swaps, how long A's outro plays out under B. shift moves the start by whole phrases.
     const solve = (swI, RmaxI, shift = 0) => {
       let sw = swI, startN, R;
@@ -291,9 +311,9 @@ export function planMix(env, A, B) {
       const cueB = gB.o + nB0 * gB.P;
       // the recipe: outro of A into intro of B as a staged bass hand-over (see recCurves)
       let rec = null;
-      if (type === 'blend' && full && !clash && !mism && sw >= 12) {
-        const Y = clamp(Math.round((sw * 0.3) / 4) * 4, 4, 12), S2 = 4;
-        rec = { X: sw - S2 - Y, S2, Y, aF: bIk === 'd' ? -10.5 : -4.5 };                  // (B without bass in its intro: A keeps 60 % of its bass)
+      if (type === 'blend' && full && !clash && !mism && sw >= 8) {
+        const S2 = sw >= 12 ? 4 : 2, Y = clamp(Math.round((sw * 0.3) / 2) * 2, 2, 12);
+        if (sw - S2 - Y >= 2) rec = { X: sw - S2 - Y, S2, Y, aF: bIk === 'd' ? -10.5 : -4.5 };    // (B without bass in its intro: A keeps 60 % of its bass)
       }
       const secTrim = Number.isFinite(a.lvo) && Number.isFinite(b.lvi) ? Math.round(clamp(0.5 * (a.lvo - b.lvi), -3, 4) * 10) / 10 : 0;
       return { ...base, ...common, type, L, sw, startA, nA0: startN, nB0, cueB, lead: clamp(cueB / (tempoA / be), 0, 1.5), D: L * barA, U, melodic: bIk === 'm' && type === 'blend', pre: preFor(startA, 6), ge: 0.5 * sw,
