@@ -22,6 +22,8 @@ export const MAX_RATE_GAP = 0.1;                    // tempo-matching works up t
 /** The shared tempo glide: A is stretched from its own tempo to the tempo of the next song, starting `pre` bars BEFORE the mix and ending `ge` bars into it. */
 export const glideG = (pl, x) => (pl.glide ? ease(clamp((x + pl.pre) / Math.max(0.25, pl.pre + pl.ge), 0, 1)) : 0);
 /** the grid of a song near its end ('out') or its start ('in'); with warp points, near the time t when given */
+/** How far the beat grid of a song can be trusted, 0..1. A song with warp points was followed by the beat tracker, so its grid is good even where ONE straight grid is not. */
+export const gridTrust = (m) => (m.wp && m.wp.length >= 3 ? Math.max(m.ok ?? 0, 0.7) : m.ok ?? 0.7);
 export const gridOf = (m, role, t) => (t != null && m.wp ? gridAt(m, t, 0) : { P: 60 / m.bpm, o: m.bar0 + (role === 'out' ? m.dOut || 0 : m.dIn || 0) });
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
@@ -92,13 +94,13 @@ export function planMix(env, A, B) {
     const base = { A, B, at: performance.now(), quick, synced: false, type: 'fade', harm: null, L: 0, sw: 0 };
     const trimB = () => { const la = (a?.loud ?? null) + 20 * Math.log10(env.trimA || 1), lb = b?.loud ?? null; return a?.loud != null && lb != null ? clamp(db(la - lb), 0.5, 2) : 1; };
 
-    const plain = (note) => {                                      // no beat grid to rely on: an equal-power fade with a gentle filter
-      const D = quick ? 3.5 : clamp(full ? 12 : 9, 3, Math.max(3, dur - now - 1.5));
+    const plain = (note, allowBrake = false) => {                  // no beat grid to rely on: an equal-power fade with a gentle filter
+      const D = quick ? 3.5 : clamp(full ? 20 : 15, 3, Math.max(3, dur - now - 1.5));
       const startA = quick ? now + 0.2 : Math.max(now + 1.5, dur - D - 0.8);
       const pl = { ...base, type: 'fade', note, D, startA, cueB: 0, rB: 1, lead: 0.2, trimB: trimB() };
       // songs that cannot be beat-matched now and then end like a record being stopped: a tape stop at the END of the song, then the next one hits
       const style = Prefs.get('autoStyle') || 'varied';
-      if (!quick && env.brake !== false && style !== 'smooth' && Math.random() < (style === 'jerk' ? 0.7 : 0.45)) {
+      if (!quick && allowBrake && env.brake !== false && style !== 'smooth' && Math.random() < (style === 'jerk' ? 0.4 : 0.15)) {
         const sA = Math.max(now + 2, dur - 9);
         if (dur - sA > 3.2) return { ...pl, type: 'brake', brakeT: 1.5, startA: sA, D: 2.2, note: 'tape stop', lead: 0.3 };
       }
@@ -107,7 +109,7 @@ export function planMix(env, A, B) {
     if (!a || !b || !a.bpm || !b.bpm) return plain('no beat data');
     const pg = env.pg || null;       // the tempo glide before the mix has started: keep its start tempo
     const tempoA = pg ? pg.T0 : a.bpm * rA, k = Math.round(Math.log2(tempoA / b.bpm)), f2 = Math.pow(2, k), be = b.bpm * f2, ratio = tempoA / be;
-    if (Math.abs(ratio - 1) > MAX_RATE_GAP) return plain('tempos too far apart');
+    if (Math.abs(ratio - 1) > MAX_RATE_GAP) return plain('tempos too far apart', true);
     const gA = gridOf(a, 'out', env.now), gB = gridOf(b, 'in', 0);
     // beats per bar of each song (4/4 unless the analysis found 3/4). Different meters cannot be phrase-aligned: they get a soft beat-synced crossfade.
     const U = a.mt || 4, UB = b.mt || 4, mism = U !== UB, barA = U * gA.P;
@@ -116,8 +118,8 @@ export function planMix(env, A, B) {
     const pos = (g, t) => (t - g.o) / g.P;                         // beats since the grid anchor
     const common = { synced: true, k, f2, harm, glide: Math.abs(ratio - 1) > 0.004, T0: tempoA, T1: be, gA, gB, trimB: trimB(), note: harm ? harm.label : '', rB: tempoA / be, barA };
     const firstB = Math.ceil(pos(gB, 0) / UB - 1e-6) * UB;           // B's first bar line (in B's own beats)
-    const trust = Math.min(a.ok ?? 0.7, b.ok ?? 0.7);
-    if (trust < 0.35) return plain('beat grid unsure: plain fade');
+    const trust = Math.min(gridTrust(a), gridTrust(b));
+    if (trust < 0.35) return plain('no reliable beat grid: long fade');
 
     if (quick) {                                                   // "Next": a short beat-synced blend that starts on the next beat
       const n0 = Math.ceil(pos(gA, now + 0.4)), startA = gA.o + n0 * gA.P, phase = ((n0 % U) + U) % U;
@@ -141,27 +143,32 @@ export function planMix(env, A, B) {
     }
 
     // ---- where does the mix start? The swap lands where A's outro starts; B's intro (or its drop) ends at the same moment.
-    // The mix length setting. The blend itself (sw bars until the swap) and the tail after it (R) are short by default: a song is allowed to
-    // play its main part out, the next one only takes over at the end. (It used to be 16 + 16 bars: a third of the song went into the mix.)
-    const swMax = { short: 4, normal: 8, long: 16 }[env.length] || 8;
-    let Rmax = { short: 4, normal: 8, long: 16 }[env.length] || 8;
-    let type = full ? 'blend' : 'smooth', sw = full ? swMax : Math.min(8, swMax), nSwapB = Math.round(pos(gB, b.intro ?? gB.o) / UB) * UB;
-    if (clash) { sw = 4; Rmax = 4; }                                                    // clashing keys: only a short blend
-    else if (harm && harm.score < 2.5) { sw = Math.min(sw, 8); Rmax = Math.min(Rmax, 8); }   // so-so keys: keep the overlap short
+    // How long is the mix? In SECONDS first (a bar lasts 1.4 s at 170 BPM and 2.7 s at 90 BPM, so "8 bars" is a very different thing), then in bars.
+    // A DJ blends over 16-32 bars: B comes in quietly and filtered under the end of A, the bass changes hands in the middle of it, and A's
+    // last bars wash out under B. The first part of the blend is almost inaudible for B (the curve starts with zero speed), so A's main
+    // part is not touched by a blend that starts a few bars before its outro.
+    const wallBar = barA / rA;
+    const LF = { short: 0.7, normal: 1, long: 1.6 }[env.length] || 1;                    // the length setting scales the target and the caps below
+    const r4 = (v) => Math.max(4, Math.round(v / 4) * 4);
+    const target = 40 * LF * (full ? 1 : 0.8);
+    let TB = clamp(Math.round(target / wallBar / 4) * 4, 8, 64);
+    if (clash) TB = Math.min(TB, 12); else if (harm && harm.score < 2.5) TB = Math.min(TB, 24);
+    TB = Math.max(8, Math.min(TB, Math.floor(110 / wallBar / 4) * 4));                   // never longer than about 110 s
+    let type = full ? 'blend' : 'smooth', sw = Math.max(4, Math.round((TB * (full ? 0.55 : 0.5)) / 4) * 4), Rmax = Math.max(4, TB - sw);
+    let nSwapB = Math.round(pos(gB, b.intro ?? gB.o) / UB) * UB;
     if (full && !clash && !mism) {
       const dropAt = (b.drops || []).find((d) => d > 12 * ((UB * 60) / be));
       if (dropAt != null && env.energyOf(B) >= env.energyOf(A) - 0.15) {              // switch drops: the drop of B lands on the swap
         const nDrop = Math.round(pos(gB, dropAt) / UB) * UB;
-        for (const s of [16, 8, 4]) if (s <= sw && nDrop - (s * U) / f2 >= firstB) { type = 'drop'; sw = s; nSwapB = nDrop; break; }
+        for (const s of [24, 16, 8, 4]) if (s <= Math.max(sw, 8) && (s <= 16 || LF > 1.3) && nDrop - (s * U) / f2 >= firstB) { type = 'drop'; sw = s; nSwapB = nDrop; Rmax = clamp(TB - s, 8, r4(12 * LF)); break; }
       }
     }
-    if (melt || mism) { type = 'smooth'; sw = Math.min(sw, mism ? 8 : 4); }                                // melody into melody: a soft crossfade
+    if (melt || mism) { type = 'smooth'; sw = Math.min(sw, mism ? 12 : 8); Rmax = Math.min(Rmax, 8); }   // melody into melody / different meters: a soft crossfade
     else if (type === 'blend') {
-      if (bIk === 'd') sw = Math.min(sw, 8);                                            // two drum parts at once: keep the overlap short
+      if (bIk === 'd') sw = Math.min(sw, r4(16 * LF));                                           // drums from the first bar: they are filtered in, the bass swap decides
       else { const mx = Math.floor(((nSwapB - firstB) * f2) / (4 * U)) * 4; if (mx >= 4) sw = Math.min(sw, mx); }   // B starts with a melody: it plays over A's outro, up to where its intro ends
+      Rmax = Math.min(Math.max(4, TB - sw), r4(12 * LF));
     }
-    const wallBar = barA / rA;
-    if (sw * wallBar * 2 > 75) sw = 8;                                                  // very slow songs: keep the whole mix near a minute
     const nOut = Math.round(pos(gA, a.out) / U) * U;                                    // A's outro start, on A's own grid (beats)
     const tmin = now + 3.5, endT = dur - 1.0;                                           // time to line the next song up; A must still play when the mix ends
     const nEnd = Math.floor((endT - gA.o) / gA.P / U) * U;                              // the last bar line before the song ends
@@ -169,17 +176,25 @@ export function planMix(env, A, B) {
     for (;;) {
       // WHERE the mix starts depends on what kind of mix it is:
       //   drop   B's drop must land exactly on the end of A's last main part: the build-up of B overlaps that part, so the mix starts sw bars before it
-      //   blend / smooth   A plays its main part to the end; the mix starts WITH the outro (B's intro over A's outro) and the swap comes sw bars in
-      //   and when A has a long outro the mix is pushed back so that it ends near the end of the song: the song gets to finish
+      //   blend / smooth   the mix ends with the song (A plays its outro to the end), but it may start only a few bars before the outro, and always
+      //                    on a phrase line of A (a multiple of 4 bars from where the outro starts)
       if (type === 'drop') startN = nOut - sw * U;
-      else startN = Math.max(nOut, nEnd - (sw + Math.min(Rmax, type === 'smooth' ? 8 : Rmax)) * U);
-      while (gA.o + startN * gA.P < tmin) startN += U;                                  // too late for the ideal start: swap a bit later in the outro
+      else {
+        const lead = Math.min(r4(12 * LF), Math.round(sw / 2 / 4) * 4);
+        startN = Math.max(nOut - lead * U, nEnd - (sw + Rmax) * U);
+        startN = nOut + Math.round((startN - nOut) / (4 * U)) * 4 * U;
+      }
+      while (gA.o + startN * gA.P < tmin) startN += 4 * U;                              // too late for the ideal start: swap a bit later in the outro
       R = Math.min(Rmax, Math.floor((endT - (gA.o + (startN + sw * U) * gA.P)) / barA / 4) * 4);
       if (R >= 4 || sw <= 4) break;
       sw -= 4;
     }
+    if (R < 4 && type !== 'drop') {                                                     // a very short outro: the mix may begin a little earlier, so that it still ends with the song
+      const sN = nEnd - (sw + 4) * U;
+      if (gA.o + sN * gA.P >= tmin) { startN = sN; R = 4; }
+    }
     if (R < 4) return plain('song too short to mix');
-    if (type === 'smooth') R = Math.min(R, melt ? 4 : 8);
+    if (type === 'smooth') R = Math.min(R, melt ? 4 : 12);
     const L = sw + R, startA = gA.o + startN * gA.P;
     const nB0 = Math.max(nSwapB - (sw * U) / f2, firstB);                               // B is cued so that its intro / pre-drop ends at the swap
     const cueB = gB.o + nB0 * gB.P;

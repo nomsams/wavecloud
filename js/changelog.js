@@ -2,6 +2,15 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.4.0', date: '2026-12-06', title: 'Auto-DJ: real blends instead of quick fades',
+    items: [
+      'Mixes are planned in seconds now, not in a fixed number of bars: Normal aims at about 40 s (Short 28 s, Long 65 s) and is shortened when the keys clash or the song has only a short outro, so in practice 25 to 40 s. A bar lasts 1.4 s at 170 BPM and 2.7 s at 90 BPM, so the old 8 + 8 bars were only 12 to 20 s on most songs.',
+      'A blend starts on a phrase line of the outgoing song (a multiple of 4 bars from where its outro starts), a few bars before the outro at most, and ends with the song: the next song comes in filtered under the last part, the bass changes hands in the middle, and the old song washes out underneath.',
+      'Songs that were followed by the beat tracker (warp points) are beat-matched now. Before, they counted as having no beat grid and got a fade or a tape stop, even next to a song of the same tempo.',
+      'Songs that really have no steady beat get a long fade (20 s) instead of a tape stop. The tape stop is only used for songs whose tempos are too far apart, and rarely.',
+    ],
+  },
+  {
     v: '3.3.0', date: '2026-12-06', title: 'Auto-DJ: the one, 3/4 songs, tape stops and later mix-outs',
     items: [
       'Every song now gets its downbeat (the "one") from the drums: the kick hits hardest on it and, in 4/4, the snare / clap lands on 2 and 4, so the bar line is the beat before them. This is combined with where the music changes (drops, new sections). The beat grid itself was already fitted to the kick drum wherever the kick is a clear pulse.',

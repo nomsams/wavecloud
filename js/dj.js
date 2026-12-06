@@ -170,7 +170,7 @@ export class DJ extends EventTarget {
   /** What the planner needs to know about a song. */
   info(t) {
     const m = t.mix, tt = this.taste || {};
-    const ok = m ? (m.ok ?? (m.res == null ? 0.7 : m.res <= 40 ? 0.8 : 0.5)) : 0;                    // how much the beat grid can be trusted
+    const ok = m ? (m.wp && m.wp.length >= 3 ? Math.max(m.ok ?? 0, 0.7) : m.ok ?? (m.res == null ? 0.7 : m.res <= 40 ? 0.8 : 0.5)) : 0;                    // how much the beat grid can be trusted
     return {
       t, m, bpm: m?.bpm || 0, cam: m && m.keyConf >= 0.5 ? camelotOf(m.key) : '', kc: m?.keyConf || 0, e: this.energyOf(t), art: (t.artist || '').toLowerCase(),
       ok, tail: m && t.duration ? t.duration - m.out : 30, fav: !!tt.likes?.has(t.id), skip: this.skipScore(t.id), rec: tt.recent?.get(t.id) ?? -1,
