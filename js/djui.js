@@ -4,7 +4,7 @@
 import { $, $$, fmtTime, clamp } from './util.js';
 import { drawWindowWave } from './waveform.js';
 import { camelotOf } from './util.js';
-import { camelotRelation, harmonyRel } from './dj.js';
+import { harmonyRel } from './dj.js';
 import { gridAt } from './gridmap.js';
 
 // slider value <-> real value

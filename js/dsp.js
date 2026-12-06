@@ -88,7 +88,6 @@ function spectrogramPass(x, sr, cols, rows, onProgress) {
   const data = new Uint8Array(cols * rows), pw = new Float32Array(N / 2 + 1), chroma = new Float64Array(12);
   const cand = [];
   const FLOOR = -95, CEIL = -25;
-  let used = 0;
   for (let c = 0; c < cols; c++) {
     fft.run(x, Math.round((c + 0.5) * hop - N / 2));
     for (let k = 0; k <= N / 2; k++) pw[k] = fft.re[k] * fft.re[k] + fft.im[k] * fft.im[k];
@@ -104,7 +103,6 @@ function spectrogramPass(x, sr, cols, rows, onProgress) {
         const d = den < 0 ? Math.max(-0.5, Math.min(0.5, (0.5 * (a - g)) / den)) : 0;
         peakP.push(69 + 12 * Math.log2((((k + d) * sr) / N) / 440)); peakM.push(Math.pow(pw[k] / top, 0.25));   // level compressed: one loud partial must not decide
       }
-      used++;
     }
     const o = c * rows;
     for (let r = 0; r < rows; r++) {
@@ -377,8 +375,8 @@ function warpPoints(env, fps, bpm, offFrames, shiftStartSec = 0) {
   }
   // onset energy at the beats of the straight grid vs of the warped grid
   const warpAt = (t) => { if (t <= pts[0][0]) return pts[0][1]; for (let j = 1; j < pts.length; j++) if (t <= pts[j][0]) { const u = (t - pts[j - 1][0]) / (pts[j][0] - pts[j - 1][0]); return pts[j - 1][1] * (1 - u) + pts[j][1] * u; } return pts[pts.length - 1][1]; };
-  let eS = 0, eW = 0, n = 0;
-  for (let k = Math.ceil(-offFrames / P); offFrames + k * P < env.length - 2; k++) { const t = offFrames + k * P; if (t < 0) continue; eS += at(t); eW += at(t + warpAt(t)); n++; }
+  let eS = 0, eW = 0;
+  for (let k = Math.ceil(-offFrames / P); offFrames + k * P < env.length - 2; k++) { const t = offFrames + k * P; if (t < 0) continue; eS += at(t); eW += at(t + warpAt(t)); }
   const gain = eS > 0 ? eW / eS : 1;
   const ds = pts.map((p) => p[1]), range = (Math.max(...ds) - Math.min(...ds)) / fps;
   // is the path a steady beat or a scatter? the share of gaps between its beats within 12 % of the beat period

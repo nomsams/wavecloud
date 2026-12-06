@@ -8,14 +8,13 @@
 // Everything a hand can do goes through set() / the transport methods, so the recorder sees it, the sequencer can replay it and the
 // autopilot can do it. All knob values are normalised: knobs 0..1 (0.5 = centre), faders 0..1, tempo -1..1 (times the range of the fader).
 import { Prefs } from './store.js';
-import { clamp, toast, camelotOf } from './util.js';
+import { clamp, toast } from './util.js';
 import { planMix, mixCurves, glideG, logLerp } from './automix.js';
 import { gridAt as gridAtMap } from './gridmap.js';
 
 const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
 const db = (x) => Math.pow(10, x / 20);
 const ease = (t) => t * t * t * (t * (t * 6 - 15) + 10);
-const ramp = (x, a, b) => ease(clamp((x - a) / (b - a), 0, 1));
 const lerp = (a, b, t) => a + (b - a) * t;
 const wrap = (x) => x - Math.round(x);                                        // -0.5 .. 0.5
 

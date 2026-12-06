@@ -2,6 +2,15 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.5.1', date: '2026-12-06', title: 'Bug sweep',
+    items: [
+      'Fixed: the strength reference for finding the strongest change near a section boundary was taken from the wrong list, so boundaries could snap to weak changes.',
+      'Fixed: the next song of a mix is now cued on a phrase line (4 bars) of its own, so its bass swap or drop lands on a phrase line, not two bars off.',
+      'Fixed: a very short song could get an undefined energy value (and with it a broken order in the Auto-DJ).',
+      'Removed unused code and imports. The planner was checked on all 1,722 pairs of songs in several modes, lengths and positions (no invalid numbers, no mix running past the end of a song), the analysis on silence, noise, very short and broken audio (no crashes), and the player and the controller on seeking, pausing and Auto during mixes.',
+    ],
+  },
+  {
     v: '3.5.0', date: '2026-12-06', title: 'Auto-DJ: mixes that follow the structure of the songs',
     items: [
       'The Auto-DJ now reads the same detailed waveform you see in the DJ controller (bass and kick in red, melodies in green, hats in blue) instead of the coarse spectrogram: it knows where the kick is playing, where it leaves for a break and where it comes back as a drop.',

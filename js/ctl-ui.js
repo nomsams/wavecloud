@@ -1,7 +1,7 @@
 // The DJ controller screen: a landscape, full-screen, multi-touch surface (two decks, mixer, waveforms side by side), the track picker
 // and the sequencer view for recordings. Everything is positioned in "design units" of a 1000 x 440 stage that is scaled to the screen.
 import { $, $$, esc, toast, camelotOf, clamp } from './util.js';
-import { camelotRelation, harmonyRel } from './dj.js';
+import { harmonyRel } from './dj.js';
 import { Prefs } from './store.js';
 import { Controller, RANGES, REV_SEC, KEYS } from './ctl-engine.js';
 

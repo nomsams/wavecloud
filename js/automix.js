@@ -117,7 +117,7 @@ export function planMix(env, A, B) {
     const clash = !!harm && harm.score < 0;
     const pos = (g, t) => (t - g.o) / g.P;                         // beats since the grid anchor
     const common = { synced: true, k, f2, harm, glide: Math.abs(ratio - 1) > 0.004, T0: tempoA, T1: be, gA, gB, trimB: trimB(), note: harm ? harm.label : '', rB: tempoA / be, barA };
-    const firstB = Math.ceil(pos(gB, 0) / UB - 1e-6) * UB;           // B's first bar line (in B's own beats)
+    const firstB = Math.ceil(pos(gB, 0) / (4 * UB) - 1e-6) * 4 * UB;   // B's first PHRASE line (4 bars) at or after its start (in B's own beats)
     const trust = Math.min(gridTrust(a), gridTrust(b));
     if (trust < 0.35) return plain('no reliable beat grid: long fade');
 

@@ -22,10 +22,9 @@
 // chosen per pair of songs, with Auto-DJ planning the order of the queue along the Camelot wheel (circle of fifths) while shaping energy.
 import { Prefs } from './store.js';
 import { camelotOf, clamp, toast } from './util.js';
-import { planMix, mixCurves, harmonyRel, camelotRelation, glideG, ease, ramp, lerp, logLerp, MAX_RATE_GAP } from './automix.js';
+import { planMix, mixCurves, harmonyRel, camelotRelation, glideG, ramp, logLerp, MAX_RATE_GAP } from './automix.js';
 export { camelotRelation, harmonyRel };
 
-const db = (x) => Math.pow(10, x / 20);
 const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
 
 /** Neutral settings of a deck; lo / mi / hi are dB. */
@@ -420,7 +419,7 @@ export class DJ extends EventTarget {
    * moment), its filter closes, and when it has nearly stopped B hits from its first bar. Used for songs that cannot be beat-matched.
    */
   runBrake(tx, ta) {
-    const { pl, o, n } = tx, b = tx.brake, now = performance.now(), p = this.player;
+    const { pl, o, n } = tx, b = tx.brake, now = performance.now();
     if (!b.t0) {
       if (ta < pl.startA) return;
       b.t0 = now; b.r0 = o.el.playbackRate || 1; o.rateManual = true;

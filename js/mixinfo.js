@@ -136,7 +136,7 @@ export function computeMix(h, spectro, duration, detail = null) {
   const nBars = Math.floor((duration - bar0) / bar), bnov = nv.nov;
   if (nBars < 12) return null;
   // the bar of the strongest change near b (the thresholds below find a change a bar or two early), then onto the phrase grid when it is within a bar of it
-  const novRef = [...bnov].sort((x, y) => y - x)[Math.min(nov.length - 1, Math.floor(nBars / 12))] || 1;
+  const novRef = [...bnov].sort((x, y) => y - x)[Math.min(bnov.length - 1, Math.floor(nBars / 12))] || 1;
   const fix = (b, grid = pshare >= 0.4) => {
     let best = clamp(Math.round(b), 0, nBars - 1);
     for (let k = Math.max(3, best - 3); k <= Math.min(nBars - 4, best + 3); k++) if (bnov[k] > bnov[best] * 1.05 && bnov[k] >= 0.3 * novRef) best = k;
@@ -212,7 +212,8 @@ export function computeMix(h, spectro, duration, detail = null) {
 
   // how intense is it? (the loud part of the song only)
   let sumT = 0, sumL = 0, n = 0;
-  for (let b = i0; b < Math.max(i0 + 1, outBar); b++) { sumT += totB[b]; sumL += lowB[b]; n++; }
+  for (let b = i0; b < Math.min(nBars, Math.max(i0 + 1, outBar)); b++) { sumT += totB[b]; sumL += lowB[b]; n++; }
+  if (!n) { sumT = totB[Math.min(i0, nBars - 1)] || 0; sumL = lowB[Math.min(i0, nBars - 1)] || 0; n = 1; }
   const energy = 0.5 * (sumT / n) + 0.3 * (sumL / n) + 0.2 * clamp((bpm - 90) / 90, 0, 1);   // raw; the app rescales it over the whole library
 
   return {
