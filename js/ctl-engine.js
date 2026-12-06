@@ -559,7 +559,7 @@ export class Controller extends EventTarget {
       const lp = d.loop;
       if (lp && d.playing) {                                                                // loops: jump back a hair before the end (the seek takes a moment)
         const p = d.el.currentTime, look = 0.02 * d.el.playbackRate;
-        if (p + look >= lp.b) { try { d.el.currentTime = lp.a + (p + look - lp.b); } catch { /* ignore */ } }
+        if (p + look >= lp.b) { try { d.el.currentTime = lp.a + (p + look - lp.b); lp.n = (lp.n || 0) + 1; } catch { /* ignore */ } }
       }
       if (d.sync) this.syncTick(d, this.other(d), dt, now);
     }
@@ -782,7 +782,7 @@ export class Controller extends EventTarget {
   autoPlan(A, B) {
     const dj = this.dj;
     const tr = (d) => ({ ...d.track, mix: d.mix, duration: d.dur });
-    const pl = planMix({ now: A.pos, dur: A.dur, rA: A.el.playbackRate || 1, mode: 'full', length: Prefs.get('djLength') || 'normal', energyOf: (t) => (dj ? dj.energyOf(t) : 0.5), pg: null, trimA: db((A.p.gain - 0.5) * 24), quick: false }, tr(A), tr(B));
+    const pl = planMix({ now: A.pos, dur: A.dur, rA: A.el.playbackRate || 1, mode: 'full', length: Prefs.get('djLength') || 'normal', energyOf: (t) => (dj ? dj.energyOf(t) : 0.5), pg: null, trimA: db((A.p.gain - 0.5) * 24), quick: false, loops: true }, tr(A), tr(B));
     return pl;
   }
   /** the knobs of a mix: the shared curves (dB, Hz, gains) turned into the positions of this controller's knobs and faders */
@@ -827,7 +827,11 @@ export class Controller extends EventTarget {
       }
       return;
     }
-    const beatA = A.beat(), x = ((A.pos - pl.gA.o) / pl.gA.P - pl.nA0) / (pl.U || 4);
+    // a loop transition keeps A looping a piece of itself: the jumps back are counted, so A's position in the song (and with it the beat B follows) goes on
+    const lv = pl.lv, vp = lv ? A.pos + lv.off + (lv.lp.n || 0) * lv.len : A.pos;
+    const beatA = lv ? (vp - pl.gA.o) / pl.gA.P : A.beat(), x = ((vp - pl.gA.o) / pl.gA.P - pl.nA0) / (pl.U || 4);
+    if (a.state === 'mix' && pl.type === 'loop' && !pl.lv && !pl.lvDone && x >= 0 && x < 0.5) this.autoLoopOn(A, pl);
+    if (lv && !pl.lvDone && x >= pl.sw + 0.7) { if (A.loop === lv.lp) { A.loop = null; this.emit('state'); } pl.lvDone = true; }    // dropped for good
     if (x > -pl.pre && x < pl.L + 1 && pl.glide && !man(A.i, 'tempo')) {                    // the tempo glide: A drifts to the tempo of B before B is heard
       const want = logLerp(pl.T0, pl.T1, glideG(pl, x)) / A.mix.bpm, r = A.range < 0.16 ? (this.setRange(A.i, 0.16), 0.16) : A.range;
       const v = clamp((want - 1) / r, -1, 1), rr = A.p.tempo;
@@ -846,8 +850,17 @@ export class Controller extends EventTarget {
     this.autoCurves(A, B, pl, x, clamp(x / pl.L, 0, 1));
     if (x >= pl.L) this.autoEnd(A, B);
   }
+  /** the loop of a loop transition: A jumps to the steady piece (a whole number of bars before where it is now, so the beat stays) and loops it */
+  autoLoopOn(A, pl) {
+    const L = pl.loop, len = L.len, target = L.t0 + ((((A.pos - L.t0) % len) + len) % len), off = A.pos - target;
+    try { A.el.currentTime = target; } catch { pl.lvDone = true; return; }
+    const lp = { a: L.t0, b: L.t0 + len, beats: L.bars * (pl.U || 4), n: 0, auto: true };
+    A.loop = lp; pl.lv = { off, len, lp };
+    this.emit('state');
+  }
   autoEnd(A, B) {
     const a = this.auto;
+    A.loop = null;
     A.sync = false; B.sync = false; A.brakeOn(false); A.echoSend(0);
     this.set(-1, 'xf', B.i === 1 ? 1 : 0, { src: 'auto' });
     this.pause(A.i); this.unload(A.i);
