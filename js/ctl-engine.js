@@ -9,7 +9,8 @@
 // autopilot can do it. All knob values are normalised: knobs 0..1 (0.5 = centre), faders 0..1, tempo -1..1 (times the range of the fader).
 import { Prefs } from './store.js';
 import { clamp, toast } from './util.js';
-import { planMix, mixCurves, glideG, logLerp } from './automix.js';
+import { planMix, mixCurves, tempoAt } from './automix.js';
+import { cuedMix, savedStart, myGrid, saveGrid, gridMix, analysedMix, applyMyGrid, tapGrid } from './mixedit.js';
 import { gridAt as gridAtMap } from './gridmap.js';
 
 const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
@@ -237,8 +238,8 @@ export class Controller extends EventTarget {
     d.empty();
     const tok = d.tok = (d.tok || 0) + 1;
     d.track = track; d.mix = track.mix || null;
-    const ov = (Prefs.get('ctlGrids') || {})[track.id];                                   // a tempo you tapped in earlier
-    if (ov) d.mix = { ...(track.mix || {}), bpm: ov.bpm, bar0: ov.bar0, dIn: 0, dOut: 0, wp: undefined, kl: undefined, ok: 1, tapped: true };
+    const ov = myGrid(track.id);                                                          // a tempo you tapped or typed earlier
+    if (ov) d.mix = gridMix(analysedMix(track), ov);
     d.p = { ...DEFAULTS(), vol: d.p.vol };                                               // knobs go back to the middle, the fader stays where it is
     d.applyAll();
     const el = d.el;
@@ -349,8 +350,9 @@ export class Controller extends EventTarget {
       if (m) { const g = gridAt(m, t, d.dur), k0 = Math.round((t - g.o) / g.P), line = g.o + k0 * g.P; bar0 = line - k0 * (60 / bpm); }
       else bar0 = t;
     }
-    d.mix = { ...(d.mix || m || {}), bpm, bar0, dIn: 0, dOut: 0, wp: undefined, kl: undefined, ok: 1, tapped: true };
-    const all = { ...(Prefs.get('ctlGrids') || {}) }; all[d.track.id] = { bpm, bar0: Math.round(bar0 * 1000) / 1000 }; Prefs.set('ctlGrids', all);
+    d.mix = gridMix(analysedMix(d.track) || d.mix || m, { bpm, bar0 });
+    saveGrid(d.track.id, { bpm, bar0 });
+    applyMyGrid(d.track);                                                                      // (the player's Auto-DJ follows the same grid)
     this.emit('state');
   }
   /**
@@ -369,30 +371,9 @@ export class Controller extends EventTarget {
     if (t.ts.length > 12) { t.ts.shift(); t.ps.shift(); }
     const n = t.ts.length;
     if (n < 4) return { n };
-    // robust line through (beat number, time): the median of all pairwise slopes (one sloppy or missed tap does not matter), then the taps have to sit on it
-    const gaps = []; for (let k = 1; k < n; k++) gaps.push(t.ts[k] - t.ts[k - 1]);
-    gaps.sort((x, y) => x - y);
-    const guess = gaps[gaps.length >> 1], idx = t.ts.map((x) => Math.round((x - t.ts[0]) / guess));   // beat number of every tap (a missed tap leaves a gap)
-    const sl = [];
-    for (let p = 0; p < n; p++) for (let q = p + 1; q < n; q++) if (idx[q] > idx[p]) sl.push((t.ts[q] - t.ts[p]) / (idx[q] - idx[p]));
-    if (!sl.length) return { n };
-    sl.sort((x, y) => x - y);
-    const slope = sl[sl.length >> 1];
-    const res = t.ts.map((x, k) => x - idx[k] * slope).sort((x, y) => x - y), mid = res[res.length >> 1];
-    const dev = res.map((x) => Math.abs(x - mid)).sort((x, y) => x - y)[res.length >> 1];
-    if (dev > 0.1 * slope) return { n };                                                       // not steady enough yet: keep tapping
-    if (!(slope > 250 && slope < 1100)) return { n };                                          // not a plausible beat (55-240 BPM)
-    let song = 60000 / slope / d.el.playbackRate;                                              // tempo of the song itself, not of the sped-up playback
-    const base = d.track.mix, cur = base?.bpm, trusted = !!cur && (base.ok ?? base.gridOk ?? 0) >= 0.7;          // what the analysis found (not what an earlier tap set)
-    if (trusted) { const r = song / cur; if (Math.abs(r - 2) < 0.24) song /= 2; else if (Math.abs(r - 0.5) < 0.06) song *= 2; }   // count like the analysis does (not half or double time)
-    let bpm = Math.round(song);
-    if (trusted && Math.abs(song / cur - 1) < 0.04) bpm = Math.abs(cur - Math.round(cur)) < 0.15 ? Math.round(cur) : Math.round(cur * 10) / 10;   // the taps agree with the analysis (taps are rough, a few %): keep its tempo, rounded   // the analysis was right: keep its round number
-    else if (Math.abs(song - bpm) > Math.max(0.6, bpm * 0.005)) bpm = Math.round(song * 10) / 10;                                // not near a round number
-    const P = 60 / bpm;
-    let cs = 0, sn = 0;                                                                        // the beat position comes from the taps too (circular mean of where they fall in the beat),
-    for (let k = 0; k < n; k++) { const a = ((t.ps[k] - idx[k] * P) / P) * Math.PI * 2; cs += Math.cos(a); sn += Math.sin(a); }    // so the grid moves onto the kick you tapped
-    const ph = ((Math.atan2(sn, cs) / (Math.PI * 2)) * P + P) % P, old = d.mix ? d.mix.bar0 : 0;
-    const bar0 = ph + Math.round((old - ph) / ((d.mix?.mt || 4) * P)) * (d.mix?.mt || 4) * P;                                // the nearest bar line to the old one (keeps the downbeat)
+    const g = tapGrid(t.ts, t.ps, d.el.playbackRate, analysedMix(d.track), d.mix);
+    if (!g) return { n };
+    const { bpm, bar0 } = g;
     this.setGrid(d, bpm, bar0);
     return { n, bpm };
   }
@@ -752,7 +733,8 @@ export class Controller extends EventTarget {
     }
     const idle = this.other(lv), m = lv.mix;
     if (a.state === 'idle' && m) {
-      const left = (m.out || lv.dur) - lv.pos;
+      const out = lv.track ? cuedMix({ id: lv.track.id, mix: m }).out : m.out;                    // your OUT cue counts, and a saved mix that starts early
+      const left = Math.min(out || lv.dur, lv.track ? savedStart(lv.track) : Infinity) - lv.pos;
       if (left < 55 && !idle.playing) {                                                    // line up the next song
         a.busy = true;
         try {
@@ -833,7 +815,7 @@ export class Controller extends EventTarget {
     if (a.state === 'mix' && pl.type === 'loop' && !pl.lv && !pl.lvDone && x >= 0 && x < 0.5) this.autoLoopOn(A, pl);
     if (lv && !pl.lvDone && x >= pl.sw + 0.7) { if (A.loop === lv.lp) { A.loop = null; this.emit('state'); } pl.lvDone = true; }    // dropped for good
     if (x > -pl.pre && x < pl.L + 1 && pl.glide && !man(A.i, 'tempo')) {                    // the tempo glide: A drifts to the tempo of B before B is heard
-      const want = logLerp(pl.T0, pl.T1, glideG(pl, x)) / A.mix.bpm, r = A.range < 0.16 ? (this.setRange(A.i, 0.16), 0.16) : A.range;
+      const want = tempoAt(pl, x) / A.mix.bpm, r = A.range < 0.16 ? (this.setRange(A.i, 0.16), 0.16) : A.range;
       const v = clamp((want - 1) / r, -1, 1), rr = A.p.tempo;
       this.set(A.i, 'tempo', rr + clamp(v - rr, -0.02, 0.02), { src: 'auto' });
     }

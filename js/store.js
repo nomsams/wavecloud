@@ -9,15 +9,16 @@ const defaults = {
 };
 let prefs = { ...defaults };
 try { prefs = { ...defaults, ...JSON.parse(localStorage.getItem(PREF_KEY) || '{}') }; } catch { /* ignore */ }
-let saveTimer;
+let saveTimer, touched = false;
 export const Prefs = {
   get: (k) => prefs[k],
   set(k, v) {
     prefs[k] = v;
+    touched = true;
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => { try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch { /* quota */ } }, 150);
   },
-  flush() { try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch { /* ignore */ } },
+  flush() { if (!touched) return; try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch { /* ignore */ } },
 };
 addEventListener('pagehide', () => Prefs.flush());
 

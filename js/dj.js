@@ -22,7 +22,7 @@
 // chosen per pair of songs, with Auto-DJ planning the order of the queue along the Camelot wheel (circle of fifths) while shaping energy.
 import { Prefs } from './store.js';
 import { camelotOf, clamp, toast } from './util.js';
-import { planMix, mixCurves, harmonyRel, camelotRelation, glideG, ramp, logLerp, MAX_RATE_GAP } from './automix.js';
+import { planMix, mixCurves, harmonyRel, camelotRelation, tempoAt, ramp, logLerp, MAX_RATE_GAP } from './automix.js';
 export { camelotRelation, harmonyRel };
 
 const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
@@ -51,7 +51,7 @@ class Ticker {
   stop() { this.worker?.terminate(); this.worker = null; clearInterval(this.timer); this.timer = null; }
 }
 
-class Deck {
+export class Deck {
   constructor(ctx, el, src, bus, idx) {
     this.ctx = ctx; this.el = el; this.idx = idx;
     const bq = (type, f, q = 0.7) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = f; n.Q.value = q; return n; };
@@ -359,7 +359,7 @@ export class DJ extends EventTarget {
       const xp = ((ta - pl.gA.o) / pl.gA.P - pl.nA0) / (pl.U || 4);
       if (xp >= -pl.pre && xp < 0) {
         if (!this.pg || this.pg.A !== A.id || this.pg.B !== B.id) this.pg = { A: A.id, B: B.id, T0: pl.T0, pre: pl.pre };
-        p.audio.playbackRate = Math.round((logLerp(pl.T0, pl.T1, glideG(pl, xp)) / A.mix.bpm) * 10000) / 10000;
+        p.audio.playbackRate = Math.round((tempoAt(pl, xp) / A.mix.bpm) * 10000) / 10000;
         this.ramp = null; this.preOn = true; period = Math.min(period, 100);
       }
     }
@@ -514,7 +514,7 @@ export class DJ extends EventTarget {
   /** Shared tempo glide (both decks) and the phase lock of B onto A's beats. */
   control(pl, tx, x, ta, dt) {
     const { o, n } = tx;
-    const bpmA = pl.A.mix.bpm, rNow = o.el.playbackRate, rWant = logLerp(pl.T0, pl.T1, glideG(pl, x)) / bpmA;
+    const bpmA = pl.A.mix.bpm, rNow = o.el.playbackRate, rWant = tempoAt(pl, x) / bpmA;
     const rA = o.rateManual ? rNow : rNow + clamp(rWant - rNow, -0.015 * dt, 0.015 * dt);          // never a sudden speed jump: at most 1.5 % per second
     const T = rA * bpmA;
     if (!o.rateManual) o.el.playbackRate = Math.round(rA * 10000) / 10000;                         // A follows the shared tempo (pitch is kept)

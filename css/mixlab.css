@@ -1,0 +1,64 @@
+/* The Mix lab: a dark, dense editor in the style of a DAW. A is orange, B is blue. */
+:root { --bg: #16181d; --panel: #1f232b; --panel2: #272c35; --line: #333a45; --text: #e8eaee; --muted: #98a0ad; --a: #ff8a3d; --b: #3dc7ee; --lab: 132px; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.4 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; padding-bottom: 40px; }
+a { color: var(--muted); text-decoration: none; }
+b.a { color: var(--a); } b.b { color: var(--b); }
+button, select, input[type=text], input[type=number], textarea { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; }
+button { cursor: pointer; }
+button:hover { border-color: var(--muted); }
+button:disabled { opacity: .4; cursor: default; }
+button.on { background: var(--text); color: var(--bg); }
+button.primary { background: var(--a); border-color: var(--a); color: #1a0d03; font-weight: 600; }
+.top, .toolbar, .line { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.top { padding: 10px 14px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.top h1 { font-size: 16px; margin: 0 10px 0 4px; }
+.pick { display: flex; gap: 6px; align-items: center; min-width: 0; flex: 1 1 240px; max-width: 420px; }
+.pick select { flex: 1; min-width: 0; }
+.summary { margin: 8px 14px; color: var(--muted); min-height: 1.4em; }
+.summary b { color: var(--text); }
+.toolbar { padding: 6px 14px; background: var(--panel); border-block: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+.toolbar label { display: flex; gap: 5px; align-items: center; }
+.group { display: inline-flex; gap: 3px; align-items: center; }
+.grids { padding: 6px 14px; border-bottom: 1px solid var(--line); display: grid; gap: 5px; }
+.gridrow { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; font-size: 12px; }
+.gridrow > b { width: 12px; }
+.gridrow button { padding: 2px 8px; }
+.gridrow input[type=number] { width: 78px; padding: 2px 6px; }
+.gridrow [data-g="tap"] { min-width: 78px; touch-action: none; user-select: none; }
+.gridrow [data-g="check"] { min-width: 86px; }
+.gridinfo { color: var(--muted); }
+.sep { flex: 1; }
+.help { margin: 6px 14px; color: var(--muted); }
+.help summary { cursor: pointer; }
+.help ul { margin: 6px 0; padding-left: 18px; }
+
+#stage { position: relative; margin: 0 8px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #1b1e25; }
+.row { display: flex; border-bottom: 1px solid #11131a; }
+.lab { width: var(--lab); flex: none; padding: 3px 6px; background: var(--panel); border-right: 1px solid #11131a; font-size: 12px; overflow: hidden; }
+.row canvas { flex: 1; min-width: 0; display: block; touch-action: none; }
+.wave canvas { cursor: grab; }
+.nudge { display: flex; gap: 3px; margin-top: 4px; }
+.nudge button { padding: 0 7px; font-size: 11px; }
+.lane .lab { cursor: pointer; display: flex; align-items: center; gap: 6px; }
+.lane .lab i { width: 8px; height: 8px; border-radius: 2px; background: var(--muted); flex: none; }
+.lane.o .lab i { background: var(--a); } .lane.n .lab i { background: var(--b); }
+.lane.flat .lab { color: var(--muted); }
+.lane.changed .lab::after { content: 'edited'; margin-left: auto; font-size: 10px; color: #ffd54a; }
+#playhead { position: absolute; top: 0; bottom: 0; width: 1.5px; background: #fff; box-shadow: 0 0 6px #fff; pointer-events: none; display: none; }
+
+.inspector { margin: 6px 8px; padding: 7px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-height: 42px; color: var(--muted); position: sticky; bottom: 0; z-index: 5; }
+.inspector input[type=number] { width: 84px; }
+.inspector b { color: var(--text); }
+
+.feedback { margin: 12px 8px; padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; display: grid; gap: 8px; }
+.feedback h2 { margin: 0; font-size: 14px; }
+.feedback textarea { width: 100%; resize: vertical; }
+.feedback input[type=text] { flex: 1; min-width: 180px; }
+.tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.tags button { border-radius: 999px; font-size: 12px; padding: 2px 9px; }
+#notes { margin: 0; padding-left: 18px; }
+#notes button { padding: 0 6px; margin-left: 8px; font-size: 11px; }
+.status { margin: 0; color: #ffd54a; min-height: 1.4em; }
+
+@media (max-width: 640px) { :root { --lab: 86px; } .nudge button:last-child { display: none; } }

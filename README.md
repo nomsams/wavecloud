@@ -285,6 +285,22 @@ shows these links ready to copy. GitHub Pages sends `Access-Control-Allow-Origin
 
 To stream from a different repo, set `songsDir` in `js/config.js` to its absolute `songs/` URL.
 
+## Mix lab
+
+`mixlab.html` (the **Mix lab** button in the DJ panel) shows the mix the Auto-DJ plans for any two songs and lets you change it:
+
+- **Automation lanes** for tempo, volume, bass, mid, high, high-pass, low-pass and echo of both songs. Drag points, drag the ring
+  between two points to bend the line, double-click to add a point, right-click to delete one or change its shape. Drag a clip by its
+  title strip to move it, by its ends to make it shorter or longer (the whole mix, or one lane).
+- **Cue points**: drag the OUT flag of the outgoing song and the IN flag of the incoming one.
+- **Tempo and beat grid** per song: type the BPM or tap it, nudge the grid, set beat 1 (or double-click a kick on the waveform), and
+  hear a click on every beat. The grid is used by the Auto-DJ and the DJ controller too.
+- **Use this mix in the Auto-DJ** plays your version whenever those two songs meet (beat-matched mixes only).
+- **Feedback**: a verdict, tags, a comment and notes pinned to a moment. With `node tools/serve.mjs` it is appended to
+  `feedback/mix-feedback.jsonl` (not committed); on the published site use **Export all feedback**.
+
+Saved mixes, cue points, grids and feedback live in the browser's local storage. Loop transitions are not offered here.
+
 ## Keyboard (desktop)
 
 `Space` play/pause · `←/→` seek 5 s · `↑/↓` volume · `N`/`P` next/previous · `B` bass boost · `S` cycle
@@ -303,7 +319,7 @@ artwork/waveform/spectrogram · `M` mute · `/` search
 ```
 index.html, embed.html   app + embeddable player
 js/                      app, player (queue, Bass Boost, equalizer, sleep timer, Media Session), loader (cache/preload/decode),
-                         viz + waveform (artwork/waveform/spectrogram), disco, eq, ctl-engine + ctl-ui (DJ controller), local (files from the device), pwa
+                         viz + waveform (artwork/waveform/spectrogram), disco, eq, ctl-engine + ctl-ui (DJ controller), local (files from the device), mixlab + mixedit (the Mix lab), pwa
                          (install, offline, new-track alerts), spectro-worker, library, store
 css/style.css            mobile first, desktop ≥ 900px
 sw.js, manifest.webmanifest, assets/   PWA

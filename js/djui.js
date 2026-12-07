@@ -33,6 +33,7 @@ export function initDjUi({ dj, player, loader, stage, getTrack }) {
       <div class="seg" id="djMode" role="group" aria-label="DJ mode"><button data-m="off">Off</button><button data-m="smooth" title="Tempo-matched, beat-aligned crossfade">Smooth</button><button data-m="full" title="Bass swaps, drop swaps, key-aware ordering">Full DJ</button></div>
       <label class="dj-order" title="Pick the next song from the queue by key (Camelot wheel), tempo and rising energy"><input type="checkbox" id="djOrder"> Auto-DJ order</label>
       <button class="btn small" id="djMix">Mix now</button>
+      <a class="btn small" href="mixlab.html" target="_blank" rel="noopener" title="See a mix as automation lanes, change it, set cue points and give feedback">Mix lab</a>
     </div>
     <div class="dj-opts">
       <label title="How the energy moves from song to song: a wave builds up and comes back down"><span>Energy</span><select id="djStyle"><option value="wave">Wave</option><option value="rising">Keep rising</option><option value="steady">Steady</option></select></label>

@@ -5,6 +5,7 @@
 //  2. Audio for offline/preload is streamed straight into Cache Storage (no ArrayBuffer held in JS).
 //  3. Only if a song has no .wcdata (e.g. the GitHub-API fallback) does it fall back to decoding + analysing
 //     in the browser, in a worker, and stores the result in IndexedDB.
+import { applyMyGrid } from './mixedit.js';
 import { CONFIG, MIME } from './config.js';
 import { AudioCache, Prefs, Durations, idbGet, idbSet } from './store.js';
 import { computePeaks, peakCount } from './peaks.js';
@@ -98,7 +99,7 @@ export class Loader extends EventTarget {
         if (stored.peaks) this.setPeaks(track, stored.peaks, stored.duration);
         if (stored.spectro) this.rememberSpectro(track.id, stored.spectro);
         if (stored.bpm) { track.bpm = stored.bpm; track.beatOffset = stored.beatOffset; }
-        if (stored.mix) track.mix = stored.mix;
+        if (stored.mix) { track.mix = stored.mix; applyMyGrid(track); }
         if (!spectro || stored.spectro) return stored;
       }
       if (!spectro && this.peaks(track)) return { peaks: this.peaks(track), duration: track.duration };
@@ -114,7 +115,7 @@ export class Loader extends EventTarget {
       // the same beat grid / drops / key data the build precomputes, so DJ mode also works for these songs
       const mix = a ? computeMix({ bpm: a.bpm, beatOffset: a.beatOffset, bpmConf: a.bpmConf, dIn: a.dIn, dOut: a.dOut, gridOk: a.gridOk, gridMs: a.gridMs, key: a.key.name, keyConf: a.key.conf, keyChroma: a.key.chroma, keyVec: a.key.vec, rmsDb: a.rmsDb, lufs: a.lufs, tempoVar: a.tempoVar, wp: a.wp, kl: a.kl, meter: a.meter, phLow: a.phLow, phMid: a.phMid, vx: a.vx, vf0: a.vf0 }, a.spectro, mono.duration, a.detail) : null;
       const result = { peaks, duration: mono.duration, spectro: a?.spectro || null, bpm: a?.bpm || 0, beatOffset: a?.beatOffset || 0, mix };
-      if (mix) track.mix = mix;
+      if (mix) { track.mix = mix; applyMyGrid(track); }
       if (a) { this.rememberSpectro(track.id, a.spectro); track.bpm = a.bpm; track.beatOffset = a.beatOffset; track.keyName = a.key.name; }
       this.progress.delete(track.id);
       await idbSet(this.key(track), result);

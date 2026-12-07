@@ -2,6 +2,18 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.11.0', date: '2026-12-07', title: 'Mix lab: look at a mix, change it, tell what was wrong',
+    items: [
+      'New page, the Mix lab (button in the DJ panel, or mixlab.html): the mix the Auto-DJ plans for two songs, drawn as automation lanes, one per knob. Drag points, bend the lines, move or stretch the whole mix, and listen to it.',
+      'Cue points: drag the OUT flag of the old song or the IN flag of the new one. The Auto-DJ uses them.',
+      'Use this mix in the Auto-DJ: your version of a pair is played as you drew it, by the player and by the controller. It is kept in this browser.',
+      'Tempo and beat grid: type the BPM or tap it, nudge the grid, set beat 1, and check it by ear with a click on every beat.',
+      'A tempo or grid corrected in the DJ controller or the Mix lab is now used everywhere, DJ mode in the player included (before, only the controller used it).',
+      'Feedback: rate a mix, pin notes at a moment, write what was wrong, and export it.',
+      'Fixed: with WaveCloud open in two tabs, closing one that had changed nothing could undo likes and playlists saved in the other.',
+    ],
+  },
+  {
     v: '3.10.0', date: '2026-12-07', title: 'Better tempo, key and beat grid for the Auto-DJ',
     items: [
       'Tempo: about a quarter of the library was read wrong, mostly at 2:3 or 4:5 of the real tempo (117 instead of 176) or at half time. A new check looks at which tempo grid the hits really fall on and corrects it. Those songs now have a beat grid that fits, so they can be beat-matched.',

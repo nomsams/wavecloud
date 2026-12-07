@@ -13,6 +13,7 @@ import { Prefs } from './store.js';
 import { gridAt, lockShift } from './gridmap.js';
 import { camelotOf, clamp } from './util.js';
 import { wantsJerk, jerkState } from './jerks.js';
+import { savedMix, cuedMix, editCurves, evalPts, regrid } from './mixedit.js';
 
 export const KILL = -40;                            // dB: a "killed" band
 const db = (x) => Math.pow(10, x / 20);
@@ -23,11 +24,27 @@ export const logLerp = (a, b, t) => a * Math.pow(b / a, t);
 export const MAX_RATE_GAP = 0.1;                    // tempo-matching works up to +-10 % (time-stretching beyond that sounds bad)
 /** The shared tempo glide: A is stretched from its own tempo to the tempo of the next song, starting `pre` bars BEFORE the mix and ending `ge` bars into it. */
 export const glideG = (pl, x) => (pl.glide ? ease(clamp((x + pl.pre) / Math.max(0.25, pl.pre + pl.ge), 0, 1)) : 0);
+/** the shared tempo (BPM, counted like song A) at x bars: the glide, or the tempo lane of a mix you drew yourself */
+export const tempoAt = (pl, x) => (pl.edit?.lanes.tempo?.length ? evalPts(pl.edit.lanes.tempo, x) : logLerp(pl.T0, pl.T1, glideG(pl, x)));
 /** the grid of a song near its end ('out') or its start ('in'); with warp points, near the time t when given */
 /** How far the beat grid of a song can be trusted, 0..1. A song with warp points was followed by the beat tracker, so its grid is good even where ONE straight grid is not. */
 export const gridTrust = (m) => (m.wp && m.wp.length >= 3 ? Math.max(m.ok ?? 0, 0.7) : m.ok ?? 0.7);
 export const gridOf = (m, role, t) => (t != null && m.wp ? gridAt(m, t, 0)
   : { P: 60 / m.bpm, o: m.bar0 + (role === 'out' ? m.dOut || 0 : m.dIn || 0) + lockShift(m, t ?? (role === 'out' ? m.out : m.intro) ?? 0) });
+/** what a layout remembers of a song's grid, to notice later that it was corrected */
+export const gridSrc = (m) => [m.bpm, m.bar0, m.tapped ? 1 : 0];
+/** a saved mix on the grids the songs have now: as it is, moved onto a corrected grid, or null when a tempo changed too much */
+export function fitSaved(ed, a, b) {
+  const l = ed?.layout;
+  if (!l) return null;
+  const moved = (m, g) => g && (Math.abs(m.bar0 - g[1]) > 0.0005 || Math.abs(m.bpm - g[0]) > 0.0005 || !!m.tapped !== !!g[2]);
+  const off = (limit) => Math.abs(a.bpm / l.bpmA - 1) > limit || Math.abs(b.bpm / l.bpmB - 1) > limit;
+  if (!moved(a, l.srcA) && !moved(b, l.srcB)) return off(0.005) ? null : ed;
+  if (off(0.03)) return null;
+  const out = regrid(ed, gridOf(a, 'out', l.startA), a.bpm, gridOf(b, 'in', 0), b.bpm);
+  out.layout.srcA = gridSrc(a); out.layout.srcB = gridSrc(b);
+  return out;
+}
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const keyName = (i) => NOTE_NAMES[i % 12] + (i >= 12 ? ' minor' : ' major');
@@ -166,7 +183,7 @@ export function overlapStats(pl, a, b) {
    */
 export function planMix(env, A, B) {
   const quick = !!env.quick;
-    const a = A.mix, b = B.mix, { now, dur, rA } = env;
+    const a = cuedMix(A), b = cuedMix(B), { now, dur, rA } = env;                    // (your cue points from the Mix lab on top)
     const full = env.mode === 'full';
     const base = { A, B, at: performance.now(), quick, synced: false, type: 'fade', harm: null, L: 0, sw: 0 };
     const trimB = () => { const la = (a?.loud ?? null) + 20 * Math.log10(env.trimA || 1), lb = b?.loud ?? null; return a?.loud != null && lb != null ? clamp(db(la - lb), 0.5, 2) : 1; };
@@ -184,6 +201,8 @@ export function planMix(env, A, B) {
       return pl;
     };
     if (!a || !b || !a.bpm || !b.bpm) return plain('no beat data');
+    // a mix you made yourself for this pair (Mix lab) goes before everything the planner would work out
+    if (!quick && !env.noSaved) { const mine = fromSaved(savedMix(A, B)); if (mine) return mine; }
     const pg = env.pg || null;       // the tempo glide before the mix has started: keep its start tempo
     const tempoA = pg ? pg.T0 : a.bpm * rA, k = Math.round(Math.log2(tempoA / b.bpm)), f2 = Math.pow(2, k), be = b.bpm * f2, ratio = tempoA / be;
     const gA = gridOf(a, 'out', env.now), gB = gridOf(b, 'in', 0);
@@ -261,7 +280,7 @@ export function planMix(env, A, B) {
     // meeting the mix-in point of B. Z is what B has as intro (bars before its mix-in point): a long intro makes a slow mix, a short one a quick mix.
     const recWanted = full && type === 'blend' && !clash && !mism && (a.tk || 'o') === 'o';
     if (recWanted) {
-      if (b.vx && b.secs) {
+      if (b.vx && b.secs && !b.cued) {                                             // (a mix-in point you set is taken as it is)
         const win = (n) => vMean(b, gB.o + (n - 2 * UB) * gB.P, gB.o + (n + 4 * UB) * gB.P);
         let bestN = nSwapB, bestS = win(nSwapB);
         for (const [ts, kd] of b.secs.slice(0, 8)) {
@@ -362,6 +381,18 @@ export function planMix(env, A, B) {
     }
     return pl;
 
+    /** the plan of a saved mix, or null when it no longer fits (a song was re-analysed, A is already past its start, the tempos are too far apart) */
+    function fromSaved(ed) {
+      ed = fitSaved(ed, a, b);
+      const l = ed?.layout;
+      if (!l) return null;
+      const T0 = a.bpm * rA, barA = l.U * l.gA.P;
+      if (Math.abs(T0 / l.T1 - 1) > MAX_RATE_GAP || l.startA < now + 1.5 || l.startA + (l.L - 0.5) * barA > dur) return null;
+      const tempo = ed.lanes.tempo || [], pre = tempo.length ? Math.max(0, -tempo[0].x) : 0;
+      return { ...base, synced: true, type: l.type || 'blend', edit: ed, L: l.L, sw: l.sw, startA: l.startA, nA0: l.nA0, nB0: l.nB0, cueB: l.cueB, U: l.U, f2: l.f2, k: l.k, gA: l.gA, gB: l.gB,
+        T0, T1: l.T1, rB: T0 / l.T1, glide: true, pre, ge: 0, barA, D: l.L * barA, lead: clamp(l.cueB / (T0 / l.T1), 0, 1.5), trimB: l.trimB, echo: 'edit', harm: harmonyRel(a, b), note: 'your mix' };
+    }
+
     /**
      * Slam: A plays on to the phrase line where its outro would start, its last bar goes out in an echo with the filter closing, and on the line
      * B hits at its own tempo with its bass (from its intro, or its first bar). No tempo matching, no overlap of two different beats.
@@ -411,6 +442,7 @@ export function planMix(env, A, B) {
 
   /** The knob movements of a transition. x = bars since the start, pr = 0..1 over the whole mix. */
 export function mixCurves(pl, x, pr) {
+  if (pl.edit) return editCurves(pl.edit, x);                                           // drawn by hand in the Mix lab
   const o = 'o', n = 'n', out = { o: {}, n: {}, echo: false };
   const set = (d, k, v) => { out[d][k] = v; };
     if (!pl.synced || pl.type === 'smooth') {                                           // equal-power crossfade, mild filter movement

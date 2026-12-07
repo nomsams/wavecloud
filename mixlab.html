@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#16181d">
+  <title>Mix lab · WaveCloud</title>
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/mixlab.css">
+</head>
+<body>
+  <header class="top">
+    <a href="./">&lsaquo; WaveCloud</a>
+    <h1>Mix lab</h1>
+    <label class="pick"><b class="a">A</b><select id="songA" aria-label="Song that plays"></select></label>
+    <button id="swapAB" title="Swap the two songs">&#8644;</button>
+    <label class="pick"><b class="b">B</b><select id="songB" aria-label="Song that comes in"></select></label>
+    <button id="random" title="Another pair that the Auto-DJ can beat-match">Random pair</button>
+  </header>
+
+  <p id="summary" class="summary">Loading the library&hellip;</p>
+
+  <div class="toolbar">
+    <button id="play" class="primary" title="Play from the cursor (space)">&#9654; Play</button>
+    <button id="fromStart" title="Play from 4 bars before the mix">From the start</button>
+    <label><input type="checkbox" id="loop"> Loop</label>
+    <span class="group"><b class="a">A</b><button data-mute="0">Mute</button><button data-solo="0">Solo</button></span>
+    <span class="group"><b class="b">B</b><button data-mute="1">Mute</button><button data-solo="1">Solo</button></span>
+    <span class="sep"></span>
+    <label>Snap <select id="snap"><option value="1">Bar</option><option value="0.25" selected>Beat</option><option value="0">Off</option></select></label>
+    <label title="Moving or stretching one clip moves all of them: the whole mix"><input type="checkbox" id="link" checked> All lanes together</label>
+    <button id="zoomOut" title="Zoom out">&minus;</button><button id="zoomIn" title="Zoom in">+</button><button id="fit">Fit</button>
+    <button id="undo" title="Ctrl+Z">Undo</button><button id="redo" title="Ctrl+Y">Redo</button>
+    <button id="replan" title="Throw away the changes and let the Auto-DJ plan this pair again">Plan again</button>
+  </div>
+
+  <div id="grids" class="grids" aria-label="Tempo and beat grid"></div>
+
+  <details class="help">
+    <summary>How to use it</summary>
+    <ul>
+      <li><b>Lanes</b> are the knobs of the two songs over the mix, in bars. Drag a <b>point</b> to move it. Drag the small <b>ring</b> between two points up or down to bend the line.</li>
+      <li><b>Double-click</b> (double-tap) a lane to add a point. <b>Right-click</b> a point to delete it, or a ring to change line / S curve / step. The bar under the lanes does the same.</li>
+      <li>Drag the coloured <b>title strip</b> of a clip to move it, its <b>ends</b> to make it shorter or longer. With <i>All lanes together</i> this moves or stretches the whole mix.</li>
+      <li>Drag a <b>waveform</b> to slide that song under the mix (whole beats). Drag the <b>OUT</b> flag of A or the <b>IN</b> flag of B to set that song&rsquo;s cue point.</li>
+      <li><b>Tempo and beat grid</b>: type the BPM, or press <b>Tap</b> and tap along (4 times or more). <b>Click test</b> plays one song with a click on every beat. Move the <b>grid</b> until the click sits on the kick; double-click a waveform to put <b>beat 1</b> there. Saved per song, for the Auto-DJ and the DJ controller too.</li>
+      <li>Click the <b>ruler</b> to put the cursor there. Drag the ruler to scroll, Ctrl + wheel to zoom. The <b>SWAP</b> flag is where B takes over.</li>
+    </ul>
+  </details>
+
+  <main id="stage">
+    <div class="row"><div class="lab">Bars</div><canvas id="ruler" data-h="36"></canvas></div>
+    <div class="row wave">
+      <div class="lab"><b class="a">A</b> <span id="timeA"></span><span class="nudge"><button data-slide="A" data-d="1" title="A one bar earlier">&#9666;</button><button data-slide="A" data-d="-1" title="A one bar later">&#9656;</button><button id="cueResetA" title="Forget your OUT cue for this song">auto cue</button></span></div>
+      <canvas id="waveA" data-h="78"></canvas>
+    </div>
+    <div class="row wave">
+      <div class="lab"><b class="b">B</b> <span id="timeB"></span><span class="nudge"><button data-slide="B" data-d="1" title="B one bar earlier">&#9666;</button><button data-slide="B" data-d="-1" title="B one bar later">&#9656;</button><button id="cueResetB" title="Forget your IN cue for this song">auto cue</button></span></div>
+      <canvas id="waveB" data-h="78"></canvas>
+    </div>
+    <div id="lanes"></div>
+    <div id="playhead" aria-hidden="true"></div>
+  </main>
+
+  <div id="inspector" class="inspector">Select a point or a ring on a lane.</div>
+
+  <section class="feedback">
+    <h2>Your verdict</h2>
+    <div class="line">
+      <span class="group" id="rating"><button data-r="good">Good</button><button data-r="ok">Nearly</button><button data-r="bad">Bad</button></span>
+      <span id="tags" class="tags"></span>
+    </div>
+    <textarea id="comment" rows="3" placeholder="What did you hear? For example: the bass of B comes in too early, A should fade faster"></textarea>
+    <div class="line">
+      <input id="noteText" type="text" placeholder="A note about one moment">
+      <button id="addNote">Pin it at the cursor</button>
+    </div>
+    <ul id="notes"></ul>
+    <div class="line">
+      <button id="saveFeedback" class="primary">Save feedback</button>
+      <button id="export">Export all feedback</button>
+      <span class="sep"></span>
+      <button id="useMix" title="The Auto-DJ plays this pair the way it looks here">Use this mix in the Auto-DJ</button>
+      <button id="forgetMix">Forget my version</button>
+    </div>
+    <p id="status" class="status" role="status"></p>
+  </section>
+
+  <script type="module" src="js/mixlab.js"></script>
+</body>
+</html>
