@@ -57,10 +57,10 @@ export function createView(lab) {
   function paintPlan() {
     const l = S.layout, a = S.a, b = S.b, pl = S.plan, [lo, hi] = lab.extent(), mine = S.mine, edited = lab.edited();
     const kind = pl.rec ? 'rec' : MODE[pl.type] ? pl.type : 'other';
-    const name = mine ? 'Your saved version' : edited ? 'Your changes' : pl.rec ? 'Staged bass hand-over' : pl.slam ? 'Slam' : NAMES[l.type] || l.type;
+    const name = mine && !S.compare ? 'Your saved version' : edited ? 'Your changes' : pl.rec ? 'Staged bass hand-over' : pl.slam ? 'Slam' : NAMES[l.type] || l.type;
     const badge = $('#mode');
     badge.textContent = name;
-    badge.style.background = MODE[mine || edited ? 'mine' : kind];
+    badge.style.background = MODE[(mine && !S.compare) || edited ? 'mine' : kind];
     const rel = harmonyRel(a, b), cam = (m) => (m.keyConf >= 0.5 ? camelotOf(m.key) : '') || '?';
     $('#summary').innerHTML = `${Math.round(hi - lo)} ${Math.round(hi - lo) === 1 ? 'bar' : 'bars'} (${Math.round((hi - lo) * lab.barSec())} s) &middot; ${Math.round(a.bpm)} &rarr; ${Math.round(b.bpm)} BPM &middot; ${cam(a)} &rarr; ${cam(b)}${rel ? ' (' + esc(rel.label) + ')' : ''}${l.synced ? '' : ' &middot; <b>not beat-matched</b>'}`;
     const why = reasonsOf(pl, a, b, { barSec: pl.barA || lab.barSec(), settings: { length: Prefs.get('djLength') || 'normal' } });
@@ -222,9 +222,13 @@ export function createView(lab) {
 
   // ---------------------------------------------------------------- wiring
   for (const id of ['#checks', '#steps']) $(id).addEventListener('click', (e) => { const el = e.target.closest('[data-x]'); if (el) lab.jump(Number(el.dataset.x)); });
-  for (const side of ['A', 'B']) $('#map' + side).addEventListener('click', (e) => {
-    const r = e.currentTarget.getBoundingClientRect(), track = side === 'A' ? S.A : S.B;
-    lab.jump((side === 'A' ? lab.barOfA : lab.barOfB)(clamp((e.clientX - r.left) / r.width, 0, 1) * track.duration));
+  // the card on the right shows one thing at a time
+  $('#tabs').addEventListener('click', (e) => {
+    const tab = e.target.closest('[data-tab]')?.dataset.tab;
+    if (!tab) return;
+    for (const b of document.querySelectorAll('#tabs [data-tab]')) b.classList.toggle('on', b.dataset.tab === tab);
+    for (const id of ['why', 'steps', 'options']) $('#' + id).hidden = id !== tab;
+    shownEvent = -1;
   });
   $('#legend').innerHTML = Object.values(PARTS).map((p) => `<span><i style="background:${p.color}"></i>${p.name}</span>`).join('') +
     `<span><i style="background:${VOICE}"></i>singing</span><span>&#9660; drop</span><span class="sepl"></span><span>Waveform:</span><span><i style="background:#ff5a36"></i>bass</span><span><i style="background:#46d17a"></i>mids</span><span><i style="background:#e8f4ff"></i>highs</span>`;

@@ -21,6 +21,7 @@
 // Modes: 'smooth' = tempo-matched crossfade with the beats lined up; 'full' = DJ transitions (bass swap, drop swap, short blend)
 // chosen per pair of songs, with Auto-DJ planning the order of the queue along the Camelot wheel (circle of fifths) while shaping energy.
 import { Prefs } from './store.js';
+import { read, write } from './mixedit.js';
 import { camelotOf, clamp, toast } from './util.js';
 import { planMix, mixCurves, harmonyRel, camelotRelation, tempoAt, ramp, logLerp, MAX_RATE_GAP } from './automix.js';
 export { camelotRelation, harmonyRel };
@@ -161,6 +162,9 @@ export class DJ extends EventTarget {
   }
   setStyle(v) { this.style = v; Prefs.set('djStyle', v); this.lastOrderFor = null; this.plan = null; this.emitChange(); }
   setLength(v) { this.length = v; Prefs.set('djLength', v); this.plan = null; this.emitChange(); }
+  // your habit of mixing in earlier / later: shared with the Mix lab, which may be open in another tab, so it is read each time
+  shift() { return read('habit')?.shift ?? 0; }
+  setShift(v) { write('habit', { shift: v }); this.plan = null; this.emitChange(); }
   setEndless(on) { this.endless = !!on; Prefs.set('djEndless', this.endless); this.lastOrderFor = null; this.emitChange(); }
   setOrder(on) { this.order = !!on; Prefs.set('djOrder', this.order); this.lastOrderFor = null; if (!this.order) this.set = []; this.emitChange(); }
   start() { if (!this.ticker) this.ticker = new Ticker(() => this.tick(), 50); }

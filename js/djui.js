@@ -38,6 +38,7 @@ export function initDjUi({ dj, player, loader, stage, getTrack }) {
     <div class="dj-opts">
       <label title="How the energy moves from song to song: a wave builds up and comes back down"><span>Energy</span><select id="djStyle"><option value="wave">Wave</option><option value="rising">Keep rising</option><option value="steady">Steady</option></select></label>
       <label title="How long the overlap between two songs is"><span>Mixes</span><select id="djLength"><option value="short">Short</option><option value="normal">Normal</option><option value="long">Long</option></select></label>
+      <label title="Start every mix earlier or later than the Auto-DJ would, where the song allows it"><span>Mix in</span><select id="djShift"><option value="-16">16 bars earlier</option><option value="-8">8 bars earlier</option><option value="-4">4 bars earlier</option><option value="0">As planned</option><option value="4">4 bars later</option><option value="8">8 bars later</option></select></label>
       <label class="dj-order" title="When the queue runs out, Auto-DJ adds songs from the library that follow on well"><input type="checkbox" id="djEndless"> Endless</label>
     </div>
     <p class="dj-info" id="djInfo"></p>
@@ -54,6 +55,7 @@ export function initDjUi({ dj, player, loader, stage, getTrack }) {
   $('#djOrder', panel).addEventListener('change', (e) => dj.setOrder(e.target.checked));
   $('#djStyle', panel).addEventListener('change', (e) => dj.setStyle(e.target.value));
   $('#djLength', panel).addEventListener('change', (e) => dj.setLength(e.target.value));
+  $('#djShift', panel).addEventListener('change', (e) => dj.setShift(Number(e.target.value)));
   $('#djEndless', panel).addEventListener('change', (e) => dj.setEndless(e.target.checked));
   $('#djMix', panel).addEventListener('click', () => { if (!dj.mixNext()) player.skipTrack(); });
   panel.addEventListener('input', (e) => {
@@ -77,7 +79,8 @@ export function initDjUi({ dj, player, loader, stage, getTrack }) {
     $('#djOrder', panel).checked = dj.order; $('#djOrder', panel).disabled = dj.mode === 'off';
     const off = dj.mode === 'off';
     $('#djStyle', panel).value = dj.style; $('#djLength', panel).value = dj.length; $('#djEndless', panel).checked = dj.endless;
-    for (const id of ['#djStyle', '#djLength']) $(id, panel).disabled = off;
+    $('#djShift', panel).value = String(dj.shift());
+    for (const id of ['#djStyle', '#djLength', '#djShift']) $(id, panel).disabled = off;
     $('#djEndless', panel).disabled = off || !dj.order;
     syncSet();
     $('#djMix', panel).disabled = dj.mode === 'off';

@@ -2,6 +2,17 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.13.0', date: '2026-12-07', title: 'Mix lab: change the whole mix, your way',
+    items: [
+      'Move the whole mix earlier or later by any number of bars: buttons, a number you type, Shift with the arrow keys, or drag it on the Stage row or on the song map.',
+      'Tell it in words: mix in 8 bars earlier, make it longer, swap 2 bars sooner, B from the drop, clean cut. There is one box for that at the top of the Mix lab.',
+      'One click for: longer or shorter, the bass swap, which part of the new song plays, its bass and level, the fade of the old song, and six mixing styles.',
+      'Better options: the lab tries variations of your mix and lists the ones with fewer warnings.',
+      'Every mix earlier or later: a new Mix in setting in the DJ panel (and in the lab) that the Auto-DJ and the controller follow where the song allows it.',
+      'Compare your version with the Auto-DJ one, and unsaved changes are kept for each pair of songs.',
+    ],
+  },
+  {
     v: '3.12.0', date: '2026-12-07', title: 'Mix lab: see what the Auto-DJ is thinking',
     items: [
       'Why this mix: the Mix lab now says which technique the Auto-DJ picked and what led to it (tempo, beat grid, key, intro and outro, voices).',

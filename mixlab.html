@@ -18,33 +18,23 @@
     <button id="random" title="Another pair that the Auto-DJ can beat-match">Random pair</button>
   </header>
 
-  <div class="cards">
-    <section class="card plan">
-      <h2><span id="mode" class="mode">&hellip;</span> <span id="summary" class="summary">Loading the library&hellip;</span></h2>
-      <div id="checks" class="checks"></div>
-      <h3>Why the Auto-DJ does this</h3>
-      <ul id="why" class="why"></ul>
-    </section>
-    <section class="card">
-      <h3>Step by step <small>bar &middot; time into the mix &middot; click to go there</small></h3>
-      <ol id="steps" class="steps"></ol>
-    </section>
-  </div>
-
   <div class="dock">
   <div class="toolbar">
     <button id="play" class="primary" title="Play from the cursor (space)">&#9654; Play</button>
-    <button id="fromStart" title="Play from 4 bars before the mix">From the start</button>
+    <button id="fromStart" title="Play from just before the mix (Home)">Hear the start</button>
+    <button id="hearSwap" title="Play from 2 bars before the bass swap (S)">Hear the swap</button>
     <label><input type="checkbox" id="loop"> Loop</label>
-    <span class="group"><b class="a">A</b><button data-mute="0">Mute</button><button data-solo="0">Solo</button></span>
-    <span class="group"><b class="b">B</b><button data-mute="1">Mute</button><button data-solo="1">Solo</button></span>
     <span class="sep"></span>
-    <label>Snap <select id="snap"><option value="1">Bar</option><option value="0.25" selected>Beat</option><option value="0">Off</option></select></label>
-    <label title="Moving or stretching one clip moves all of them: the whole mix"><input type="checkbox" id="link" checked> All lanes together</label>
-    <button id="zoomOut" title="Zoom out">&minus;</button><button id="zoomIn" title="Zoom in">+</button><button id="fit">Fit</button>
+    <span class="group big"><button id="earlier" title="Move the whole mix 4 bars earlier in song A">&lsaquo; Mix earlier</button><button id="later" title="Move the whole mix 4 bars later in song A">Mix later &rsaquo;</button></span>
     <button id="undo" title="Ctrl+Z">Undo</button><button id="redo" title="Ctrl+Y">Redo</button>
+    <button id="compare" title="Switch between your version and what the Auto-DJ planned">Hear Auto-DJ&rsquo;s</button>
     <button id="replan" title="Throw away the changes and let the Auto-DJ plan this pair again">Plan again</button>
   </div>
+  <form id="askForm" class="askbar" autocomplete="off">
+    <input id="ask" type="text" enterkeyhint="go" aria-label="Tell the Auto-DJ what to change" placeholder="Tell it what you want: &ldquo;mix in 8 bars earlier&rdquo;, &ldquo;longer and swap later&rdquo;, &ldquo;B from the drop&rdquo;&hellip;  (press /)">
+    <button class="primary" type="submit">Do it</button>
+    <span id="reply" class="reply" role="status"></span>
+  </form>
   <div class="now" aria-label="What is happening">
     <div class="nowstage"><b id="nowStage">&hellip;</b><span id="nowPos"></span></div>
     <div class="deck a"><div class="dh"><b class="a">A</b> <span id="nowTimeA"></span> <em id="nowPartA"></em></div>
@@ -55,6 +45,21 @@
       <div class="meter"><span>Bass</span><i><u id="lowB"></u></i><s id="lowBn"></s></div></div>
     <div class="nowtext"><span id="nowDoing"></span><span id="nowNext"></span></div>
   </div>
+  </div>
+
+  <div class="cards">
+    <section class="card change">
+      <h2><span id="mode" class="mode">&hellip;</span> <span id="summary" class="summary">Loading the library&hellip;</span></h2>
+      <div id="checks" class="checks"></div>
+      <div class="chips"><span class="muted">Say it:</span><span id="askChips"></span></div>
+      <div id="controls" class="controls"></div>
+    </section>
+    <section class="card side">
+      <div class="tabs" id="tabs"><button data-tab="why" class="on">Why it does this</button><button data-tab="steps">Step by step</button><button data-tab="options">Better options <b id="optCount"></b></button></div>
+      <ul id="why" class="why"></ul>
+      <ol id="steps" class="steps" hidden></ol>
+      <div id="options" class="options" hidden></div>
+    </section>
   </div>
 
   <section class="maps" id="maps">
@@ -71,6 +76,8 @@
   <details class="help">
     <summary>How to use it</summary>
     <ul>
+      <li><b>Change the whole mix</b> any way you like: the buttons in the first card, the box at the top (&ldquo;8 bars earlier&rdquo;, &ldquo;longer&rdquo;, &ldquo;clean cut&rdquo;), or by dragging. On the <b>Stage</b> row drag the middle to move the mix, an end to make it longer or shorter, the swap line to move the swap. On the <b>song maps</b> drag the MIX box to put the mix somewhere else in A, or to take another part of B.</li>
+      <li><b>Keys</b>: space play, &larr; &rarr; move the cursor, Shift + &larr; &rarr; move the mix, [ ] move the swap, &minus; + shorter or longer, S hear the swap, Home hear the start, / type a request, Ctrl + Z undo.</li>
       <li>The strip under the buttons tells what happens <b>at the playhead</b>, or wherever you point on the timeline. <b>Stage</b> is what the mix is doing; <b>Result</b> is an estimate of the sum: bass of A and of B, and a white line for the loudness (middle = unchanged). Red marks are faults of the knobs, amber ones come from the songs.</li>
       <li><b>Lanes</b> are the knobs of the two songs over the mix, in bars. Drag a <b>point</b> to move it. Drag the small <b>ring</b> between two points up or down to bend the line.</li>
       <li><b>Double-click</b> (double-tap) a lane to add a point. <b>Right-click</b> a point to delete it, or a ring to change line / S curve / step. The bar under the lanes does the same.</li>
@@ -80,6 +87,15 @@
       <li>Click the <b>ruler</b> to put the cursor there. Drag the ruler to scroll, Ctrl + wheel to zoom. The <b>SWAP</b> flag is where B takes over.</li>
     </ul>
   </details>
+
+  <div class="lanetools">
+    <span class="group"><b class="a">A</b><button data-mute="0">Mute</button><button data-solo="0">Solo</button></span>
+    <span class="group"><b class="b">B</b><button data-mute="1">Mute</button><button data-solo="1">Solo</button></span>
+    <span class="sep"></span>
+    <label>Snap <select id="snap"><option value="1">Bar</option><option value="0.25" selected>Beat</option><option value="0">Off</option></select></label>
+    <label title="Moving or stretching one clip moves all of them: the whole mix"><input type="checkbox" id="link" checked> All lanes together</label>
+    <button id="zoomOut" title="Zoom out">&minus;</button><button id="zoomIn" title="Zoom in">+</button><button id="fit">Fit</button>
+  </div>
 
   <main id="stage">
     <div class="row"><div class="lab">Bars</div><canvas id="ruler" data-h="36"></canvas></div>

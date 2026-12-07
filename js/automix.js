@@ -13,7 +13,7 @@ import { Prefs } from './store.js';
 import { gridAt, lockShift } from './gridmap.js';
 import { camelotOf, clamp } from './util.js';
 import { wantsJerk, jerkState } from './jerks.js';
-import { savedMix, cuedMix, editCurves, evalPts, regrid } from './mixedit.js';
+import { savedMix, cuedMix, editCurves, evalPts, regrid, read } from './mixedit.js';
 
 export const KILL = -40;                            // dB: a "killed" band
 const db = (x) => Math.pow(10, x / 20);
@@ -150,6 +150,20 @@ function recCurves(pl, x, set) {
   if (cvH) set('n', 'hi', -3 * cvH * (1 - ramp(x, 0, 0.8 * t3)));
 }
 
+/**
+ * The stages of the bass hand-over for a swap at bar sw: X bars of B without bass, S2 bars in which A steps back, then the hand-over itself.
+ * B's bar 0 is at beat nB0 of its grid gB. null when the swap comes too early for it.
+ */
+export function recipeFor(b, sw, { gB, nB0, U, f2 }) {
+  const S2 = sw >= 12 ? 4 : 2, Y = clamp(Math.round((sw * 0.3) / 2) * 2, 2, 12), X = sw - S2 - Y;
+  if (X < 2) return null;
+  // how much bass B really has to give while the hand-over runs: A only steps back by that much (nothing when B's intro has no bass)
+  let sum = 0, n = 0;
+  for (let i = X; i < sw; i++, n++) sum += b.bl ? bandAt(b, 'bl', gB.o + (nB0 + ((i + 0.5) * U) / f2) * gB.P) : 1;
+  const give = clamp((sum / n - 0.25) / 0.5, 0, 1);
+  return { X, S2, Y, aF: Math.round((b.ik === 'm' ? -4.5 : -10.5) * give * 10) / 10, give: Math.round(give * 100) / 100 };
+}
+
 /** One digit of a per-bar band string (bl / bm / bh of the mix info) at the media time t, 0..~1.3 (1 = as loud as the loud parts of that song). */
 const bandAt = (m, key, t) => { const s = m[key], i = Math.floor((t - m.bar0) / ((m.mt || 4) * (60 / m.bpm))); return !s || i < 0 || i >= s.length ? 0 : (s.charCodeAt(i) - 48) / 7; };
 
@@ -186,6 +200,30 @@ export function overlapStats(pl, a, b) {
    *   x = 0 at the start of the mix (a bar line of A); the bass / drop swap is at x = sw; the mix is over at x = L (bars).
    */
 export function planMix(env, A, B) {
+  const pl = planBase(env, A, B), bars = env.shift ?? read('habit')?.shift ?? 0;
+  return bars && !env.quick && !pl.edit ? nudged(pl, bars, env) : pl;           // (a mix you drew stays where you put it)
+}
+
+/** the plan moved by whole bars of A, as far towards the wish as the song allows */
+function nudged(pl, bars, env) {
+  if (pl.type === 'loop') return pl;                                            // a loop sits on a particular piece of A
+  const m = cuedMix(pl.A), bar = pl.synced ? pl.barA : ((m?.mt || 4) * 60) / (m?.bpm || 120), len = pl.synced ? (pl.L - 0.5) * bar : pl.D;
+  for (let k = Math.round(bars); k; k -= Math.sign(k)) {
+    const startA = pl.startA + k * bar;
+    if (startA < env.now + 3.5 || startA + len > env.dur - 0.3) continue;
+    const out = { ...pl, startA };
+    if (pl.synced) {
+      out.nA0 = pl.nA0 + k * (pl.U || m.mt || 4);
+      out.pre = Math.min(pl.pre || 0, Math.max(0, (startA - env.now - 1) / bar));
+      delete out.vo;                                                            // (what was said about voices was about the planned spot)
+    }
+    out.why = { ...pl.why, habit: k };
+    return out;
+  }
+  return pl;
+}
+
+function planBase(env, A, B) {
   const quick = !!env.quick;
     const a = cuedMix(A), b = cuedMix(B), { now, dur, rA } = env;                    // (your cue points from the Mix lab on top)
     const full = env.mode === 'full';
@@ -348,18 +386,7 @@ export function planMix(env, A, B) {
       const nB0 = Math.max(nSwapB - (sw * U) / f2, firstB);                               // B is cued so that its intro / pre-drop ends at the swap
       const cueB = gB.o + nB0 * gB.P;
       // the recipe: outro of A into intro of B as a staged bass hand-over (see recCurves)
-      let rec = null;
-      if (type === 'blend' && full && !clash && !mism && sw >= 8) {
-        const S2 = sw >= 12 ? 4 : 2, Y = clamp(Math.round((sw * 0.3) / 2) * 2, 2, 12);
-        if (sw - S2 - Y >= 2) {
-          // how much bass B really has to give while the hand-over runs: A only steps back by that much (nothing when B's intro has no bass)
-          const X = sw - S2 - Y;
-          let sum = 0;
-          for (let i = X; i < sw; i++) sum += b.bl ? bandAt(b, 'bl', gB.o + (nB0 + ((i + 0.5) * U) / f2) * gB.P) : 1;
-          const give = clamp((sum / (sw - X) - 0.25) / 0.5, 0, 1);
-          rec = { X, S2, Y, aF: Math.round((bIk === 'd' ? -10.5 : -4.5) * give * 10) / 10, give: Math.round(give * 100) / 100 };     // (B with a bass-less intro: A keeps its bass)
-        }
-      }
+      const rec = type === 'blend' && full && !clash && !mism && sw >= 8 ? recipeFor(b, sw, { gB, nB0, U, f2 }) : null;
       const secTrim = Number.isFinite(a.lvo) && Number.isFinite(b.lvi) ? Math.round(clamp(0.5 * (a.lvo - b.lvi), -3, 4) * 10) / 10 : 0;
       return { ...base, ...common, type, L, sw, startA, nA0: startN, nB0, cueB, lead: clamp(cueB / (tempoA / be), 0, 1.5), D: L * barA, U, melodic: bIk === 'm' && type === 'blend', pre: preFor(startA, 6), ge: 0.5 * sw,
         rec, secTrim, jerk: !rec && U === 4 && !mism && wantsJerk(Prefs.get('autoStyle') || 'varied', type, sw, clash || bIk === 'm', env.energyOf(B) - env.energyOf(A)), pat: Math.floor(Math.random() * 3), echo: type === 'blend' && (Prefs.get('autoStyle') || 'varied') !== 'smooth' && Math.random() < 0.4 ? 'end' : 0 };

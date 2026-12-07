@@ -8,8 +8,10 @@ import { clamp, camelotOf, fmtTime, esc } from './util.js';
 import { planMix, mixCurves, tempoAt, gridOf, gridSrc, fitSaved, ramp, logLerp } from './automix.js';
 import { createView } from './mixview.js';
 import { partsOf, VOICE } from './mixstory.js';
+import { createControls } from './mixcontrols.js';
+import * as op from './mixops.js';
 import { Deck } from './dj.js';
-import { LANES, evalPts, isFlat, editCurves, lanesFrom, normalizeEdit, savedMix, saveMix, setCue, cuesOf, cuedMix, read, write, myGrid, saveGrid, applyMyGrid, analysedMix, tapGrid } from './mixedit.js';
+import { LANES, evalPts, isFlat, editCurves, lanesFrom, normalizeEdit, savedMix, saveMix, setCue, cuesOf, cuedMix, read, write, myGrid, saveGrid, applyMyGrid, analysedMix, tapGrid, pairKey } from './mixedit.js';
 import { VERSION } from './changelog.js';
 
 const $ = (s) => document.querySelector(s);
@@ -20,26 +22,22 @@ const TAGS = ['bass too early', 'bass too late', 'too short', 'too long', 'start
 
 const S = {
   tracks: [], A: null, B: null, a: null, b: null, plan: null, layout: null, lanes: null, auto: null, autoLayout: '',
-  view: [-8, 40], hover: null, sel: null, open: new Set(), history: [], redo: [], cursor: -4, notes: [], rating: '', tags: new Set(), detail: new Map(),
+  view: [-8, 40], hover: null, base: '', compare: null, sel: null, open: new Set(), history: [], redo: [], cursor: -4, notes: [], rating: '', tags: new Set(), detail: new Map(),
 };
 const mute = [false, false], solo = [false, false];
-let view = null;                                                   // what the Auto-DJ is doing, in words and pictures (mixview.js)
+let view = null, controls = null;                                  // what the Auto-DJ is doing (mixview.js) and the ways to change it (mixcontrols.js)
 
 // ---------------------------------------------------------------- the time axis: x = bars since the mix started (bars of A)
 const synced = () => !!S.layout.synced;
 const barSec = () => (synced() ? S.layout.U * S.layout.gA.P : S.layout.bar);
-const timeA = (x) => { const l = S.layout; return synced() ? l.gA.o + (l.nA0 + x * l.U) * l.gA.P : l.startA + x * l.bar; };
-const timeB = (x) => { const l = S.layout; return synced() ? l.gB.o + (l.nB0 + (x * l.U) / l.f2) * l.gB.P : l.cueB + (x * l.bar - l.delay) * l.rB; };
-const barOfA = (t) => (t - timeA(0)) / (timeA(1) - timeA(0));
-const barOfB = (t) => (t - timeB(0)) / (timeB(1) - timeB(0));
+const timeA = (x) => op.timeA(S.layout, x);
+const timeB = (x) => op.timeB(S.layout, x);
+const barOfA = (t) => op.barOfA(S.layout, t);
+const barOfB = (t) => op.barOfB(S.layout, t);
 const tempoOf = (x) => (synced() ? evalPts(S.lanes.tempo, x) : S.a.bpm);
 
 /** first and last bar of the mix: where the knob lanes begin and end */
-function extent() {
-  let lo = Infinity, hi = -Infinity;
-  for (const l of LANES) { const p = S.lanes[l.id]; if (l.k === 'tempo' || isFlat(p)) continue; lo = Math.min(lo, p[0].x); hi = Math.max(hi, p[p.length - 1].x); }
-  return lo === Infinity ? [0, 1] : [lo, Math.max(hi, lo + 1)];
-}
+const extent = () => op.extentOf(S.lanes);
 
 // ---------------------------------------------------------------- planning
 const energies = () => S.tracks.map((t) => t.mix.energy);
@@ -87,7 +85,13 @@ function load(fresh = false, keep = false) {
   const use = mine ? { layout: { ...mine.layout, synced: true }, lanes: mine.lanes } : auto;
   S.layout = clone(use.layout); S.lanes = clone(use.lanes); S.auto = auto.lanes; S.autoLayout = JSON.stringify(auto.layout);
   S.mine = !!mine;
-  S.sel = null; S.history = []; S.redo = [];
+  S.sel = null; S.history = []; S.redo = []; S.compare = null;
+  S.base = snap();
+  // changes you made to this pair and did not save are still here
+  const draft = fresh ? null : (read('drafts') || {})[pairKey(A, B)];
+  const kept = draft && (draft.layout.synced ? fitSaved(draft, S.a, S.b) : !S.layout.synced && draft.layout.type === S.layout.type ? draft : null);
+  if (fresh) dropDraft();
+  else if (kept) { S.history = [S.base]; S.layout = clone({ ...kept.layout, synced: !!draft.layout.synced }); S.lanes = clone(kept.lanes); }
   S.open = new Set([...(keep ? S.open : []), ...LANES.filter((l) => !isFlat(S.lanes[l.id])).map((l) => l.id)]);
   const [lo, hi] = extent();
   if (!keep) { S.cursor = lo - 4; S.view = [lo - 6, hi + 6]; }
@@ -97,12 +101,16 @@ function load(fresh = false, keep = false) {
   inspect();
   paintGrids();
   loadAudio();
+  if (kept) tell('Your unsaved changes to this pair are back. “Plan again” throws them away.');
 }
 
 function summary() {
   const l = S.layout;
   view.paintPlan();
   view.tell();
+  controls.paint();
+  $('#compare').disabled = !S.compare && !differs();
+  $('#compare').textContent = S.compare ? 'Back to yours' : 'Hear Auto-DJ’s';
   $('#useMix').disabled = !l.synced;
   $('#useMix').title = l.synced ? 'The Auto-DJ plays this pair the way it looks here' : 'Only beat-matched mixes can be saved for the Auto-DJ. Your feedback still counts.';
   $('#forgetMix').disabled = !savedMix(S.A, S.B);
@@ -113,16 +121,83 @@ function summary() {
 // ---------------------------------------------------------------- history
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const snap = () => JSON.stringify({ layout: S.layout, lanes: S.lanes });
-function remember(before) { if (before !== snap()) { S.history.push(before); if (S.history.length > 100) S.history.shift(); S.redo = []; } }
+function remember(before) {
+  if (before === snap()) return;
+  if (S.compare) { S.history.push(S.compare); S.compare = null; }           // you changed the Auto-DJ's version: yours is one more Undo away
+  S.history.push(before);
+  if (S.history.length > 100) S.history.shift();
+  S.redo = [];
+}
 function travel(from, to) {
-  if (!from.length) return;
+  if (!from.length) { tell(from === S.history ? 'Nothing to undo.' : 'Nothing to redo.', false); return; }
+  tell(from === S.history ? 'Took back the last change.' : 'Done again.');
   to.push(snap());
   const v = JSON.parse(from.pop());
-  S.layout = v.layout; S.lanes = v.lanes; S.sel = null;
+  S.layout = v.layout; S.lanes = v.lanes; S.sel = null; S.compare = null;
+  keepInView();
   changed();
+  replay();
 }
-function changed() { summary(); drawAll(); inspect(); markRows(); }
+function changed() { keepDraft(); summary(); drawAll(); inspect(); markRows(); }
 const isChanged = (id) => JSON.stringify(S.lanes[id]) !== JSON.stringify(S.auto[id]);
+const differs = () => LANES.some((l) => isChanged(l.id)) || JSON.stringify(S.layout) !== S.autoLayout;
+
+// ---------------------------------------------------------------- drafts: what you changed is kept per pair, so that nothing is lost by looking at another one
+function writeDraft(value) {
+  const all = read('drafts') || {}, key = pairKey(S.A, S.B);
+  if (!value && !all[key]) return;
+  const next = { ...all };
+  if (value) next[key] = value; else delete next[key];
+  for (const k of Object.keys(next).sort((x, y) => next[y].at - next[x].at).slice(30)) delete next[k];
+  write('drafts', next);
+}
+const dropDraft = () => writeDraft(null);
+function keepDraft() { if (!S.compare) writeDraft(snap() === S.base ? null : { ...clone({ layout: S.layout, lanes: S.lanes }), at: Date.now() }); }
+
+// ---------------------------------------------------------------- changes to the whole mix (buttons, typed requests, dragging)
+function tell(text, ok = true) {
+  const el = $('#reply');
+  el.textContent = text; el.dataset.text = text;
+  el.classList.toggle('bad', !ok);
+}
+function keepInView() {
+  const [lo, hi] = extent(), span = S.view[1] - S.view[0];
+  if (lo < S.view[0] + span * 0.02 || hi > S.view[1] - span * 0.02) S.view = [lo - 6, hi + 6];
+}
+const replay = () => { if (preview.playing && !preview.check) play(S.playX ?? S.cursor); };
+function commit(before, say) {
+  S.sel = null;
+  remember(before); keepInView(); changed(); replay();
+  if (say) tell(say);
+}
+/** put the result of an operation (mixops.js) on the page. moved: the mix slid along song A, so A stays where it is on the screen */
+function apply(r, { moved = false } = {}) {
+  if (!r.edit) { tell(r.say, false); return false; }
+  const before = snap(), [lo0] = extent();
+  S.layout = r.edit.layout; S.lanes = r.edit.lanes;
+  if (moved) S.view = [S.view[0] - r.done, S.view[1] - r.done];
+  const [lo1] = extent();
+  if (S.cursor < lo0) S.cursor = Math.round((lo1 - (lo0 - S.cursor)) * 1000) / 1000;       // a cursor before the mix stays as far before it
+  commit(before, r.say);
+  return true;
+}
+function compare() {
+  if (S.compare) {
+    const v = JSON.parse(S.compare);
+    S.compare = null; S.layout = v.layout; S.lanes = v.lanes;
+    tell('Back to your version.');
+  } else if (differs()) {
+    S.compare = snap(); S.layout = JSON.parse(S.autoLayout); S.lanes = clone(S.auto);
+    tell('This is the Auto-DJ’s own version. Press again for yours.');
+  } else return;
+  S.sel = null; keepInView(); changed(); replay();
+}
+function listen(from) {
+  const [lo] = extent();
+  S.cursor = from === 'start' ? lo - 2 : from === 'swap' ? S.layout.sw - 2 : S.cursor;
+  drawRuler();
+  play(S.cursor);
+}
 
 /** the moment the "now" strip talks about: what plays, else where the pointer is, else the cursor */
 const moment = () => S.playX ?? S.hover ?? S.cursor;
@@ -414,6 +489,7 @@ function wireLane(lane, cv) {
 
 function inspect() {
   const box = $('#inspector'), sel = S.sel, lane = sel && LANES.find((l) => l.id === sel.lane), p = lane && S.lanes[lane.id][sel.i];
+  box.classList.toggle('empty', !p);
   if (!p) { box.textContent = 'Select a point or a ring on a lane.'; return; }
   const pct = lane.k !== 'tempo' && lane.k !== 'hp' && lane.k !== 'lp' && lane.k !== 'echo';
   const shown = pct ? Math.round(p.v * 100) : lane.k === 'hp' || lane.k === 'lp' ? Math.round(20 * Math.pow(1000, p.v)) : Math.round(p.v * 10) / 10;
@@ -461,8 +537,11 @@ function wireRuler() {
     const r = cv.getBoundingClientRect(), mx = ev.clientX - r.left, w = r.width;
     if (Math.abs(mx - drag.mx) > 4) drag.moved = true;
     if (!drag.moved) return;
-    if (drag.swap) S.layout.sw = Math.max(0, snapped(barAt(mx, w) - 16 / (w / (S.view[1] - S.view[0])), ev));
-    else { const d = ((mx - drag.mx) / w) * (drag.view[1] - drag.view[0]); S.view = [drag.view[0] - d, drag.view[1] - d]; }
+    if (drag.swap) {                                                  // the knobs move with the flag
+      const was = JSON.parse(drag.before), to = snapped(barAt(mx, w) - 16 / (w / (S.view[1] - S.view[0])), ev), r2 = op.moveSwap(was, to - was.layout.sw);
+      S.layout = r2.edit ? r2.edit.layout : was.layout; S.lanes = r2.edit ? r2.edit.lanes : was.lanes;
+      view.tell();
+    } else { const d = ((mx - drag.mx) / w) * (drag.view[1] - drag.view[0]); S.view = [drag.view[0] - d, drag.view[1] - d]; }
     drawAll();
   });
   cv.addEventListener('pointerup', (ev) => {
@@ -522,6 +601,14 @@ function wireWave(side) {
     } else if (!drag.cue) { remember(drag.before); changed(); }
     drag = null;
   });
+}
+
+/** put the cursor on a bar, scrolling there if it is out of sight */
+function jumpTo(x) {
+  const span = S.view[1] - S.view[0];
+  if (x < S.view[0] + span * 0.05 || x > S.view[1] - span * 0.05) S.view = [x - span / 3, x + (2 * span) / 3];
+  setCursor(x);
+  drawAll();
 }
 
 function zoom(k, at = (S.view[0] + S.view[1]) / 2) {
@@ -883,7 +970,7 @@ const waveform = async (t) => {
 function pick(A, B) {
   S.A = A; S.B = B;
   $('#songA').value = A.id; $('#songB').value = B.id;
-  S.notes = []; S.rating = ''; S.tags.clear(); $('#comment').value = ''; paintVerdict(); status('');
+  S.notes = []; S.rating = ''; S.tags.clear(); $('#comment').value = ''; paintVerdict(); status(''); tell('');
   history.replaceState(null, '', '#' + encodeURIComponent(A.id) + '/' + encodeURIComponent(B.id));
   load();
   waveform(A); waveform(B);
@@ -907,9 +994,13 @@ async function start() {
   $('#songB').addEventListener('change', (e) => pick(S.A, byId(e.target.value)));
   $('#swapAB').addEventListener('click', () => pick(S.B, S.A));
   $('#random').addEventListener('click', randomPair);
-  $('#replan').addEventListener('click', () => { load(true); status('Planned again.'); });
+  $('#replan').addEventListener('click', () => { load(true); tell('Planned again.'); });
+  $('#compare').addEventListener('click', compare);
+  $('#hearSwap').addEventListener('click', () => listen('swap'));
+  $('#earlier').addEventListener('click', () => controls.run.shift(-4));
+  $('#later').addEventListener('click', () => controls.run.shift(4));
   $('#play').addEventListener('click', () => { if (preview.playing) stop(); else play(S.cursor); });
-  $('#fromStart').addEventListener('click', () => { S.cursor = extent()[0] - 4; drawRuler(); play(S.cursor); });
+  $('#fromStart').addEventListener('click', () => listen('start'));
   for (const b of $$('[data-mute]')) b.addEventListener('click', () => { const i = +b.dataset.mute; mute[i] = !mute[i]; b.classList.toggle('on', mute[i]); });
   for (const b of $$('[data-solo]')) b.addEventListener('click', () => { const i = +b.dataset.solo; solo[i] = !solo[i]; b.classList.toggle('on', solo[i]); });
   $('#zoomIn').addEventListener('click', () => zoom(0.7));
@@ -930,6 +1021,7 @@ async function start() {
   $('#useMix').addEventListener('click', () => {
     const edit = normalizeEdit({ v: 1, saved: new Date().toISOString(), layout: clone(S.layout), lanes: clone(S.lanes) });
     saveMix(S.A, S.B, edit);
+    dropDraft();
     load();
     status('Saved. The Auto-DJ now mixes this pair this way (in this browser).');
   });
@@ -938,12 +1030,18 @@ async function start() {
     S, extent, timeA, timeB, barOfA, barOfB, tempoOf, barSec, bStart, fit, px, barAt, grid,
     curves: (x) => editCurves({ layout: S.layout, lanes: S.lanes }, x),
     edited: () => LANES.some((l) => isChanged(l.id)) || JSON.stringify(S.layout) !== S.autoLayout,
-    jump: (x) => {
-      const span = S.view[1] - S.view[0];
-      if (x < S.view[0] + span * 0.05 || x > S.view[1] - span * 0.05) S.view = [x - span / 3, x + (2 * span) / 3];
-      setCursor(x);
-      drawAll();
-    },
+    jump: (x) => jumpTo(x),
+  });
+  controls = createControls({
+    S, extent, apply, tell, stop, snapshot: snap, commit, jump: (x) => jumpTo(x),
+    edit: () => clone({ layout: S.layout, lanes: S.lanes }),
+    info: () => ({ durA: S.A.duration, durB: S.B.duration, a: S.a, b: S.b, plan: S.plan }),
+    preview: listen,
+    undo: () => travel(S.history, S.redo), redo: () => travel(S.redo, S.history),
+    reset: () => { load(true); tell('Planned again.'); },
+    replan: () => load(false, true),
+    restore: (before, box) => { const v = JSON.parse(before); S.layout = v.layout; S.lanes = v.lanes; S.view = [...box]; },
+    drawAll: () => { view.tell(); drawAll(); },
   });
   buildGrids();
   $('#gridBox').open = !!Prefs.get('labGrid');
@@ -971,6 +1069,13 @@ async function start() {
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) $('#redo').click(); else $('#undo').click(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); $('#redo').click(); }
     else if ((e.key === 'Delete' || e.key === 'Backspace') && S.sel) { e.preventDefault(); $('#delPoint')?.click(); }
+    else if (e.ctrlKey || e.metaKey || e.altKey) return;
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); const d = e.key === 'ArrowLeft' ? -1 : 1; if (e.shiftKey) controls.run.shift(d); else setCursor(S.cursor + d); }
+    else if (e.key === '[' || e.key === ']') controls.run.swap(e.key === '[' ? -1 : 1);
+    else if (e.key === '-' || e.key === '+' || e.key === '=') controls.run.length(e.key === '-' ? -4 : 4);
+    else if (e.key.toLowerCase() === 's') listen('swap');
+    else if (e.key === 'Home') { e.preventDefault(); listen('start'); }
+    else if (e.key === '/') { e.preventDefault(); $('#ask').focus(); }
   });
   new ResizeObserver(() => drawAll()).observe($('#stage'));
   new ResizeObserver(() => drawAll()).observe($('#maps'));
