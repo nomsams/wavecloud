@@ -10,7 +10,7 @@
 //                        { o: {...}, n: {...}, echo } with cf (channel crossfade gain), vol, lo / mi / hi (dB), hp / lp (Hz) for the song that leaves (o) and
 //                        the one that comes (n); only the keys that the technique moves are present.
 import { Prefs } from './store.js';
-import { gridAt } from './gridmap.js';
+import { gridAt, lockShift } from './gridmap.js';
 import { camelotOf, clamp } from './util.js';
 import { wantsJerk, jerkState } from './jerks.js';
 
@@ -26,7 +26,8 @@ export const glideG = (pl, x) => (pl.glide ? ease(clamp((x + pl.pre) / Math.max(
 /** the grid of a song near its end ('out') or its start ('in'); with warp points, near the time t when given */
 /** How far the beat grid of a song can be trusted, 0..1. A song with warp points was followed by the beat tracker, so its grid is good even where ONE straight grid is not. */
 export const gridTrust = (m) => (m.wp && m.wp.length >= 3 ? Math.max(m.ok ?? 0, 0.7) : m.ok ?? 0.7);
-export const gridOf = (m, role, t) => (t != null && m.wp ? gridAt(m, t, 0) : { P: 60 / m.bpm, o: m.bar0 + (role === 'out' ? m.dOut || 0 : m.dIn || 0) });
+export const gridOf = (m, role, t) => (t != null && m.wp ? gridAt(m, t, 0)
+  : { P: 60 / m.bpm, o: m.bar0 + (role === 'out' ? m.dOut || 0 : m.dIn || 0) + lockShift(m, t ?? (role === 'out' ? m.out : m.intro) ?? 0) });
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const keyName = (i) => NOTE_NAMES[i % 12] + (i >= 12 ? ' minor' : ' major');
@@ -240,7 +241,9 @@ export function planMix(env, A, B) {
     TB = Math.max(8, Math.min(TB, Math.floor(110 / wallBar / 4) * 4));                   // never longer than about 110 s
     let type = full ? 'blend' : 'smooth', sw = Math.max(4, Math.round((TB * (full ? 0.55 : 0.5)) / 4) * 4), Rmax = Math.max(4, TB - sw);
     let nSwapB = Math.round(pos(gB, b.intro ?? gB.o) / UB) * UB;
-    if (full && !clash && !mism) {
+    // an outro meeting a real intro (8 bars or more) is what the staged hand-over below is for: it goes before the drop swap
+    const introFirst = (a.tk || 'o') === 'o' && Math.floor(((nSwapB - firstB) * f2) / (4 * U)) * 4 >= 8;
+    if (full && !clash && !mism && !introFirst) {
       const dropAt = (b.drops || []).find((d) => d > 12 * ((UB * 60) / be));
       if (dropAt != null && env.energyOf(B) >= env.energyOf(A) - 0.15) {              // switch drops: the drop of B lands on the swap
         const nDrop = Math.round(pos(gB, dropAt) / UB) * UB;

@@ -93,6 +93,11 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
     and a counter such as *BREAK in 8 bars* (from `mix.secs` / `mix.drops` in `js/mixinfo.js`). Songs without `.wcdata` keep the plain peak waveform.
   - **Kick-based sync**: the beat grid is fitted to the kick drum (a low-band transient followed by bass, `kickGrid` in `js/dsp.js`), so synced
     songs line their kicks up. It falls back to the spectral grid when a song has no clear kick pulse.
+  - **Tempo ratio check** (`tempoAlias` in `js/dsp.js`): the autocorrelation can lock onto a syncopated pattern (176 BPM read as 117). The hits of a
+    song fall on the beats, eighths and sixteenths of its real tempo, so the 2:3, 3:4, 4:5 (and inverse) relatives of the estimate are tested and one
+    that clusters the hits at least 1.4x better wins. Under 95 BPM with drums as strong halfway between the beats, the count is doubled.
+  - **Kick lock** (`kickLock` in `js/dsp.js`, `kl = [[time, ms]…]`): every beat with a kick is measured again on a 1 ms envelope and the grid is
+    shifted onto the attacks (medians over 48 beats), so two mixed songs do not flam.
   - **Beat tracker for songs that do not keep time** (`beatPath`, `warpPoints`, `tempoSpread` in `js/dsp.js`): the dynamic-programming tracker of
     Ellis (2007) finds the best path of beats through the onset strength, `C(t) = O(t) + max[C(τ) − α·ln²((t−τ)/P)]`, so it may speed up, slow
     down and bridge a breakdown. Where the straight grid fits under 85 % of the song, the path is steady and it collects ≥ 1.3× the onset energy
@@ -101,8 +106,10 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
     `tv`, how much the tempo wanders in %. Machine-made songs get no warp points and behave exactly as before.
   - **Loudness**: integrated LUFS to ITU-R BS.1770-4 (K-weighting, 400 ms blocks, absolute gate −70 LUFS, relative gate −10 LU; `lufsOf` in
     `js/dsp.js`, checked against the EBU −23.0 LUFS reference sine) from the real stereo signal at the build, used to match the levels of two songs.
-  - **Key and harmonic matching**: chroma from spectral peaks (parabolic interpolation, tuning estimated from where the peaks sit between semitones,
-    no harmonic folding (tried, it biased a third of the songs a fifth down)), scored against Krumhansl–Kessler and Temperley profiles (averaged). `automix.js` `harmonyRel` turns
+  - **Key and harmonic matching** (`keyPass` in `js/dsp.js`): spectral peaks give one chroma above 80 Hz and one for the bass, each correlated with a
+    "notes of the key" template with a small head start for minor. The template detector is adapted from
+    [recordbox](https://github.com/adamsardo/recordbox) (MIT, © 2026 Adam Sardo). Krumhansl–Kessler / Temperley profiles are the second opinion that
+    feeds the confidence. `automix.js` `harmonyRel` turns
     the 24 key scores into probabilities (softmax) and takes the expected Camelot score over both songs plus the cosine similarity of the two chroma
     vectors: an unsure key lands in the middle instead of being trusted. Tempo glides run through a minimum-jerk curve (`ease`, the 10τ³−15τ⁴+6τ⁵
     polynomial) on a logarithmic tempo scale.

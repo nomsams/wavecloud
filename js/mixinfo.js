@@ -24,9 +24,12 @@
 //   chroma, kvec the 12 pitch-class weights (tuned, 0..1) and the 24 key scores (0-11 major, 12-23 minor) for harmonic matching (see automix.js harmony())
 //   tv           how much the tempo wanders, in % (steady machine tempo ~0.1, live drummer 1-3)
 //   wp           [[time, shift]...] where the real beats leave the straight grid (dips of the tempo, edits): see js/gridmap.js
-//   key, keyConf musical key (Krumhansl-Schmuckler), correlation 0..1
+//   kl           [[time, ms]...] fine correction onto the attacks of the kick drum: see js/gridmap.js
+//   key, keyConf musical key (see dsp.js keyPass), confidence 0..1
 //
 // DOM-free: used by the build (Node) and for files opened from the device (browser).
+
+import { lockShift } from './gridmap.js';
 
 const r3 = (v) => Math.round(v * 1000) / 1000;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -105,6 +108,20 @@ export function computeMix(h, spectro, duration, detail = null) {
   }
   let phase = 0;
   for (let k = 1; k < M; k++) if (votes[k] > votes[phase] * 1.03) phase = k;   // ties stay on the first beat
+  // Strongest evidence of all, when there is any: the beat where the drums COME BACK after a bar or more without them, or where they STOP
+  // after two bars of playing, is almost always a "one". Three or more such moments that agree overrule the votes above.
+  if (dv) {
+    const kick = [];
+    for (let j = 0; j < nBeats; j++) { const t = t0 + j * P + lockShift(h, t0 + j * P); kick.push(dv.cnt(t - 0.07, t + 0.1) > 0 ? 1 : 0); }
+    const sum = (a, b) => { let s = 0; for (let i = Math.max(0, a); i < Math.min(kick.length, b); i++) s += kick[i]; return s; };
+    const ev = new Array(M).fill(0);
+    for (let j = 4; j + 8 <= kick.length; j++) {
+      if (kick[j] && sum(j - 4, j) === 0 && sum(j, j + 8) >= 6) ev[j % M]++;
+      if (!kick[j] && kick[j - 1] && j >= 8 && sum(j - 8, j) >= 6 && sum(j, j + 4) === 0) ev[j % M]++;
+    }
+    const all = ev.reduce((p, q) => p + q, 0), top = ev.indexOf(Math.max(...ev));
+    if (all >= 3 && ev[top] >= 0.7 * all) phase = top;
+  }
   const meanN = 1 / M;
   const bar0a = t0 + phase * P;
   // WHICH BAR starts a phrase? Songs are built in phrases of 4 / 8 bars, and sections change on their first bar. The bar-level change (three bands,
@@ -245,6 +262,6 @@ export function computeMix(h, spectro, duration, detail = null) {
     ob, intro: r3(bar0 + i0 * bar), out: r3(bar0 + outBar * bar), ik, tk, secs: secs.slice(0, 14),
     drops: drops.slice(0, 6).map((b) => r3(bar0 + b * bar)), breaks: breaks.slice(0, 6).map((b) => r3(bar0 + b * bar)),
     energy: r3(energy), loud: h.lufs ?? h.rmsDb ?? null, key: h.key || '', keyConf: h.keyConf ?? 0,
-    ...(h.keyChroma ? { chroma: h.keyChroma, kvec: h.keyVec } : {}), ...(h.tempoVar != null ? { tv: h.tempoVar } : {}), ...(h.wp ? { wp: h.wp } : {}),
+    ...(h.keyChroma ? { chroma: h.keyChroma, kvec: h.keyVec } : {}), ...(h.tempoVar != null ? { tv: h.tempoVar } : {}), ...(h.wp ? { wp: h.wp } : {}), ...(h.kl ? { kl: h.kl } : {}),
   };
 }

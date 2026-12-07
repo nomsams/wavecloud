@@ -2,6 +2,17 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.10.0', date: '2026-12-07', title: 'Better tempo, key and beat grid for the Auto-DJ',
+    items: [
+      'Tempo: about a quarter of the library was read wrong, mostly at 2:3 or 4:5 of the real tempo (117 instead of 176) or at half time. A new check looks at which tempo grid the hits really fall on and corrects it. Those songs now have a beat grid that fits, so they can be beat-matched.',
+      'Key: a new detector (spectral peaks, bass counted separately, note templates; adapted from the open-source recordbox, MIT) agrees with the Essentia reference clearly more often than the old one.',
+      'Kick lock: every beat with a kick is measured to the millisecond and the grid is moved onto the attacks, so the kicks of two mixed songs sit closer together.',
+      'Downbeat: where the drums come back or drop out several times on the same beat of the bar, that beat is now taken as the one (on this library it changes one song).',
+      'The staged bass hand-over now goes first: whenever the old song has an outro and the new one at least 8 bars of intro, it is used instead of the drop swap. It now applies to about three and a half times as many song pairs as before this update.',
+      'A grid you set by hand with TAP or the grid buttons is no longer shifted again by the automatic corrections.',
+    ],
+  },
+  {
     v: '3.9.0', date: '2026-12-06', title: 'Loops in the controller AUTO',
     items: [
       'The AUTO of the controller now does the loop transition too: when the planner picks it, deck A jumps to a steady, voice-free piece of its main part (4 bars, or 2 on slow songs), loops it with the beat loop of the controller (the pad on the deck lights up), the next song comes in over it with the usual filtered build-up, and on the bass swap the loop is dropped for good.',

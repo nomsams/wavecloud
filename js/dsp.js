@@ -1,10 +1,12 @@
 // Audio analysis shared by the build step (Node, tools/build-manifest.mjs) and the browser fallback (spectro-worker.js).
 // DOM-free. Input: mono Float32Array + sample rate. Output (all small):
 //   spectro   log-frequency magnitude spectrogram, data[col*rows + row], row 0 = lowest frequency
-//   key       musical key (Krumhansl-Schmuckler on a chroma vector)
+//   key       musical key (note templates on the spectral peaks, see keyPass)
 //   bpm       tempo (70-180), beatOffset = time of a beat in seconds (beats at offset + k * 60/bpm), bpmConf
 //
 // The point of running this at build time: phones never have to decode a whole song just to draw a spectrogram.
+
+import { gridShift } from './gridmap.js';
 
 const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 // Key profiles: how much each pitch class (relative to the tonic) belongs to a major / minor key.
@@ -70,6 +72,70 @@ function detectKey(chroma) {
   return { idx, name: NOTES[idx % 12] + (idx >= 12 ? ' minor' : ' major'), conf: Math.round(vec[idx] * 100) / 100, vec: vec.map((v) => Math.round(v * 100) / 100), chroma: Array.from(chroma, (v) => Math.round((v / mx) * 100) / 100) };
 }
 
+/**
+ * Key from the spectral peaks of the whole song: one chroma for everything above 80 Hz and one for the bass alone (below 220 Hz, where the
+ * root of the chords sits), each correlated with a plain "which notes belong to the key" template (tonic 3, fifth and third 2, rest of the
+ * scale 1). Minor keys get a small head start: most of this music is minor and a relative major shares every note.
+ * Adapted from the template detector in recordbox (https://github.com/adamsardo/recordbox, MIT, Copyright (c) 2026 Adam Sardo).
+ * On this library it agrees with the Essentia reference on 35 of 41 songs; the Krumhansl/Temperley profiles it replaces got 30.
+ */
+const TRIAD_MAJ = [3, 0, 1, 0, 2, 1, 0, 2, 0, 1, 0, 1], TRIAD_MIN = [3, 0, 1, 2, 0, 1, 0, 2, 1, 0, 1, 0];
+export function keyPass(x, sr) {
+  // down to about 11 kHz (four one-pole low-passes against aliasing), then long frames: 1.35 Hz per bin separates bass notes
+  const f = Math.max(1, Math.round(sr / 11025)), a = Math.exp((-2 * Math.PI * 3500) / sr), ds = new Float32Array(Math.ceil(x.length / f));
+  let s1 = 0, s2 = 0, s3 = 0, s4 = 0;
+  for (let i = 0, k = 0; i < x.length; i++) {
+    s1 = a * s1 + (1 - a) * x[i]; s2 = a * s2 + (1 - a) * s1; s3 = a * s3 + (1 - a) * s2; s4 = a * s4 + (1 - a) * s3;
+    if (i % f === 0) ds[k++] = s4;
+  }
+  const N = 8192, fft = makeFFT(N), rate = sr / f, hz = rate / N;
+  const kLo = Math.max(2, Math.floor(50 / hz)), kHi = Math.min(N / 2 - 2, Math.floor(2000 / hz)), mag = new Float32Array(kHi + 2);
+  const frames = [];
+  let sC = 0, sS = 0;
+  for (let start = 0; start + N <= ds.length; start += 4096) {
+    fft.run(ds, start);
+    for (let k = kLo - 1; k <= kHi + 1; k++) mag[k] = Math.hypot(fft.re[k], fft.im[k]);
+    const pk = [];
+    for (let k = kLo; k <= kHi; k++) {
+      const l = mag[k - 1], c = mag[k], r = mag[k + 1];
+      if (c <= l || c < r || c < 1e-6) continue;
+      const freq = (k + (0.5 * (l - r)) / Math.min(l - 2 * c + r, -1e-12)) * hz, p = 69 + 12 * Math.log2(freq / 440);
+      pk.push(p, c, freq);
+      if (freq >= 100) { const ph = (p - Math.floor(p)) * 2 * Math.PI; sC += c * Math.cos(ph); sS += c * Math.sin(ph); }
+    }
+    frames.push(pk);
+  }
+  const tune = sC || sS ? Math.atan2(sS, sC) / (2 * Math.PI) : 0;
+  // every frame votes with a normalised chroma, so a loud drop does not outvote the rest of the song
+  const full = new Float64Array(12), bass = new Float64Array(12), fr = new Float64Array(12), bs = new Float64Array(12);
+  for (const pk of frames) {
+    fr.fill(0); bs.fill(0);
+    for (let i = 0; i < pk.length; i += 3) {
+      const p = pk[i] - tune, near = Math.round(p), dev = Math.abs(p - near);
+      if (dev > 0.4) continue;
+      const pc = ((near % 12) + 12) % 12, v = pk[i + 1] * (1 - dev / 0.4);
+      if (pk[i + 2] < 220) bs[pc] += v;
+      if (pk[i + 2] >= 80) fr[pc] += v;
+    }
+    let sf = 0, sb = 0;
+    for (let k = 0; k < 12; k++) { sf += fr[k]; sb += bs[k]; }
+    for (let k = 0; k < 12; k++) { if (sf > 1e-9) full[k] += fr[k] / sf; if (sb > 1e-9) bass[k] += bs[k] / sb; }
+  }
+  const vec = new Array(24), fit = new Array(24);
+  for (let t = 0; t < 12; t++) {
+    const rot = (p) => p.map((_, i) => p[(i - t + 12) % 12]);
+    for (const [mi, prof] of [[0, TRIAD_MAJ], [1, TRIAD_MIN]]) {
+      const r = rot(prof), k = t + 12 * mi;
+      fit[k] = (pearson(full, r) + 0.45 * pearson(bass, r)) / 1.45;
+      vec[k] = fit[k] + (mi * 0.15) / 1.45;
+    }
+  }
+  let idx = 0;
+  for (let i = 1; i < 24; i++) if (vec[i] > vec[idx]) idx = i;
+  if (!(Math.max(...full) > 0)) return null;                                          // silence: no key
+  return { idx, name: NOTES[idx % 12] + (idx >= 12 ? ' minor' : ' major'), fit: fit[idx], vec: vec.map((v) => Math.round(v * 100) / 100) };
+}
+
 /** Spectrogram + chroma in one FFT pass. */
 function spectrogramPass(x, sr, cols, rows, onProgress) {
   const N = 4096, fft = makeFFT(N), len = x.length, hop = len / cols;
@@ -125,9 +191,67 @@ function spectrogramPass(x, sr, cols, rows, onProgress) {
     const p = peakP[i] - tune, lo = Math.floor(p), f = p - lo;
     chroma[((lo % 12) + 12) % 12] += w * (1 - f); chroma[(((lo + 1) % 12) + 12) % 12] += w * f;
   }
-  const key = detectKey(chroma);
+  // The key comes from keyPass; this chroma is kept for harmonic matching, and its profile fit is a second opinion on the confidence.
+  const key = detectKey(chroma), kp = keyPass(x, sr);
+  if (kp) {
+    // confidence: how clearly the winner beats the runner-up, and whether the second opinion lands on the same key or its relative
+    const top = [...kp.vec].sort((p, q) => q - p), rel = (i) => (i >= 12 ? ((i % 12) + 3) % 12 : i);
+    const agrees = rel(key.idx) === rel(kp.idx);
+    key.conf = Math.round(Math.min(0.95, kp.fit < 0.5 ? kp.fit : 0.55 + (top[0] - top[1]) + (agrees ? 0.15 : 0)) * 100) / 100;
+    key.idx = kp.idx; key.name = kp.name;
+    key.vec = kp.vec.map((v) => Math.round(v * 40) / 100);                            // scaled to the spread harmonyRel is tuned for
+  }
   key.tune = Math.round(tune * 100);                                                   // cents
   return { spectro: { cols, rows, fmin, fmax, data }, key };
+}
+
+/**
+ * Is the tempo off by a ratio like 3:2 or 5:4? The autocorrelation sometimes locks onto a syncopated pattern (a 176 BPM track read as 117).
+ * The test: the hits of a song fall on the beats, eighths and sixteenths of its REAL tempo. For each related tempo the onsets are folded onto
+ * those three grids (12 s windows, each free to pick its own phase) and the one they cluster on best wins, if it wins clearly. Half and double
+ * are not touched here (both grids hold the same hits): the octave check below decides those.
+ * @returns the corrected tempo (or bpm0 itself)
+ */
+export function tempoAlias(x, sr, bpm0, dbg) {
+  const B = Math.round(sr * 0.005), n = Math.floor(x.length / B), full = new Float32Array(n), high = new Float32Array(n), low = new Float32Array(n);
+  const al = 1 - Math.exp((-2 * Math.PI * 150) / sr);
+  let l = 0, prev = 0;
+  for (let k = 0; k < n; k++) {
+    let sl = 0, sh = 0, sf = 0;
+    for (let i = k * B; i < (k + 1) * B; i++) { const v = x[i]; l += al * (v - l); const h = v - prev; prev = v; sl += l * l; sh += h * h; sf += v * v; }
+    full[k] = Math.log(1e-4 + Math.sqrt(sf / B)); high[k] = Math.log(1e-4 + Math.sqrt(sh / B)); low[k] = Math.log(1e-4 + Math.sqrt(sl / B));
+  }
+  const f = new Float32Array(n), at = [], w = [];
+  for (let k = 1; k < n; k++) f[k] = Math.max(0, full[k] - full[k - 1]) + Math.max(0, high[k] - high[k - 1]) + Math.max(0, low[k] - low[k - 1]);
+  for (let k = 2; k < n - 2; k++) if (f[k] > 0.6 && f[k] > f[k - 1] && f[k] >= f[k + 1] && f[k] > f[k - 2] && f[k] >= f[k + 2]) { at.push((k * B) / sr); w.push(f[k]); }
+  const windows = [];
+  for (let i = 0; i < at.length;) { let j = i; while (j < at.length && at[j] < at[i] + 12) j++; if (j - i >= 20) windows.push([i, j]); i = j; }
+  if (windows.length < 3) return bpm0;
+  const coherence = (bpm, div) => {
+    const per = windows.map(([i0, i1]) => {
+      let best = 0;
+      for (let k = -8; k <= 8; k++) {
+        const om = (2 * Math.PI * bpm * (1 + k * 0.0006) * div) / 60;
+        let c = 0, q = 0, tot = 0;
+        for (let i = i0; i < i1; i++) { c += w[i] * Math.cos(om * at[i]); q += w[i] * Math.sin(om * at[i]); tot += w[i]; }
+        const r = Math.hypot(c, q) / tot;
+        if (r > best) best = r;
+      }
+      return best;
+    }).sort((p, q) => p - q);
+    return per[per.length >> 1];
+  };
+  const score = (bpm) => coherence(bpm, 1) + coherence(bpm, 2) + coherence(bpm, 4);
+  const own = score(bpm0);
+  let best = bpm0, top = own;
+  for (const r of [2 / 3, 3 / 4, 4 / 5, 5 / 4, 4 / 3, 3 / 2]) {
+    const b = bpm0 * r;
+    if (b < 66 || b > 200) continue;
+    const v = score(b);
+    if (v > top) { top = v; best = b; }
+  }
+  if (dbg) dbg.push({ bpm0, own, best, top });
+  return top >= 0.18 && top >= 1.4 * own ? best : bpm0;
 }
 
 /** Tempo + beat grid from the onset envelope (low band weighted double, so kicks dominate). opts.noOctave keeps the old picker (for comparisons). */
@@ -167,7 +291,8 @@ export function rhythmPass(x, sr, onProgress, opts = {}) {
   if (half >= lmin && ac[half] >= 0.85 * ac[best]) best = half;                 // prefer the beat over the bar
   const a = ac[best - 1], b = ac[best], c = ac[best + 1], den = a - 2 * b + c;
   const lag = den ? best + (0.5 * (a - c)) / den : best;
-  const bpm0 = (60 * fps) / lag;
+  let bpm0 = (60 * fps) / lag;
+  if (!opts.noAlias) bpm0 = tempoAlias(x, sr, bpm0, opts.debugAlias);
   // Octave check. The estimate above can be half or double the tempo you would tap (a 176 BPM drum & bass track read as 88).
   // For each of x0.5, x1, x2: how much stronger are the beats than the points halfway between them? Taken together with a
   // preference for 90-175 BPM, that picks the tempo a person would count.
@@ -211,6 +336,16 @@ export function rhythmPass(x, sr, onProgress, opts = {}) {
   const g = fitGrid(env, fps, bestBpm, bestPhase, opts.debug2);
   /** adds the tempo spread and (when the song leaves the straight grid) the warp points to a result */
   const withWarp = (r) => {
+    // Half time: under 95 BPM with drums hitting as hard HALFWAY between the beats as on them, the real count is double (drum & bass is 174,
+    // not 87). It matters because bars, phrases and the length of a mix are all counted in beats.
+    if (r.bpm && r.bpm < 95 && !opts.noOctave) {
+      const acc = beatAccents(x, sr, r.bpm * 2, r.beatOffset);
+      if (acc) {
+        const sum = [0, 0, 0, 0];
+        for (let k = 0; k < acc.n; k++) { sum[k % 2] += acc.low[k]; sum[2 + (k % 2)] += acc.mid[k]; }
+        if (sum[1] >= 0.8 * sum[0] || sum[3] >= 0.8 * sum[2]) r.bpm = Math.round(r.bpm * 2000) / 1000;
+      }
+    }
     r.tempoVar = tempoSpread(env, fps, r.bpm);
     const mp = meterAndPhase(beatAccents(x, sr, r.bpm, r.beatOffset));                          // meter and the accents of the beats of the bar, on the final grid
     if (mp) Object.assign(r, mp);
@@ -643,10 +778,61 @@ export function voicePass(x, sr) {
   return { vx, f0: all.length >= 40 ? Math.round(all[all.length >> 1]) : 0 };
 }
 
+/**
+ * The last few milliseconds of the beat grid. The fitted grid is worked out on frames 11 ms apart and can sit tens of ms beside the kick
+ * drum; two songs mixed with such errors flam. Here every beat that carries a kick is measured again on a 1 ms envelope: the attack is where
+ * the level jumps most RELATIVE to just before it. Medians over windows of 48 beats give [[time, ms]...] = how much later (+) the attacks
+ * come than the grid; null when the grid is already within a few ms (or there are no kicks to measure).
+ */
+export function kickLock(x, sr, g) {
+  if (!g.bpm) return null;
+  const P = 60 / g.bpm, dur = x.length / sr, n = Math.floor(dur * 1000), env = new Float32Array(n), low = new Float32Array(n);
+  const a = 1 - Math.exp((-2 * Math.PI * 150) / sr);
+  let l1 = 0, l2 = 0, lowPeak = 0;
+  for (let i = 0, k = 0; k < n; k++) {
+    const end = Math.min(x.length, Math.floor(((k + 1) * sr) / 1000));
+    let m = 0, ml = 0;
+    for (; i < end; i++) { const v = x[i]; l1 += a * (v - l1); l2 += a * (l1 - l2); if (v > m) m = v; else if (-v > m) m = -v; if (l2 > ml) ml = l2; else if (-l2 > ml) ml = -l2; }
+    env[k] = m; low[k] = ml; if (ml > lowPeak) lowPeak = ml;
+  }
+  const m = { wp: g.wp, dIn: g.dIn, dOut: g.dOut }, hits = [];                          // [beat number, offset in ms]
+  for (let b = 0, t = ((g.beatOffset % P) + P) % P; t < dur; b++, t += P) {
+    const c = Math.round((t + gridShift(m, t, dur)) * 1000);
+    if (c < 100 || c + 110 >= n) continue;
+    let hi = 0, lo = Infinity;                                                         // does the bass jump here? (a kick, not a hat)
+    for (let d = -70; d < 100; d++) if (low[c + d] > hi) hi = low[c + d];
+    for (let d = -90; d < 0; d++) if (low[c + d] < lo) lo = low[c + d];
+    if (!(hi - lo > 0.22 * lowPeak)) continue;
+    let best = 0, at = 0;
+    for (let d = -60; d <= 60; d++) {
+      const i = c + d, after = (env[i] + env[i + 1] + env[i + 2]) / 3, before = (env[i - 8] + env[i - 5] + env[i - 2]) / 3;
+      const v = (after - before) * Math.log((after + 0.01) / (before + 0.01));
+      if (v > best) { best = v; at = d; }
+    }
+    if (best > 0) hits.push([b, at, t]);
+  }
+  const med = (v) => { const s = [...v].sort((p, q) => p - q), h = s.length >> 1; return s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2; };
+  const raw = [], beats = Math.floor(dur / P), t0 = ((g.beatOffset % P) + P) % P;
+  for (let c = 8; c < beats; c += 16) {
+    const w = hits.filter((h) => Math.abs(h[0] - c) <= 24).map((h) => h[1]);
+    if (w.length < 10) continue;
+    const v = med(w);
+    if (Math.abs(v) <= 50 && med(w.map((d) => Math.abs(d - v))) <= 12) raw.push([t0 + c * P, v]);   // scattered attacks say nothing
+  }
+  if (!raw.length) return null;
+  const pts = raw.map(([t, v], i) => [Math.round(t * 10) / 10, Math.round(med([raw[Math.max(0, i - 1)][1], v, raw[Math.min(raw.length - 1, i + 1)][1]]))]);
+  if (pts.every(([, v]) => Math.abs(v) < 4)) return null;
+  // keep only the points where the line bends
+  const out = [pts[0]];
+  for (let i = 1; i < pts.length - 1; i++) if (Math.abs(pts[i][1] - out[out.length - 1][1]) > 2 || Math.abs(pts[i + 1][1] - pts[i][1]) > 2) out.push(pts[i]);
+  if (pts.length > 1) out.push(pts[pts.length - 1]);
+  return out;
+}
+
 export function analyzeAudio(x, sr, { cols, rows = 64, onProgress, lufs } = {}) {
   const duration = x.length / sr;
   cols = cols || Math.max(400, Math.min(4800, Math.round(duration * 10)));
   const s = spectrogramPass(x, sr, cols, rows, onProgress);
   const r = rhythmPass(x, sr, onProgress), vo = voicePass(x, sr);
-  return { duration: Math.round(duration * 100) / 100, spectro: s.spectro, key: s.key, bpm: r.bpm, beatOffset: r.beatOffset, bpmConf: r.bpmConf, dIn: r.dIn, dOut: r.dOut, gridOk: r.gridOk, gridMs: r.gridMs, tempoVar: r.tempoVar, wp: r.wp, meter: r.meter, meterScore: r.meterScore, phLow: r.phLow, phMid: r.phMid, vx: vo?.vx, vf0: vo?.f0, kick: r.kick, dpGain: r.dpGain, rmsDb: loudnessDb(x, sr), lufs: lufs ?? lufsOf([x], sr), detail: detailPass(x, sr) };
+  return { duration: Math.round(duration * 100) / 100, spectro: s.spectro, key: s.key, bpm: r.bpm, beatOffset: r.beatOffset, bpmConf: r.bpmConf, dIn: r.dIn, dOut: r.dOut, gridOk: r.gridOk, gridMs: r.gridMs, tempoVar: r.tempoVar, wp: r.wp, meter: r.meter, meterScore: r.meterScore, phLow: r.phLow, phMid: r.phMid, kl: kickLock(x, sr, r) || undefined, vx: vo?.vx, vf0: vo?.f0, kick: r.kick, dpGain: r.dpGain, rmsDb: loudnessDb(x, sr), lufs: lufs ?? lufsOf([x], sr), detail: detailPass(x, sr) };
 }

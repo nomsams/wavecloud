@@ -4,12 +4,28 @@
 //   wp           [[time, shift]...] from the beat tracker (js/dsp.js, Ellis 2007): the shift at many points, for songs whose tempo wanders or
 //                that were edited. Between two points the shift is interpolated linearly; when it jumps by more than 40 ms from one point to
 //                the next, that is a cut (the music was edited), so the grid switches in the middle instead of sliding.
+//   kl           [[time, ms]...] on top of either: the attacks of the kick drum measured to the millisecond (js/dsp.js kickLock)
 // Everything (waveform grid lines, quantise, sync, the Auto-DJ) asks for the grid HERE, around a time t, and uses o + k * P near t.
 
 const STEP = 0.04;
 
+/** the fine correction (seconds) from the kick attacks around time t */
+export function lockShift(m, t) {
+  const kl = m.kl;
+  if (!kl || !kl.length) return 0;
+  if (t <= kl[0][0]) return kl[0][1] / 1000;
+  for (let j = 1; j < kl.length; j++) {
+    if (t <= kl[j][0]) { const [t0, d0] = kl[j - 1], [t1, d1] = kl[j]; return (d0 + ((d1 - d0) * (t - t0)) / (t1 - t0)) / 1000; }
+  }
+  return kl[kl.length - 1][1] / 1000;
+}
+
 /** the shift (seconds) of the real beats from the straight grid at time t */
 export function gridShift(m, t, dur = 0, role = '') {
+  return trackShift(m, t, dur, role) + lockShift(m, t);
+}
+
+function trackShift(m, t, dur, role) {
   const wp = m.wp;
   if (!wp || wp.length < 2) return (role ? (role === 'out' ? m.dOut : m.dIn) : dur && t > dur / 2 ? m.dOut : m.dIn) || 0;
   if (t <= wp[0][0]) return wp[0][1];

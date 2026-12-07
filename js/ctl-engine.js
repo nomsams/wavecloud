@@ -238,7 +238,7 @@ export class Controller extends EventTarget {
     const tok = d.tok = (d.tok || 0) + 1;
     d.track = track; d.mix = track.mix || null;
     const ov = (Prefs.get('ctlGrids') || {})[track.id];                                   // a tempo you tapped in earlier
-    if (ov) d.mix = { ...(track.mix || {}), bpm: ov.bpm, bar0: ov.bar0, dIn: 0, dOut: 0, ok: 1, tapped: true };
+    if (ov) d.mix = { ...(track.mix || {}), bpm: ov.bpm, bar0: ov.bar0, dIn: 0, dOut: 0, wp: undefined, kl: undefined, ok: 1, tapped: true };
     d.p = { ...DEFAULTS(), vol: d.p.vol };                                               // knobs go back to the middle, the fader stays where it is
     d.applyAll();
     const el = d.el;
@@ -246,7 +246,7 @@ export class Controller extends EventTarget {
     d.brakeOn(false);
     el.src = track.url; el.playbackRate = 1; el.load();
     const m = d.mix;
-    if (m) { const P = 60 / m.bpm, U = (m.mt || 4) * P, c = (m.bar0 + (m.dIn || 0)) % U; d.cue = c < 0 ? c + U : c; }
+    if (m) { const P = 60 / m.bpm, U = (m.mt || 4) * P, c = gridAt(m, 0, d.dur || 1e9).o % U; d.cue = c < 0 ? c + U : c; }
     d.hot = (Prefs.get('ctlCues') || {})[track.id]?.slice(0, 4) || [null, null, null, null];
     while (d.hot.length < 4) d.hot.push(null);
     this.loader.precomputed?.(track);                                                       // peaks, and the detailed waveform
@@ -349,7 +349,7 @@ export class Controller extends EventTarget {
       if (m) { const g = gridAt(m, t, d.dur), k0 = Math.round((t - g.o) / g.P), line = g.o + k0 * g.P; bar0 = line - k0 * (60 / bpm); }
       else bar0 = t;
     }
-    d.mix = { ...(d.mix || m || {}), bpm, bar0, dIn: 0, dOut: 0, ok: 1, tapped: true };
+    d.mix = { ...(d.mix || m || {}), bpm, bar0, dIn: 0, dOut: 0, wp: undefined, kl: undefined, ok: 1, tapped: true };
     const all = { ...(Prefs.get('ctlGrids') || {}) }; all[d.track.id] = { bpm, bar0: Math.round(bar0 * 1000) / 1000 }; Prefs.set('ctlGrids', all);
     this.emit('state');
   }
