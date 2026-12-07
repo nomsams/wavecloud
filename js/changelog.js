@@ -2,6 +2,17 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.12.0', date: '2026-12-07', title: 'Mix lab: see what the Auto-DJ is thinking',
+    items: [
+      'Why this mix: the Mix lab now says which technique the Auto-DJ picked and what led to it (tempo, beat grid, key, intro and outro, voices).',
+      'What happens when: a step by step list, a coloured Stage row over the lanes, and a strip that follows the playhead or your pointer with the volume and bass of both songs, what is moving and what comes next.',
+      'Song maps: both songs from start to end, coloured by what the analysis found (intro, melody, main part or drop, break, outro, singing, drops), with the part used by the mix marked.',
+      'Result row: an estimate of the bass and loudness of the two songs together, with warnings where bass goes missing, the level dips or voices collide.',
+      'Auto-DJ: during the staged hand-over the old song now keeps its bass when the new one has none to give yet, and the bass percentages are what you hear, fader included. In a run over the whole library the estimate now finds the mix itself taking the bass away in 99 of 999 mixes, down from 293.',
+      'Auto-DJ: the bass swap moves a bar or two later when the bass of the new song really comes in there.',
+    ],
+  },
+  {
     v: '3.11.0', date: '2026-12-07', title: 'Mix lab: look at a mix, change it, tell what was wrong',
     items: [
       'New page, the Mix lab (button in the DJ panel, or mixlab.html): the mix the Auto-DJ plans for two songs, drawn as automation lanes, one per knob. Drag points, bend the lines, move or stretch the whole mix, and listen to it.',

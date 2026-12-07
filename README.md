@@ -289,6 +289,11 @@ To stream from a different repo, set `songsDir` in `js/config.js` to its absolut
 
 `mixlab.html` (the **Mix lab** button in the DJ panel) shows the mix the Auto-DJ plans for any two songs and lets you change it:
 
+- **What the Auto-DJ is doing**: the technique it picked and why, a step by step list, a Stage row, and a strip that follows the
+  playhead or your pointer (volume and bass of both songs, what is moving, what comes next).
+- **Song maps** of both songs, coloured by what the analysis found (intro, melody, main part / drop, break, outro, singing, drops).
+- **Result row**: bass and loudness of the two songs together, estimated from the waveform data, with warnings (bass missing,
+  level dip, two basses, voices colliding). It is a guide, not a rendering of the audio.
 - **Automation lanes** for tempo, volume, bass, mid, high, high-pass, low-pass and echo of both songs. Drag points, drag the ring
   between two points to bend the line, double-click to add a point, right-click to delete one or change its shape. Drag a clip by its
   title strip to move it, by its ends to make it shorter or longer (the whole mix, or one lane).
@@ -319,7 +324,7 @@ artwork/waveform/spectrogram · `M` mute · `/` search
 ```
 index.html, embed.html   app + embeddable player
 js/                      app, player (queue, Bass Boost, equalizer, sleep timer, Media Session), loader (cache/preload/decode),
-                         viz + waveform (artwork/waveform/spectrogram), disco, eq, ctl-engine + ctl-ui (DJ controller), local (files from the device), mixlab + mixedit (the Mix lab), pwa
+                         viz + waveform (artwork/waveform/spectrogram), disco, eq, ctl-engine + ctl-ui (DJ controller), local (files from the device), mixlab + mixedit + mixview + mixstory + mixsim (the Mix lab), pwa
                          (install, offline, new-track alerts), spectro-worker, library, store
 css/style.css            mobile first, desktop ≥ 900px
 sw.js, manifest.webmanifest, assets/   PWA

@@ -5,7 +5,9 @@ import { loadLibrary } from './library.js';
 import { decodeWC } from './wcdata.js';
 import { Prefs } from './store.js';
 import { clamp, camelotOf, fmtTime, esc } from './util.js';
-import { planMix, mixCurves, tempoAt, gridOf, gridSrc, fitSaved, harmonyRel, ramp, logLerp } from './automix.js';
+import { planMix, mixCurves, tempoAt, gridOf, gridSrc, fitSaved, ramp, logLerp } from './automix.js';
+import { createView } from './mixview.js';
+import { partsOf, VOICE } from './mixstory.js';
 import { Deck } from './dj.js';
 import { LANES, evalPts, isFlat, editCurves, lanesFrom, normalizeEdit, savedMix, saveMix, setCue, cuesOf, cuedMix, read, write, myGrid, saveGrid, applyMyGrid, analysedMix, tapGrid } from './mixedit.js';
 import { VERSION } from './changelog.js';
@@ -15,13 +17,13 @@ const $$ = (s) => [...document.querySelectorAll(s)];
 const COLOR = { o: '#ff8a3d', n: '#3dc7ee', '': '#b8e062' };
 const TITLE = 13;                                                  // height of the title strip of a clip (px)
 const TAGS = ['bass too early', 'bass too late', 'too short', 'too long', 'starts too early', 'starts too late', 'off beat', 'keys clash', 'voices clash', 'B too loud', 'A too loud', 'energy drops', 'wrong cue point'];
-const NAMES = { blend: 'Blend', drop: 'Drop swap', cut: 'Clean cut', smooth: 'Smooth crossfade', quick: 'Quick mix', fade: 'Plain fade', brake: 'Tape stop' };
 
 const S = {
   tracks: [], A: null, B: null, a: null, b: null, plan: null, layout: null, lanes: null, auto: null, autoLayout: '',
-  view: [-8, 40], sel: null, open: new Set(), history: [], redo: [], cursor: -4, notes: [], rating: '', tags: new Set(), detail: new Map(),
+  view: [-8, 40], hover: null, sel: null, open: new Set(), history: [], redo: [], cursor: -4, notes: [], rating: '', tags: new Set(), detail: new Map(),
 };
 const mute = [false, false], solo = [false, false];
+let view = null;                                                   // what the Auto-DJ is doing, in words and pictures (mixview.js)
 
 // ---------------------------------------------------------------- the time axis: x = bars since the mix started (bars of A)
 const synced = () => !!S.layout.synced;
@@ -98,10 +100,9 @@ function load(fresh = false, keep = false) {
 }
 
 function summary() {
-  const l = S.layout, a = S.a, b = S.b, rel = harmonyRel(a, b), [lo, hi] = extent();
-  const name = S.plan.rec && !S.mine ? 'Staged bass hand-over' : S.plan.slam ? 'Slam' : NAMES[l.type] || l.type;
-  const cam = (m) => (m.keyConf >= 0.5 ? camelotOf(m.key) : '?');
-  $('#summary').innerHTML = `${S.mine ? '<b>Your saved version</b> &middot; ' : ''}<b>${esc(name)}</b> &middot; ${Math.round(hi - lo)} bars (${Math.round((hi - lo) * barSec())} s) &middot; ${Math.round(a.bpm)} &rarr; ${Math.round(b.bpm)} BPM &middot; ${cam(a)} &rarr; ${cam(b)}${rel ? ' (' + esc(rel.label) + ')' : ''}${l.synced ? '' : ' &middot; <b>not beat-matched</b>: ' + esc(S.plan.note || '')}`;
+  const l = S.layout;
+  view.paintPlan();
+  view.tell();
   $('#useMix').disabled = !l.synced;
   $('#useMix').title = l.synced ? 'The Auto-DJ plays this pair the way it looks here' : 'Only beat-matched mixes can be saved for the Auto-DJ. Your feedback still counts.';
   $('#forgetMix').disabled = !savedMix(S.A, S.B);
@@ -122,6 +123,13 @@ function travel(from, to) {
 }
 function changed() { summary(); drawAll(); inspect(); markRows(); }
 const isChanged = (id) => JSON.stringify(S.lanes[id]) !== JSON.stringify(S.auto[id]);
+
+/** the moment the "now" strip talks about: what plays, else where the pointer is, else the cursor */
+const moment = () => S.playX ?? S.hover ?? S.cursor;
+function showMoment() {
+  view.now(moment(), S.playX != null ? 'Playing' : S.hover != null ? 'At the pointer' : 'At the cursor');
+  view.draw(S.playX ?? S.cursor);
+}
 
 // ---------------------------------------------------------------- canvases
 function fit(cv) {
@@ -169,7 +177,6 @@ function drawRuler() {
   g.beginPath(); g.moveTo(c - 5, h); g.lineTo(c + 5, h); g.lineTo(c, h - 8); g.fill();
 }
 
-const SECTION = { i: ['intro', '#6b7a99'], d: ['main', '#c46a3a'], m: ['melody', '#6aa86a'], b: ['break', '#7a68b0'], o: ['outro', '#687488'] };
 function drawWave(side) {
   const A = side === 'A', { g, w, h } = fit($('#wave' + side));
   const m = A ? S.a : S.b, track = A ? S.A : S.B, time = A ? timeA : timeB, barOf = A ? barOfA : barOfB;
@@ -187,14 +194,13 @@ function drawWave(side) {
     }
   } else { g.fillStyle = '#98a0ad'; g.fillText('loading waveform…', 8, mid); }
   // the parts of the song, and where somebody sings
-  const secs = m.secs || [];
-  for (let i = 0; i < secs.length; i++) {
-    const x0 = px(barOf(secs[i][0]), w), x1 = px(barOf(i + 1 < secs.length ? secs[i + 1][0] : dur), w), [label, color] = SECTION[secs[i][1]] || [secs[i][1], '#555'];
+  for (const part of partsOf(m, dur)) {
+    const x0 = px(barOf(part.from), w), x1 = px(barOf(part.to), w);
     if (x1 < 0 || x0 > w) continue;
-    g.fillStyle = color; g.fillRect(x0, h - 12, x1 - x0 - 1, 12);
-    g.fillStyle = '#fff'; g.font = '9px system-ui, sans-serif'; if (x1 - x0 > 34) g.fillText(label, Math.max(x0, 0) + 3, h - 3);
+    g.fillStyle = part.color; g.fillRect(x0, h - 12, x1 - x0 - 1, 12);
+    g.fillStyle = '#fff'; g.font = '9px system-ui, sans-serif'; if (x1 - x0 > 34) g.fillText(part.name, Math.max(x0, 0) + 3, h - 3);
   }
-  if (m.vx) for (let s = 0; s < m.vx.length; s++) if (m.vx.charCodeAt(s) - 48 >= 4) { g.fillStyle = '#e46bff'; g.fillRect(px(barOf(s), w), h - 15, Math.max(1, px(barOf(s + 1), w) - px(barOf(s), w)), 3); }
+  if (m.vx) for (let s = 0; s < m.vx.length; s++) if (m.vx.charCodeAt(s) - 48 >= 4) { g.fillStyle = VOICE; g.fillRect(px(barOf(s), w), h - 15, Math.max(1, px(barOf(s + 1), w) - px(barOf(s), w)), 3); }
   // the beat grid of this song (yellow = beat 1)
   const gr = songGrid(side), U = m.mt || 4, perBeat = (gr.P / (time(1) - time(0))) * (w / (S.view[1] - S.view[0]));
   if (perBeat * U > 14) {
@@ -207,6 +213,14 @@ function drawWave(side) {
   g.fillStyle = 'rgba(0,0,0,.55)';
   g.fillRect(0, 0, Math.max(0, px(barOf(0), w)), h);
   const end = px(barOf(dur), w); if (end < w) g.fillRect(end, 0, w - end, h);
+  // the drops the analysis found
+  for (const t of m.drops || []) {
+    const p = px(barOf(t), w);
+    if (p < -30 || p > w) continue;
+    g.fillStyle = 'rgba(255,255,255,.75)'; g.fillRect(p - 0.5, 16, 1, h - 31);
+    g.beginPath(); g.moveTo(p - 5, 16); g.lineTo(p + 5, 16); g.lineTo(p, 24); g.fill();
+    g.font = '600 9px system-ui, sans-serif'; g.fillText('DROP', p + 6, 24);
+  }
   const cue = A ? m.out : m.intro, own = cuesOf(track)?.[A ? 'out' : 'intro'] != null;
   if (cue != null) flag(g, px(barOf(cue), w), 2, (A ? 'OUT' : 'IN') + (own ? ' (yours)' : ''), own ? '#ffd54a' : COLOR[A ? 'o' : 'n']);
   $('#time' + side).textContent = fmtTime(clamp(time(S.cursor), 0, dur));
@@ -289,6 +303,7 @@ function drawAll() {
   drawRuler(); drawWave('A'); drawWave('B');
   for (const lane of LANES) drawLane(lane);
   head(S.playX ?? S.cursor);
+  showMoment();
 }
 
 function head(x) {
@@ -380,7 +395,8 @@ function wireLane(lane, cv) {
       const k = Math.max(0.1, (to - anchor) / (edge - anchor || 1));
       remap(drag.ids, drag.from, (x) => anchor + (x - anchor) * k);
     }
-    if (drag.ids.length > 1) { drawAll(); } else drawLane(lane);
+    view.tell();                                                    // the story and the estimate follow your hand
+    if (drag.ids.length > 1) { drawAll(); } else { drawLane(lane); showMoment(); }
     inspect();
   });
   const up = () => { if (!drag) return; remember(drag.before); drag = null; changed(); };
@@ -428,7 +444,7 @@ function inspect() {
 // ---------------------------------------------------------------- ruler and waveforms
 function setCursor(x) {
   S.cursor = Math.round(x * 1000) / 1000;
-  if (preview.check) startCheck(preview.check.side, !preview.check.noClicks); else if (preview.playing) play(S.cursor); else { drawRuler(); head(S.cursor); $('#timeA').textContent = fmtTime(Math.max(0, timeA(S.cursor))); $('#timeB').textContent = fmtTime(Math.max(0, timeB(S.cursor))); }
+  if (preview.check) startCheck(preview.check.side, !preview.check.noClicks); else if (preview.playing) play(S.cursor); else { drawRuler(); head(S.cursor); showMoment(); $('#timeA').textContent = fmtTime(Math.max(0, timeA(S.cursor))); $('#timeB').textContent = fmtTime(Math.max(0, timeB(S.cursor))); }
 }
 
 function wireRuler() {
@@ -603,6 +619,7 @@ function tick() {
   b.el.playbackRate = rb * (1 - corr);
   knobs(x, 0.03);
   head(x);
+  view.follow(x);
   $('#timeA').textContent = fmtTime(Math.max(0, timeA(x))); $('#timeB').textContent = fmtTime(Math.max(0, timeB(x)));
   const [, hi] = extent();
   if (x >= hi + 4 || (a.el.ended && b.el.paused)) { if ($('#loop').checked) play(extent()[0] - 4); else stop(); }
@@ -616,7 +633,7 @@ function stop() {
   for (const d of preview.decks) { d.el.pause(); d.echo(false, 0.4); }
   preview.echo = false;
   $('#play').innerHTML = '&#9654; Play';
-  if (S.layout) { head(S.cursor); paintGrids(); }
+  if (S.layout) { head(S.cursor); paintGrids(); showMoment(); }
 }
 
 // ---------------------------------------------------------------- tempo and beat grid
@@ -742,6 +759,7 @@ function checkTick() {
   c.next = k;
   S.playX = sideBar(side)(heard());
   head(S.playX);
+  view.follow(S.playX);
   $('#time' + side).textContent = fmtTime(heard());
 }
 
@@ -751,6 +769,7 @@ const tapButton = (side) => $(`.gridrow[data-side="${side}"] [data-g="tap"]`);
 function tap(side) {
   const i = side === 'A' ? 0 : 1, el = preview.decks[i]?.el, mixing = preview.playing && !preview.check && el && !el.paused;
   tapSide = side;
+  $('#gridBox').open = true;
   if (!mixing && preview.check?.side !== side) { taps[side] = null; startCheck(side, false); return; }
   const now = performance.now(), pos = preview.check ? heard() : el.currentTime, rate = preview.check ? 1 : el.playbackRate;
   let s = taps[side];
@@ -790,6 +809,7 @@ function buildGrids() {
 }
 function paintGrids() {
   if (!S.layout) return;
+  $('#gridSummary').textContent = '· ' + ['A', 'B'].map((side) => side + ' ' + Math.round(sideMix(side).bpm * 100) / 100 + (myGrid(sideTrack(side).id) ? ' (yours)' : '')).join(' · ') + ' BPM';
   for (const row of $$('.gridrow')) {
     const side = row.dataset.side, t = sideTrack(side), own = !!myGrid(t.id), input = row.querySelector('[data-bpm]');
     if (document.activeElement !== input) input.value = Math.round(sideMix(side).bpm * 100) / 100;
@@ -857,7 +877,7 @@ function fill(select, value) {
 const waveform = async (t) => {
   if (S.detail.has(t.id) || !t.dataUrl) return;
   S.detail.set(t.id, null);
-  try { const wc = await decodeWC(await (await fetch(t.dataUrl)).arrayBuffer()); S.detail.set(t.id, wc.detail); if (t === S.A) drawWave('A'); if (t === S.B) drawWave('B'); }
+  try { const wc = await decodeWC(await (await fetch(t.dataUrl)).arrayBuffer()); S.detail.set(t.id, wc.detail); if (t === S.A || t === S.B) { view.tell(); drawAll(); } }
   catch { S.detail.delete(t.id); }
 };
 function pick(A, B) {
@@ -914,8 +934,31 @@ async function start() {
     status('Saved. The Auto-DJ now mixes this pair this way (in this browser).');
   });
   $('#forgetMix').addEventListener('click', () => { saveMix(S.A, S.B, null); load(true); status('Your version is gone: the Auto-DJ plans this pair itself again.'); });
+  view = createView({
+    S, extent, timeA, timeB, barOfA, barOfB, tempoOf, barSec, bStart, fit, px, barAt, grid,
+    curves: (x) => editCurves({ layout: S.layout, lanes: S.lanes }, x),
+    edited: () => LANES.some((l) => isChanged(l.id)) || JSON.stringify(S.layout) !== S.autoLayout,
+    jump: (x) => {
+      const span = S.view[1] - S.view[0];
+      if (x < S.view[0] + span * 0.05 || x > S.view[1] - span * 0.05) S.view = [x - span / 3, x + (2 * span) / 3];
+      setCursor(x);
+      drawAll();
+    },
+  });
   buildGrids();
+  $('#gridBox').open = !!Prefs.get('labGrid');
+  $('#gridBox').addEventListener('toggle', () => { if ($('#gridBox').open !== !!Prefs.get('labGrid')) Prefs.set('labGrid', $('#gridBox').open); });
   wireRuler(); wireWave('A'); wireWave('B');
+  // pointing at the timeline tells what happens there
+  const stageBox = $('#stage'), ghost = $('#hoverline');
+  stageBox.addEventListener('pointermove', (e) => {
+    const cv = $('#ruler'), r = cv.getBoundingClientRect(), p = e.clientX - r.left;
+    S.hover = p >= 0 && p <= r.width && e.pointerType !== 'touch' ? barAt(p, r.width) : null;
+    ghost.style.display = S.hover == null ? 'none' : 'block';
+    ghost.style.left = cv.offsetLeft + p + 'px';
+    if (S.playX == null && !e.buttons) view.now(moment(), S.hover == null ? 'At the cursor' : 'At the pointer');
+  });
+  stageBox.addEventListener('pointerleave', () => { S.hover = null; ghost.style.display = 'none'; if (S.playX == null) view.now(moment(), 'At the cursor'); });
   $('#stage').addEventListener('wheel', (e) => {
     const cv = $('#ruler'), r = cv.getBoundingClientRect(), span = S.view[1] - S.view[0];
     if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoom(e.deltaY > 0 ? 1.15 : 0.87, barAt(clamp(e.clientX - r.left, 0, r.width), r.width)); }
@@ -930,6 +973,7 @@ async function start() {
     else if ((e.key === 'Delete' || e.key === 'Backspace') && S.sel) { e.preventDefault(); $('#delPoint')?.click(); }
   });
   new ResizeObserver(() => drawAll()).observe($('#stage'));
+  new ResizeObserver(() => drawAll()).observe($('#maps'));
   const [ha, hb] = location.hash.slice(1).split('/').map((v) => byId(decodeURIComponent(v || '')));
   if (ha && hb) pick(ha, hb); else randomPair();
   window.__lab = { S, preview };                                     // for tests

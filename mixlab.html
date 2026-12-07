@@ -18,8 +18,20 @@
     <button id="random" title="Another pair that the Auto-DJ can beat-match">Random pair</button>
   </header>
 
-  <p id="summary" class="summary">Loading the library&hellip;</p>
+  <div class="cards">
+    <section class="card plan">
+      <h2><span id="mode" class="mode">&hellip;</span> <span id="summary" class="summary">Loading the library&hellip;</span></h2>
+      <div id="checks" class="checks"></div>
+      <h3>Why the Auto-DJ does this</h3>
+      <ul id="why" class="why"></ul>
+    </section>
+    <section class="card">
+      <h3>Step by step <small>bar &middot; time into the mix &middot; click to go there</small></h3>
+      <ol id="steps" class="steps"></ol>
+    </section>
+  </div>
 
+  <div class="dock">
   <div class="toolbar">
     <button id="play" class="primary" title="Play from the cursor (space)">&#9654; Play</button>
     <button id="fromStart" title="Play from 4 bars before the mix">From the start</button>
@@ -33,12 +45,33 @@
     <button id="undo" title="Ctrl+Z">Undo</button><button id="redo" title="Ctrl+Y">Redo</button>
     <button id="replan" title="Throw away the changes and let the Auto-DJ plan this pair again">Plan again</button>
   </div>
+  <div class="now" aria-label="What is happening">
+    <div class="nowstage"><b id="nowStage">&hellip;</b><span id="nowPos"></span></div>
+    <div class="deck a"><div class="dh"><b class="a">A</b> <span id="nowTimeA"></span> <em id="nowPartA"></em></div>
+      <div class="meter"><span>Volume</span><i><u id="volA"></u></i><s id="volAn"></s></div>
+      <div class="meter"><span>Bass</span><i><u id="lowA"></u></i><s id="lowAn"></s></div></div>
+    <div class="deck b"><div class="dh"><b class="b">B</b> <span id="nowTimeB"></span> <em id="nowPartB"></em></div>
+      <div class="meter"><span>Volume</span><i><u id="volB"></u></i><s id="volBn"></s></div>
+      <div class="meter"><span>Bass</span><i><u id="lowB"></u></i><s id="lowBn"></s></div></div>
+    <div class="nowtext"><span id="nowDoing"></span><span id="nowNext"></span></div>
+  </div>
+  </div>
 
-  <div id="grids" class="grids" aria-label="Tempo and beat grid"></div>
+  <section class="maps" id="maps">
+    <div class="maprow"><b class="a">A</b><canvas id="mapA" data-h="48" title="The whole song A. Click to go there."></canvas></div>
+    <div class="maprow"><b class="b">B</b><canvas id="mapB" data-h="48" title="The whole song B. Click to go there."></canvas></div>
+    <div id="legend" class="legend"></div>
+  </section>
+
+  <details id="gridBox" class="gridbox">
+    <summary>Tempo and beat grid: tap, type or nudge <span id="gridSummary"></span></summary>
+    <div id="grids" class="grids"></div>
+  </details>
 
   <details class="help">
     <summary>How to use it</summary>
     <ul>
+      <li>The strip under the buttons tells what happens <b>at the playhead</b>, or wherever you point on the timeline. <b>Stage</b> is what the mix is doing; <b>Result</b> is an estimate of the sum: bass of A and of B, and a white line for the loudness (middle = unchanged). Red marks are faults of the knobs, amber ones come from the songs.</li>
       <li><b>Lanes</b> are the knobs of the two songs over the mix, in bars. Drag a <b>point</b> to move it. Drag the small <b>ring</b> between two points up or down to bend the line.</li>
       <li><b>Double-click</b> (double-tap) a lane to add a point. <b>Right-click</b> a point to delete it, or a ring to change line / S curve / step. The bar under the lanes does the same.</li>
       <li>Drag the coloured <b>title strip</b> of a clip to move it, its <b>ends</b> to make it shorter or longer. With <i>All lanes together</i> this moves or stretches the whole mix.</li>
@@ -50,6 +83,7 @@
 
   <main id="stage">
     <div class="row"><div class="lab">Bars</div><canvas id="ruler" data-h="36"></canvas></div>
+    <div class="row"><div class="lab">Stage</div><canvas id="stages" data-h="20"></canvas></div>
     <div class="row wave">
       <div class="lab"><b class="a">A</b> <span id="timeA"></span><span class="nudge"><button data-slide="A" data-d="1" title="A one bar earlier">&#9666;</button><button data-slide="A" data-d="-1" title="A one bar later">&#9656;</button><button id="cueResetA" title="Forget your OUT cue for this song">auto cue</button></span></div>
       <canvas id="waveA" data-h="78"></canvas>
@@ -58,7 +92,9 @@
       <div class="lab"><b class="b">B</b> <span id="timeB"></span><span class="nudge"><button data-slide="B" data-d="1" title="B one bar earlier">&#9666;</button><button data-slide="B" data-d="-1" title="B one bar later">&#9656;</button><button id="cueResetB" title="Forget your IN cue for this song">auto cue</button></span></div>
       <canvas id="waveB" data-h="78"></canvas>
     </div>
+    <div class="row"><div class="lab">Result<br><small>estimate</small></div><canvas id="result" data-h="62"></canvas></div>
     <div id="lanes"></div>
+    <div id="hoverline" aria-hidden="true"></div>
     <div id="playhead" aria-hidden="true"></div>
   </main>
 

@@ -136,8 +136,12 @@ function recGains(pl, x) {                                           // amplitud
 function recCurves(pl, x, set) {
   const { X, S2, aF } = pl.rec, t1 = X, t2 = X + S2, t3 = pl.sw, L = pl.L, g = recGains(pl, x), cv = pl.carve || 0, cvH = pl.carveH || 0;
   set('o', 'cf', 1); set('n', 'cf', 1); set('o', 'vol', g.a); set('n', 'vol', g.b);
-  set('n', 'lo', pw(x, [[0, KILL], [0.5 * t1, KILL], [t1, -10.5], [t2, -5.5], [t3, -3], [t3 + 0.12, 0]]));        // B: no bass, 30 %, 55 %, then everything
-  set('o', 'lo', pw(x, [[0, 0], [t1, 0], [t2, aF], [t3, aF], [t3 + 0.12, -18]]));                                    // A: full, 30 %, then (almost) none while it fades out
+  // The percentages of the recipe are what you HEAR of each bass: the bass knob makes up for what the song's fader takes away (up to +2 dB),
+  // otherwise fader and knob stack and the two songs together have far less bass than either had alone.
+  const heard = (want, fader) => Math.min(2, want - 20 * Math.log10(Math.max(fader, 0.05)));
+  set('n', 'lo', x < 0.5 * t1 ? KILL : x < t1 ? pw(x, [[0.5 * t1, KILL], [t1, heard(-10.5, db(-11))]])            // B: no bass, 30 %, 55 %, then everything
+    : x < t3 + 0.35 ? heard(pw(x, [[t1, -10.5], [t2, -5.5], [t3, -3], [t3 + 0.12, 0]]), g.b) : 0);
+  set('o', 'lo', x < t3 ? heard(pw(x, [[0, 0], [t1, 0], [t2, aF]]), g.a) : pw(x, [[t3, heard(aF, db(-9))], [t3 + 0.12, -18]]));   // A: full, steps back to aF, then (almost) none while it fades out
   set('n', 'hp', logLerp(pl.melodic ? 260 : 1000, 20, ramp(x, 0.15 * t1, t2)));                                       // B opens from the highs downwards
   set('n', 'mi', lerp((pl.melodic ? -3 : -9) - 4 * cv, 0, ramp(x, 0, t3)));
   set('o', 'mi', -4 * cv * ramp(x, 0.15 * t3, 0.8 * t3) - 2 * ramp(x, t3, L));
@@ -185,7 +189,8 @@ export function planMix(env, A, B) {
   const quick = !!env.quick;
     const a = cuedMix(A), b = cuedMix(B), { now, dur, rA } = env;                    // (your cue points from the Mix lab on top)
     const full = env.mode === 'full';
-    const base = { A, B, at: performance.now(), quick, synced: false, type: 'fade', harm: null, L: 0, sw: 0 };
+    const why = {};                                                // notes on the decisions, for the Mix lab (js/mixstory.js)
+    const base = { A, B, at: performance.now(), quick, synced: false, type: 'fade', harm: null, L: 0, sw: 0, why };
     const trimB = () => { const la = (a?.loud ?? null) + 20 * Math.log10(env.trimA || 1), lb = b?.loud ?? null; return a?.loud != null && lb != null ? clamp(db(la - lb), 0.5, 2) : 1; };
 
     const plain = (note, allowBrake = false) => {                  // no beat grid to rely on: an equal-power fade with a gentle filter
@@ -206,6 +211,7 @@ export function planMix(env, A, B) {
     const pg = env.pg || null;       // the tempo glide before the mix has started: keep its start tempo
     const tempoA = pg ? pg.T0 : a.bpm * rA, k = Math.round(Math.log2(tempoA / b.bpm)), f2 = Math.pow(2, k), be = b.bpm * f2, ratio = tempoA / be;
     const gA = gridOf(a, 'out', env.now), gB = gridOf(b, 'in', 0);
+    why.ratio = ratio - 1;
     if (Math.abs(ratio - 1) > MAX_RATE_GAP) {
       // Tempos too far apart to match: two beats overlapping for 15 s sound like a mistake. A DJ throws A out in an echo on a phrase line and lets B hit on its first bar.
       const sp = full && env.slam && pairRand(A, B, 'slam') < 0.7 ? slamPlan() : null;
@@ -219,6 +225,7 @@ export function planMix(env, A, B) {
     const common = { synced: true, k, f2, harm, glide: Math.abs(ratio - 1) > 0.004, T0: tempoA, T1: be, gA, gB, trimB: trimB(), note: harm ? harm.label : '', rB: tempoA / be, barA };
     const firstB = Math.ceil(pos(gB, 0) / (4 * UB) - 1e-6) * 4 * UB;   // B's first PHRASE line (4 bars) at or after its start (in B's own beats)
     const trust = Math.min(gridTrust(a), gridTrust(b));
+    why.trust = trust;
     if (trust < 0.35) return plain('no reliable beat grid: long fade');
 
     if (quick) {                                                   // "Next": a short beat-synced blend that starts on the next beat
@@ -244,7 +251,8 @@ export function planMix(env, A, B) {
       }
       return null;
     };
-    if ((aTail !== 'o' || hardClash) && !melt) { const c = tryCut(); if (c) return c; }
+    Object.assign(why, { melt, mism });
+    if ((aTail !== 'o' || hardClash) && !melt) { const c = tryCut(); if (c) { why.cut = hardClash ? 'clash' : 'tail'; return c; } }
 
     // ---- where does the mix start? The swap lands where A's outro starts; B's intro (or its drop) ends at the same moment.
     // How long is the mix? In SECONDS first (a bar lasts 1.4 s at 170 BPM and 2.7 s at 90 BPM, so "8 bars" is a very different thing), then in bars.
@@ -259,7 +267,7 @@ export function planMix(env, A, B) {
     if (clash) TB = Math.min(TB, 12); else if (harm && harm.score < 2.5) TB = Math.min(TB, 24);
     TB = Math.max(8, Math.min(TB, Math.floor(110 / wallBar / 4) * 4));                   // never longer than about 110 s
     let type = full ? 'blend' : 'smooth', sw = Math.max(4, Math.round((TB * (full ? 0.55 : 0.5)) / 4) * 4), Rmax = Math.max(4, TB - sw);
-    let nSwapB = Math.round(pos(gB, b.intro ?? gB.o) / UB) * UB;
+    let nSwapB = Math.round(pos(gB, b.intro ?? gB.o) / UB) * UB, lateBass = 0;
     // an outro meeting a real intro (8 bars or more) is what the staged hand-over below is for: it goes before the drop swap
     const introFirst = (a.tk || 'o') === 'o' && Math.floor(((nSwapB - firstB) * f2) / (4 * U)) * 4 >= 8;
     if (full && !clash && !mism && !introFirst) {
@@ -288,12 +296,19 @@ export function planMix(env, A, B) {
           const n = Math.round(pos(gB, ts) / UB) * UB, sc = win(n) + 0.05 * ((n - nSwapB) / UB);
           if (sc < bestS - 0.25) { bestN = n; bestS = sc; }
         }
+        why.voiceLater = bestN !== nSwapB;
         nSwapB = bestN;
       }
       const introBars = Math.floor(((nSwapB - firstB) * f2) / (4 * U)) * 4;
       const zMax = Math.max(8, Math.floor(Math.min(110, 60 * LF) / wallBar / 4) * 4);
       if (introBars >= 8) sw = Math.min(introBars, zMax);
+      why.introBars = introBars;
       Rmax = clamp(TB - sw, 4, r4(8 * LF));
+    }
+    // The swap belongs where B's bass really comes in. The detected mix-in point is rounded to the phrase grid and can sit a bar or two early.
+    if (b.bl && !b.cued && type !== 'cut') {
+      const bassAt = (n) => bandAt(b, 'bl', gB.o + (n + UB / 2) * gB.P);
+      if (bassAt(nSwapB) < 0.45) for (const k of [1, 2]) if (bassAt(nSwapB + k * UB) >= 0.7 && bassAt(nSwapB + (k + 1) * UB) >= 0.7) { nSwapB += k * UB; lateBass = k; break; }
     }
     const nOut = Math.round(pos(gA, a.out) / U) * U;                                    // A's outro start, on A's own grid (beats)
     const tmin = now + 3.5, endT = dur - 1.0;                                           // time to line the next song up; A must still play when the mix ends
@@ -302,6 +317,7 @@ export function planMix(env, A, B) {
     // bass must be there at that moment, otherwise nobody plays the bass for a few bars. So the blend starts sw bars before the outro (B comes in
     // quietly and filtered under the end of A's main part, which is untouched) and A's outro plays out under B.
     const swapAtOut = type === 'blend' && ((a.ob ?? 1) < 0.5 || recWanted) && (a.tk || 'o') === 'o';
+    Object.assign(why, { recWanted, swapAtOut, lateBass });
     // One layout of the mix: where it starts (a phrase line of A), where the bass swaps, how long A's outro plays out under B. shift moves the start by whole phrases.
     const solve = (swI, RmaxI, shift = 0) => {
       let sw = swI, startN, R;
@@ -335,7 +351,14 @@ export function planMix(env, A, B) {
       let rec = null;
       if (type === 'blend' && full && !clash && !mism && sw >= 8) {
         const S2 = sw >= 12 ? 4 : 2, Y = clamp(Math.round((sw * 0.3) / 2) * 2, 2, 12);
-        if (sw - S2 - Y >= 2) rec = { X: sw - S2 - Y, S2, Y, aF: bIk === 'd' ? -10.5 : -4.5 };    // (B without bass in its intro: A keeps 60 % of its bass)
+        if (sw - S2 - Y >= 2) {
+          // how much bass B really has to give while the hand-over runs: A only steps back by that much (nothing when B's intro has no bass)
+          const X = sw - S2 - Y;
+          let sum = 0;
+          for (let i = X; i < sw; i++) sum += b.bl ? bandAt(b, 'bl', gB.o + (nB0 + ((i + 0.5) * U) / f2) * gB.P) : 1;
+          const give = clamp((sum / (sw - X) - 0.25) / 0.5, 0, 1);
+          rec = { X, S2, Y, aF: Math.round((bIk === 'd' ? -10.5 : -4.5) * give * 10) / 10, give: Math.round(give * 100) / 100 };     // (B with a bass-less intro: A keeps its bass)
+        }
       }
       const secTrim = Number.isFinite(a.lvo) && Number.isFinite(b.lvi) ? Math.round(clamp(0.5 * (a.lvo - b.lvi), -3, 4) * 10) / 10 : 0;
       return { ...base, ...common, type, L, sw, startA, nA0: startN, nB0, cueB, lead: clamp(cueB / (tempoA / be), 0, 1.5), D: L * barA, U, melodic: bIk === 'm' && type === 'blend', pre: preFor(startA, 6), ge: 0.5 * sw,
@@ -363,9 +386,10 @@ export function planMix(env, A, B) {
         }
         if (bestOv > thr && (aTail === 'o' || melt)) {                                    // a clean cut on the phrase line keeps the voices apart
           const c = tryCut();
-          if (c) { const o = score(c); if (o < bestOv - 0.5) { best = c; bestOv = o; } }
+          if (c) { const o = score(c); if (o < bestOv - 0.5) { best = c; bestOv = o; why.cut = 'voices'; } }
         }
       }
+      why.voiceMoved = best !== pl && best.type !== 'cut';
       pl = best;
       pl.vo = Math.round(bestOv * 10) / 10; if (sexes) pl.sexes = true;
       const style = Prefs.get('autoStyle') || 'varied';
