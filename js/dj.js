@@ -460,6 +460,8 @@ export class DJ extends EventTarget {
     const tx = this.tx, { pl, o, n } = tx, p = this.player;
     const ta = o.el.currentTime;                                                                   // the outgoing deck is the clock
     const playing = p.playing;
+    // the outgoing song ran out during the mix (a drawn mix may do that): finish first, or its end would count as "paused" and stop the next song too
+    if (!tx.brake && (tx.forceFinish || o.el.ended)) { this.finish(); return; }
     for (const d of [o, n]) {                                                                      // pause / resume both decks together
       if (d === n && tx.brake && !tx.brake.bOn) continue;                                          // (the next song of a tape stop is still waiting)
       if (!playing && !d.el.paused) d.el.pause();

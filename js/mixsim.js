@@ -78,7 +78,7 @@ export function simulate({ detA, detB, timeA, timeB, curves, from, to, sw = (fro
     const owner = x < sw ? ra : rb;                                   // whose bass should be there now
     out.x.push(x); out.level.push(level); out.bass.push(bass); out.a.push(ba); out.b.push(bb);
     flags.push({
-      gap: owner > 0.55 && bass < 0.5 * owner,
+      gap: owner > 0.55 && bass < 0.5 * owner && !(x >= sw - 1 && x < sw),      // (the last bar before the swap may thin out: the breath before the drop)
       early: x >= sw && rb < 0.3 && ra > 0.55 && bass < 0.35,
       thin: Math.max(ra, rb) < 0.2,
       double: ba > 0.6 && bb > 0.6,

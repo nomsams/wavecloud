@@ -830,7 +830,7 @@ export class Controller extends EventTarget {
     }
     if (a.state !== 'mix') return;
     this.autoCurves(A, B, pl, x, clamp(x / pl.L, 0, 1));
-    if (x >= pl.L) this.autoEnd(A, B);
+    if (x >= pl.L || (x >= pl.sw && A.el.ended)) this.autoEnd(A, B);                       // (a drawn mix may run past the end of A)
   }
   /** the loop of a loop transition: A jumps to the steady piece (a whole number of bars before where it is now, so the beat stays) and loops it */
   autoLoopOn(A, pl) {

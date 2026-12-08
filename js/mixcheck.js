@@ -34,9 +34,9 @@ function changed(pl, c, { env, b, durB, recipeFor }) {
 function moves(pl, a, b) {
   const out = [], add = (c, cost) => out.push({ c, cost });
   const blend = pl.type === 'blend' || pl.type === 'smooth';
-  if (!a.cued) for (const d of [-4, 4, -8, 8]) add({ dA: d }, 0.6 + Math.abs(d) * 0.08 + (d < 0 ? 0.3 : 0));   // (earlier cuts A short)
+  if (!a.cued && !pl.atEnd) for (const d of [-4, 4, -8, 8]) add({ dA: d }, 0.6 + Math.abs(d) * 0.08 + (d < 0 ? 0.3 : 0));   // (earlier cuts A short)
   if (blend && !b.cued) for (const d of [4, -4, 8, -8]) add({ dB: d }, 0.6 + Math.abs(d) * 0.08);
-  if (blend) for (const d of [4, -4]) add({ ds: d }, 0.4 + Math.abs(d) * 0.12);
+  if (blend && !pl.atEnd) for (const d of [4, -4]) add({ ds: d }, 0.4 + Math.abs(d) * 0.12);
   if (!pl.tpl && (pl.type === 'blend' || pl.type === 'drop')) for (const d of [2, 4]) add({ lift: d }, 0.2 + d * 0.1);
   if (pl.rec && pl.rec.aF < 0) add({ keep: true }, 0.3);
   return out;

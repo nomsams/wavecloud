@@ -263,8 +263,10 @@ function drawRuler() {
   g.fillStyle = '#98a0ad'; g.font = '10px system-ui, sans-serif';
   for (let b = Math.ceil(S.view[0] / step) * step; b <= S.view[1]; b += step) g.fillText(String(b), px(b, w) + 2, h - 4);
   flag(g, px(lo, w), 2, 'START', '#b8e062');
-  flag(g, px(S.layout.sw, w), 2, 'SWAP', '#ffd54a');
-  flag(g, px(hi, w), 2, 'END', '#98a0ad', -1);
+  // an END close to the swap: the two flags point away from each other, or END goes a row down when START leaves no room for that
+  const xs = px(S.layout.sw, w), near = px(hi, w) - xs < 66, left = near && xs - px(lo, w) >= 76;
+  flag(g, xs, 2, 'SWAP', '#ffd54a', left ? -1 : 1);
+  flag(g, px(hi, w), near && !left ? 15 : 2, 'END', '#98a0ad', near ? 1 : -1);
   for (const n of S.notes) flag(g, px(n.x, w), 16, '✎', '#ff6fa5');
   g.fillStyle = '#fff'; const c = px(S.cursor, w);
   g.beginPath(); g.moveTo(c - 5, h); g.lineTo(c + 5, h); g.lineTo(c, h - 8); g.fill();

@@ -2,6 +2,16 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.16.0', date: '2026-12-08', title: 'Auto-DJ learns from an example mix: songs that just stop are played to their end',
+    items: [
+      'Many songs have no real outro: they stay loud and then stop. The Auto-DJ now leaves these at their end, with the bass swap on their last bar, instead of 12 to 50 seconds early at a spot where nothing happens.',
+      'The incoming song can be heard from the first bar of a mix (quietly and without bass), not faded up from silence.',
+      'In a plain blend the outgoing song now steps down before the bass swap and is nearly gone when it happens.',
+      'The Mix lab says when a song has no real outro. An outro you cue yourself always counts.',
+      'Fixed: a saved mix that ran past the end of the outgoing song was silently left out by the Auto-DJ. It now plays.',
+    ],
+  },
+  {
     v: '3.15.0', date: '2026-12-08', title: 'Mix lab on the phone: draw curves, pinch to zoom, teach it your mix',
     items: [
       'Play, the two quick listens, Loop, Draw, Undo and zoom now sit in a bar at the bottom of the screen, always within reach. On a phone the timeline comes first.',
