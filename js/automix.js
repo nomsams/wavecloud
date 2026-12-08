@@ -14,6 +14,7 @@ import { gridAt, lockShift } from './gridmap.js';
 import { camelotOf, clamp } from './util.js';
 import { wantsJerk, jerkState } from './jerks.js';
 import { savedMix, cuedMix, editCurves, evalPts, regrid, read } from './mixedit.js';
+import { selfCheck } from './mixcheck.js';
 
 export const KILL = -40;                            // dB: a "killed" band
 const db = (x) => Math.pow(10, x / 20);
@@ -200,8 +201,14 @@ export function overlapStats(pl, a, b) {
    *   x = 0 at the start of the mix (a bar line of A); the bass / drop swap is at x = sw; the mix is over at x = L (bars).
    */
 export function planMix(env, A, B) {
-  const pl = planBase(env, A, B), bars = env.shift ?? read('habit')?.shift ?? 0;
-  return bars && !env.quick && !pl.edit ? nudged(pl, bars, env) : pl;           // (a mix you drew stays where you put it)
+  let pl = planBase(env, A, B);
+  if (env.quick || pl.edit) return pl;                                          // (a mix you drew stays as you drew it)
+  if (env.detA && env.detB && pl.synced) {                                      // with both waveforms at hand the plan is looked over (mixcheck.js)
+    const a = cuedMix(A), b = cuedMix(B), make = { env, b, durB: B.duration || 1e9, recipeFor };
+    pl = selfCheck(pl, env, { a, b, curvesOf: mixCurves, make, key: A.id + '|' + B.id });
+  }
+  const bars = env.shift ?? read('habit')?.shift ?? 0;
+  return bars ? nudged(pl, bars, env) : pl;
 }
 
 /** the plan moved by whole bars of A, as far towards the wish as the song allows */

@@ -144,6 +144,9 @@ export function reasonsOf(pl, a, b, { barSec = 2, settings = {} } = {}) {
   if (pl.vo != null && pl.vo > 1.2) add('Voices', `About ${pl.vo} s of voice over voice could not be avoided.`, 'warn');
   else if (pl.vo > 0.3) add('Voices', `Only a moment of voice over voice (about ${pl.vo} s).`);
   else if (pl.vo != null) add('Voices', pl.sexes ? 'A male and a female voice are kept apart.' : 'No voice over voice expected.', 'good');
+  if (w.check?.did) add('Self-check', `The first plan: ${w.check.found}. So it ${w.check.did}.${w.check.left ? ' Not everything could be fixed.' : ''}`, w.check.left ? 'info' : 'good');
+  else if (w.check?.left) add('Self-check', `Found: ${w.check.found}. No small change made it clearly better, so the plan stays.`, 'warn');
+  else if (w.check) add('Self-check', 'Looked at both waveforms: bass, level and voices are fine as planned.', 'good');
   if (w.habit) add('Your habit', `Moved ${Math.abs(w.habit)} bars ${w.habit < 0 ? 'earlier' : 'later'} than planned, because you want every mix that way. Where the swap and the voices fall was planned for the original spot.`, 'warn');
   const extras = [];
   if (pl.jerk) extras.push('bass jerks around the swap');

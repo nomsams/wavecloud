@@ -321,7 +321,8 @@ export class DJ extends EventTarget {
   /** A transition from the playing song A to the next song B: the shared planner (js/automix.js) fed with the state of the player. */
   makePlan(A, B, { quick = false } = {}) {
     const p = this.player, el = p.audio, pg = this.pg && this.pg.A === A.id && this.pg.B === B.id ? this.pg : null;
-    return planMix({ now: el.currentTime, dur: p.duration || A.duration || 0, rA: el.playbackRate || 1, mode: this.mode, length: this.length, energyOf: (t) => this.energyOf(t), pg, trimA: this.cur?.p.trim || 1, quick, loops: true, slam: true }, A, B);
+    return planMix({ now: el.currentTime, dur: p.duration || A.duration || 0, rA: el.playbackRate || 1, mode: this.mode, length: this.length, energyOf: (t) => this.energyOf(t), pg, trimA: this.cur?.p.trim || 1, quick, loops: true, slam: true,
+      detA: this.loader.wantDetail?.(A), detB: this.loader.wantDetail?.(B) }, A, B);     // both waveforms: the planner checks its own mix
   }
 
   // ---------------------------------------------------------------- the clock
@@ -686,6 +687,7 @@ export class DJ extends EventTarget {
     if (pl.synced && pl.B.mix && pl.A.mix) bits.push(`${Math.round(pl.T0)} → ${Math.round(pl.T1)} BPM${pl.glide ? ' (tempo glides)' : ''}`);
     if (pl.harm) bits.push(`${pl.harm.from} → ${pl.harm.to} ${pl.harm.label}`);
     if (pl.note && !pl.harm) bits.push(pl.note);
+    if (pl.why?.check?.did) bits.push(`self-check: ${pl.why.check.did}`);
     if (tx) bits.push(`mixing now · sync ${Math.abs(this.sync.err * 1000).toFixed(0)} ms`);
     return bits.join(' · ');
   }

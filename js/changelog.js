@@ -2,6 +2,14 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.14.0', date: '2026-12-08', title: 'The Auto-DJ checks its own mix before playing it',
+    items: [
+      'Before a mix, the Auto-DJ now looks at how the two waveforms will sound together. If the bass goes missing, the level sags or two voices meet, it tries another phrase of either song, a later or sooner bass swap or a louder intro, and takes it only if it is clearly better.',
+      'Over all 999 beat-matched pairs in the library, mixes without a warning went from 526 to 761. The warnings come from the same estimate the check uses, so your ears are the real test.',
+      'It works in DJ mode in the player, in the controller and in the Mix lab, where Why it does this tells what was found and changed. Your own cue points are not moved.',
+    ],
+  },
+  {
     v: '3.13.0', date: '2026-12-07', title: 'Mix lab: change the whole mix, your way',
     items: [
       'Move the whole mix earlier or later by any number of bars: buttons, a number you type, Shift with the arrow keys, or drag it on the Stage row or on the song map.',

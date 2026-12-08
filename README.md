@@ -293,6 +293,8 @@ To stream from a different repo, set `songsDir` in `js/config.js` to its absolut
   another part of the new song, switch style. Use the buttons, type it ("mix in 8 bars earlier", "swap later", "clean cut"), drag
   on the Stage row or the song maps, or use the keys (Shift + arrows, [ ], - +, S, /).
 - **Better options**: variations of the mix that the estimate finds fewer faults in.
+- **Self-check**: before a planned mix is played, the Auto-DJ estimates how both waveforms will sound together and, when bass
+  goes missing, the level sags or voices meet, takes another phrase or swap point if that is clearly better (player, controller, lab).
 - **Mix in** (also in the DJ panel): the Auto-DJ starts every mix some bars earlier or later, where the song allows it.
 - **What the Auto-DJ is doing**: the technique it picked and why, a step by step list, a Stage row, and a strip that follows the
   playhead or your pointer (volume and bass of both songs, what is moving, what comes next).

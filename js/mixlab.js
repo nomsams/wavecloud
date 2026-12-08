@@ -44,7 +44,7 @@ const energies = () => S.tracks.map((t) => t.mix.energy);
 function energyOf(t) { const e = energies(), lo = Math.min(...e), hi = Math.max(...e); return ((t.mix?.energy ?? lo) - lo) / (hi - lo || 1); }
 
 function planPair(A, B) {
-  const a = cuedMix(A), env = (now) => ({ now: Math.max(0, now), dur: A.duration, rA: 1, mode: 'full', length: Prefs.get('djLength') || 'normal', energyOf, trimA: 1, loops: false, slam: true, noSaved: true });
+  const a = cuedMix(A), env = (now) => ({ now: Math.max(0, now), dur: A.duration, rA: 1, mode: 'full', length: Prefs.get('djLength') || 'normal', energyOf, trimA: 1, loops: false, slam: true, noSaved: true, detA: S.detail.get(A.id), detB: S.detail.get(B.id) });
   let pl = planMix(env((a.out || A.duration) - 120), A, B);
   if (pl.synced && a.wp) { const near = planMix(env(pl.startA - 20), A, B); if (near.synced) pl = near; }     // a wandering tempo has a local grid: the one near the mix, as in the player
   return pl;
@@ -964,8 +964,13 @@ function fill(select, value) {
 const waveform = async (t) => {
   if (S.detail.has(t.id) || !t.dataUrl) return;
   S.detail.set(t.id, null);
-  try { const wc = await decodeWC(await (await fetch(t.dataUrl)).arrayBuffer()); S.detail.set(t.id, wc.detail); if (t === S.A || t === S.B) { view.tell(); drawAll(); } }
-  catch { S.detail.delete(t.id); }
+  try {
+    const wc = await decodeWC(await (await fetch(t.dataUrl)).arrayBuffer());
+    S.detail.set(t.id, wc.detail);
+    if (t !== S.A && t !== S.B) return;
+    // with both waveforms here the Auto-DJ checks its plan, as the player does (your own changes come back on top)
+    if (S.detail.get(S.A.id) && S.detail.get(S.B.id) && !preview.playing) load(); else { view.tell(); drawAll(); }
+  } catch { S.detail.delete(t.id); }
 };
 function pick(A, B) {
   S.A = A; S.B = B;

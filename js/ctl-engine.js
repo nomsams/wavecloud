@@ -764,7 +764,7 @@ export class Controller extends EventTarget {
   autoPlan(A, B) {
     const dj = this.dj;
     const tr = (d) => ({ ...d.track, mix: d.mix, duration: d.dur });
-    const pl = planMix({ now: A.pos, dur: A.dur, rA: A.el.playbackRate || 1, mode: 'full', length: Prefs.get('djLength') || 'normal', energyOf: (t) => (dj ? dj.energyOf(t) : 0.5), pg: null, trimA: db((A.p.gain - 0.5) * 24), quick: false, loops: true }, tr(A), tr(B));
+    const pl = planMix({ now: A.pos, dur: A.dur, rA: A.el.playbackRate || 1, mode: 'full', length: Prefs.get('djLength') || 'normal', energyOf: (t) => (dj ? dj.energyOf(t) : 0.5), pg: null, trimA: db((A.p.gain - 0.5) * 24), quick: false, loops: true, detA: this.loader.wantDetail?.(A.track), detB: this.loader.wantDetail?.(B.track) }, tr(A), tr(B));
     return pl;
   }
   /** the knobs of a mix: the shared curves (dB, Hz, gains) turned into the positions of this controller's knobs and faders */

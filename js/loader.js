@@ -60,6 +60,17 @@ export class Loader extends EventTarget {
 
   /** the detailed waveform of a track, once its .wcdata has been loaded (null before / when there is none) */
   detail(track) { return this.detailNow.get(track.id) || null; }
+  /** the same, but fetches it when it is not here: null until it has arrived (the DJ asks again with its next plan) */
+  wantDetail(track) {
+    const d = this.detailNow.get(track.id);
+    if (d) return d;
+    this.precomputed(track).then((wc) => {
+      if (!wc?.detail || this.detailNow.has(track.id)) return;
+      this.detailNow.set(track.id, wc.detail);
+      while (this.detailNow.size > 4) this.detailNow.delete(this.detailNow.keys().next().value);
+    });
+    return null;
+  }
 
   // ---------------------------------------------------------------- precomputed data (.wcdata)
   precomputed(track) {
