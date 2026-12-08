@@ -13,7 +13,7 @@ import { createControls } from './mixcontrols.js';
 import * as op from './mixops.js';
 import { stroke, extend, drawn } from './mixdraw.js';
 import { learn, myStyle, forgetStyle } from './mixlearn.js';
-import { Deck } from './dj.js';
+import { Deck, KEYLOCK_DELAY } from './dj.js';
 import { LANES, evalPts, isFlat, editCurves, lanesFrom, normalizeEdit, savedMix, saveMix, setCue, cuesOf, cuedMix, read, write, myGrid, saveGrid, applyMyGrid, analysedMix, tapGrid, pairKey } from './mixedit.js';
 import { VERSION } from './changelog.js';
 
@@ -1185,7 +1185,8 @@ function tap(side) {
   tapSide = side;
   $('#gridBox').open = true;
   if (!mixing && preview.check?.side !== side) { taps[side] = null; startCheck(side, false); return; }
-  const now = performance.now(), pos = preview.check ? heard() : el.currentTime, rate = preview.check ? 1 : el.playbackRate;
+  const now = performance.now(), rate = preview.check ? 1 : el.playbackRate;
+  const pos = preview.check ? heard() : el.currentTime - (preview.decks[i].kl ? KEYLOCK_DELAY * rate : 0);      // (a deck is heard a moment after it plays)
   let s = taps[side];
   if (!s || now - s.last > 2000) s = taps[side] = { ts: [], ps: [], last: now };
   s.ts.push(now); s.ps.push(pos); s.last = now;

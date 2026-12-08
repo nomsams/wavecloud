@@ -12,6 +12,7 @@ import { clamp, toast } from './util.js';
 import { planMix, mixCurves, tempoAt } from './automix.js';
 import { cuedMix, savedStart, myGrid, saveGrid, gridMix, analysedMix, applyMyGrid, tapGrid } from './mixedit.js';
 import { gridAt as gridAtMap } from './gridmap.js';
+import { keylockFor, keylockNode, KEYLOCK_DELAY } from './dj.js';
 
 const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
 const db = (x) => Math.pow(10, x / 20);
@@ -30,6 +31,8 @@ const volGain = (v) => Math.pow(v, 1.8);
 const DEFAULTS = () => ({ gain: 0.5, hi: 0.5, mi: 0.5, lo: 0.5, filt: 0.5, vol: 1, tempo: 0 });
 
 const gridAt = (m, t, dur) => gridAtMap(m, t, dur);
+/** a loop of the Mix lab ({ from, len, beats, n passes }) as a beat loop of a deck */
+const myLoop = (l) => ({ a: l.from, b: l.from + l.len, beats: l.beats, n: 0, times: l.n - 1, auto: true });
 
 class CDeck {
   constructor(eng, i) {
@@ -38,13 +41,16 @@ class CDeck {
     const el = this.el = new Audio();
     el.preload = 'auto'; el.setAttribute('playsinline', ''); el.style.display = 'none';
     try { (document.body || document.documentElement).appendChild(el); } catch { /* ignore */ }
-    try { el.preservesPitch = true; el.webkitPreservesPitch = true; el.mozPreservesPitch = true; } catch { /* old browsers */ }
+    this.kl = null; this.free = false;
+    this.preserve(true);                                              // until our own pitch lock is there, the browser keeps the pitch
+    el.addEventListener('ratechange', () => this.follow());
     const bq = (type, f, q = 0.7) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = f; n.Q.value = q; return n; };
     this.trim = ctx.createGain(); this.hpF = bq('highpass', 20, 0.8); this.lpF = bq('lowpass', 20000, 0.8);
     this.lo = bq('lowshelf', 180); this.mi = bq('peaking', 1100, 0.8); this.hi = bq('highshelf', 4200);
     this.vol = ctx.createGain(); this.xf = ctx.createGain(); this.tap = ctx.createAnalyser(); this.pf = ctx.createGain(); this.pf.gain.value = 0; this.pfl = false;
     this.tap.fftSize = 512; this.tap.smoothingTimeConstant = 0; this.buf = new Float32Array(512);
-    const chain = [ctx.createMediaElementSource(el), this.trim, this.hpF, this.lpF, this.lo, this.mi, this.hi, this.vol, this.xf, eng.bus];
+    const src = ctx.createMediaElementSource(el);
+    const chain = [src, this.trim, this.hpF, this.lpF, this.lo, this.mi, this.hi, this.vol, this.xf, eng.bus];
     for (let k = 0; k < chain.length - 1; k++) chain[k].connect(chain[k + 1]);
     this.vol.connect(this.tap);
     this.hi.connect(this.pf); this.pf.connect(eng.cueBus);
@@ -54,7 +60,21 @@ class CDeck {
     this.hi.connect(snd); snd.connect(dl); dl.connect(tone); tone.connect(fb); fb.connect(dl); tone.connect(ret); ret.connect(eng.bus);
     this.p = DEFAULTS(); this.range = Prefs.get('ctlRange') || RANGES[0];
     this.empty();
+    keylockFor(ctx).then((ok) => { if (ok) this.lockPitch(src); }).catch(() => {});
   }
+  preserve(on) { try { this.el.preservesPitch = on; this.el.webkitPreservesPitch = on; this.el.mozPreservesPitch = on; } catch { /* old browsers */ } }
+  /** the same pitch lock as the player's decks (keylock-worklet.js), between the song and the mixer */
+  lockPitch(src) {
+    let node;
+    try { node = keylockNode(this.eng.ctx); } catch { return; }
+    src.disconnect(this.trim); src.connect(node); node.connect(this.trim);
+    this.kl = node;
+    this.preserve(false);
+    this.follow();
+  }
+  follow() { if (this.kl) this.kl.parameters.get('rate').value = this.free ? 1 : clamp(this.el.playbackRate || 1, 0.5, 2); }
+  /** a tape stop or a scratch: the pitch goes with the speed, like a record */
+  pitchFollows(on) { this.free = on; if (this.kl) this.follow(); else this.preserve(!on); }
   empty() {
     this.track = null; this.mix = null; this.ready = false; this.cue = 0; this.hot = [null, null, null, null]; this.loop = null;
     this.braking = false; this.glide = null; this.wantPlay = false; this.taps = null; this.gridShift = 0; this.leadP = null; this._ls = null; this.sync = false; this.lockRate = 1; this.lockTrim = 0; this.ef = 0; this.bend = 0; this.touch = null; this.hold = 0; this._ct = 0; this._at = 0;
@@ -98,7 +118,7 @@ class CDeck {
   /** tape stop: the pitch falls with the speed */
   brakeOn(on) {
     this.braking = on;
-    try { this.el.preservesPitch = !on; this.el.webkitPreservesPitch = !on; this.el.mozPreservesPitch = !on; } catch { /* old browsers */ }
+    this.pitchFollows(on);
     if (!on) this.updateRate();
   }
   level() {
@@ -367,7 +387,7 @@ export class Controller extends EventTarget {
     const now = performance.now();
     let t = d.taps;
     if (!t || now - t.last > 2000) t = d.taps = { ts: [], ps: [], last: now };
-    t.ts.push(now); t.ps.push(d.pos); t.last = now;
+    t.ts.push(now); t.ps.push(d.pos - (d.kl ? KEYLOCK_DELAY * d.el.playbackRate : 0)); t.last = now;     // (what you hear is a moment behind)
     if (t.ts.length > 12) { t.ts.shift(); t.ps.shift(); }
     const n = t.ts.length;
     if (n < 4) return { n };
@@ -488,7 +508,7 @@ export class Controller extends EventTarget {
     if (!d?.track) return;
     d.touch = { zone, wasPlaying: d.playing, v: 0, lastSeek: 0, rate: d.baseRate };
     d.hold = performance.now() + 1e9;
-    if (zone === 'scratch' && d.playing) d.el.playbackRate = 1;
+    if (zone === 'scratch') { d.pitchFollows(true); if (d.playing) d.el.playbackRate = 1; }
   }
   /** dTheta: radians turned (+ = clockwise = forward), dt seconds */
   jogMove(i, dTheta, dt) {
@@ -516,6 +536,7 @@ export class Controller extends EventTarget {
     if (!tc) return;
     d.touch = null; d.hold = performance.now() + 700;
     if (tc.zone === 'scratch') {
+      if (!d.braking) d.pitchFollows(false);
       d.updateRate();
       if (tc.wasPlaying) d.el.play().catch(() => {}); else d.el.pause();
       this.record(i, 'seek', d.el.currentTime);
@@ -540,7 +561,10 @@ export class Controller extends EventTarget {
       const lp = d.loop;
       if (lp && d.playing) {                                                                // loops: jump back a hair before the end (the seek takes a moment)
         const p = d.el.currentTime, look = 0.02 * d.el.playbackRate;
-        if (p + look >= lp.b) { try { d.el.currentTime = lp.a + (p + look - lp.b); lp.n = (lp.n || 0) + 1; } catch { /* ignore */ } }
+        if (p + look >= lp.b) {
+          if (lp.times != null && (lp.n || 0) >= lp.times) { d.loop = null; this.emit('state'); }             // all its passes are played: the song goes on
+          else { try { d.el.currentTime = lp.a + (p + look - lp.b); lp.n = (lp.n || 0) + 1; if (lp.auto) this.record(d.i, 'seek', d.el.currentTime); } catch { /* ignore */ } }
+        }
       }
       if (d.sync) this.syncTick(d, this.other(d), dt, now);
     }
@@ -764,7 +788,7 @@ export class Controller extends EventTarget {
   autoPlan(A, B) {
     const dj = this.dj;
     const tr = (d) => ({ ...d.track, mix: d.mix, duration: d.dur });
-    const pl = planMix({ now: A.pos, dur: A.dur, rA: A.el.playbackRate || 1, mode: 'full', length: Prefs.get('djLength') || 'normal', energyOf: (t) => (dj ? dj.energyOf(t) : 0.5), pg: null, trimA: db((A.p.gain - 0.5) * 24), quick: false, loops: true, detA: this.loader.wantDetail?.(A.track), detB: this.loader.wantDetail?.(B.track) }, tr(A), tr(B));
+    const pl = planMix({ now: A.pos, dur: A.dur, rA: A.el.playbackRate || 1, mode: 'full', length: Prefs.get('djLength') || 'normal', energyOf: (t) => (dj ? dj.energyOf(t) : 0.5), pg: null, trimA: db((A.p.gain - 0.5) * 24), quick: false, loops: true, savedLoops: true, detA: this.loader.wantDetail?.(A.track), detB: this.loader.wantDetail?.(B.track) }, tr(A), tr(B));
     return pl;
   }
   /** the knobs of a mix: the shared curves (dB, Hz, gains) turned into the positions of this controller's knobs and faders */
@@ -809,11 +833,14 @@ export class Controller extends EventTarget {
       }
       return;
     }
-    // a loop transition keeps A looping a piece of itself: the jumps back are counted, so A's position in the song (and with it the beat B follows) goes on
+    // your loop of A (set in the Mix lab) runs as a beat loop of the deck, with as many jumps back as you asked for
+    const mine = pl.myA;
+    if (mine && !pl.lv && !A.loop && A.pos > mine.from - 1 && A.pos < mine.from + mine.len - 0.05) { A.loop = myLoop(mine); pl.lv = { off: 0, len: mine.len, lp: A.loop, mine: true }; this.emit('state'); }
+    // a loop keeps A repeating a piece of itself: the jumps back are counted, so A's position in the song (and with it the beat B follows) goes on
     const lv = pl.lv, vp = lv ? A.pos + lv.off + (lv.lp.n || 0) * lv.len : A.pos;
     const beatA = lv ? (vp - pl.gA.o) / pl.gA.P : A.beat(), x = ((vp - pl.gA.o) / pl.gA.P - pl.nA0) / (pl.U || 4);
     if (a.state === 'mix' && pl.type === 'loop' && !pl.lv && !pl.lvDone && x >= 0 && x < 0.5) this.autoLoopOn(A, pl);
-    if (lv && !pl.lvDone && x >= pl.sw + 0.7) { if (A.loop === lv.lp) { A.loop = null; this.emit('state'); } pl.lvDone = true; }    // dropped for good
+    if (lv && !lv.mine && !pl.lvDone && x >= pl.sw + 0.7) { if (A.loop === lv.lp) { A.loop = null; this.emit('state'); } pl.lvDone = true; }    // dropped for good
     if (x > -pl.pre && x < pl.L + 1 && pl.glide && !man(A.i, 'tempo')) {                    // the tempo glide: A drifts to the tempo of B before B is heard
       const want = tempoAt(pl, x) / A.mix.bpm, r = A.range < 0.16 ? (this.setRange(A.i, 0.16), 0.16) : A.range;
       const v = clamp((want - 1) / r, -1, 1), rr = A.p.tempo;
@@ -825,6 +852,7 @@ export class Controller extends EventTarget {
       B.sync = true; A.sync = false; this.lockRate(B, A);
       this.seek(B.i, want + 0.05, { quiet: true });
       this.play(B.i, { from: want + 0.05 });
+      if (pl.myB && want < pl.myB.from + pl.myB.len - 0.05) B.loop = myLoop(pl.myB);        // your loop of B: it ends by itself, also after the mix
       a.state = 'mix'; pl.startedB = true; a.manual = new Set();
       this.emit('auto');
     }

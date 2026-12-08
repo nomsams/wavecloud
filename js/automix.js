@@ -493,7 +493,7 @@ function planBase(env, A, B) {
       ed = fitSaved(ed, a, b);
       const l = ed?.layout;
       if (!l) return null;
-      if ((l.loopA || l.loopB) && !env.savedLoops) return null;                          // (only the player's Auto-DJ plays your loops)
+      if ((l.loopA || l.loopB) && !env.savedLoops) return null;                          // (only the Auto-DJs that can loop take such a mix)
       const T0 = a.bpm * rA, barA = l.U * l.gA.P, endA = dur + shiftOf(l.loopA);
       // (A may run out while its fader is still on the way down, as long as it lasts to the swap: after that only B is needed)
       if (Math.abs(T0 / l.T1 - 1) > MAX_RATE_GAP || l.startA < now + 1.5 || l.startA + Math.min(l.L - 0.5, l.sw + 0.25) * barA > endA) return null;

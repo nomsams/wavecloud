@@ -53,9 +53,11 @@ class Ticker {
   stop() { this.worker?.terminate(); this.worker = null; clearInterval(this.timer); this.timer = null; }
 }
 
-/** the pitch lock (keylock-worklet.js), loaded once per audio context; null where the browser cannot run it */
+export const KEYLOCK_DELAY = 0.036;                     // how much later (s) the sound leaves a deck with the pitch lock (the D of the worklet)
+export const keylockNode = (ctx) => new AudioWorkletNode(ctx, 'keylock', { channelCount: 2, channelCountMode: 'explicit', outputChannelCount: [2] });
+/** the pitch lock (keylock-worklet.js), loaded once per audio context; false where the browser cannot run it */
 const keylocks = new WeakMap();
-function keylockFor(ctx) {
+export function keylockFor(ctx) {
   if (!keylocks.has(ctx)) keylocks.set(ctx, ctx.audioWorklet ? ctx.audioWorklet.addModule(new URL('./keylock-worklet.js', import.meta.url)).then(() => true, () => false) : Promise.resolve(false));
   return keylocks.get(ctx);
 }
@@ -90,7 +92,7 @@ export class Deck {
    */
   lockPitch() {
     let node;
-    try { node = new AudioWorkletNode(this.ctx, 'keylock', { channelCount: 2, channelCountMode: 'explicit', outputChannelCount: [2] }); } catch { return; }
+    try { node = keylockNode(this.ctx); } catch { return; }
     this.srcG.disconnect(this.hp); this.srcG.connect(node);
     this.lpG.disconnect(this.hp); this.lpG.connect(node);            // a loop gets the same pitch lock (and the same short delay) as the song
     node.connect(this.hp);

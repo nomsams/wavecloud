@@ -2,6 +2,14 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.18.0', date: '2026-12-08', title: 'DJ controller: cleaner tempo changes and your Mix lab loops',
+    items: [
+      'The controller keeps the pitch the same way the player does, so tempo changes no longer sound out of tune. Scratching and the tape stop still bend the pitch, like a record.',
+      'AUTO on the controller now plays mixes you saved with loops. The loops show on the decks like your own beat loops, and a jump back can now and then leave a very short gap.',
+      'Tap tempo, on the controller and in the Mix lab, allows for the short delay of the pitch keeping.',
+    ],
+  },
+  {
     v: '3.17.0', date: '2026-12-08', title: 'Loops in the Mix lab, cleaner tempo changes, and an Auto-DJ taught by your mixes',
     items: [
       'Fixed: a loop ignored the volume and mute buttons and came in at full volume. This also hit the loop transitions of the Auto-DJ.',
