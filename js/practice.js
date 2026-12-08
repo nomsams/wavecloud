@@ -1,0 +1,22 @@
+// Practice pairs for the Mix lab: pairs that were not among your examples, picked to differ from each other as much as they can (kind of mix,
+// tempo gap, keys, endings, intros, voices, songs whose beat 1 is doubtful), so that every correction teaches something new. [A, B, what it is]
+export const PRACTICE = [
+  ['matrix-neo-top-edit', 'neon-night-ride-crop', 'Blend, both sing, energy goes up. I am unsure where beat 1 of A is.'],
+  ['hardstyle-remix-2', 'abibas-drip-extend', 'Drop swap, B starts with drums, tempos 6 % apart. I am unsure where beat 1 of A is.'],
+  ['under-the-blood-of-jesus-pastor-cover-remix', 'bmw-2', 'Clean cut, A ends in a melody, B starts with drums, keys clash, A sings, energy goes down. I am unsure where beat 1 of A is.'],
+  ['1toinspo-neon-night-ride-x-2to-inspo-neon-night-ride-mashup-edit-remastered-2', 't-fest-feat-rework', 'Blend, tempos 5 % apart, keys clash, B sings, energy goes down. I am unsure where beat 1 of B is.'],
+  ['nam-vse-ravno-1', 'mcmadlad-jahn-mcafee-original-mix', 'Drop swap, B sings.'],
+  ['track-p246ae', 'serebro-malo-tebya', 'Clean cut, tempos 4 % apart, both sing, energy goes up. I am unsure where beat 1 of B is.'],
+  ['dolphin', 'pied-piper', 'Blend, keys clash. I am unsure where beat 1 of A is.'],
+  ['metro-2033', 'neuro-wave-1', 'Blend, keys clash, B sings, energy goes down. I am unsure where beat 1 of B is.'],
+  ['nom-dnb-bootleg-remix', 'she-gets-the-bag-1', 'Blend, B starts with drums, tempos 7 % apart, A sings.'],
+  ['neuro-wave', 'dalonobojshik-1', 'Clean cut, both sing, energy goes down.'],
+  ['under-the-blood-of-jesus-pastor-cover-remix', 'title-we-can-t-be-broken-cover-1', 'Soft crossfade, A ends in a melody, tempos 7 % apart. I am unsure where beat 1 of A is.'],
+  ['outsider-trading-the-pelosi-etf', 'hardstyle-remix', 'Blend, B sings, energy goes up.'],
+  ['jump-up-1', 'matrix-neo-edit', 'Blend, keys clash.'],
+  ['hollyflame-i-m-drowning-feat-nom-dnb-bootleg', 'gogglopoly-complextro', 'Blend, tempos 5 % apart, A sings.'],
+  ['they-called-us-heretics', 'track-57oev4', 'Blend.'],
+  ['matrix-neo', 'track-1yy70mb', 'Blend, B sings.'],
+  ['synth', 'neon-cyber-bear', 'Blend, keys clash, both sing.'],
+  ['hardstyle', 'edit', 'Blend, tempos 6 % apart, keys clash, B sings.'],
+];

@@ -34,7 +34,7 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
   - **Voice**: a rudimentary voiced / unvoiced detector (`voicePass` in `js/dsp.js`: 8 kHz, high-passed, autocorrelation of 80 ms frames, steady synthesizer notes rejected) gives the share of every second that is sung or spoken (`vx`) and the typical pitch of the voice (low / high / unsure, `vc`). The planner (`voiceOverlap` in `js/automix.js`) keeps voices from meeting in a mix and is stricter for a low voice over a high one; it tries other lengths and phrases, a clean cut, and the **loop transition** (the player loops a voice-free piece of the old song from a decoded snippet and drops it on the bass swap; the controller loops by jumping back in the song with its own beat loop, `autoLoopOn` in `js/ctl-engine.js`).
   - **The recipe** (`recCurves` in `js/automix.js`): a blend from A's outro into B's intro is a staged bass hand-over: B comes in without bass and rises in dB, A's bass goes to 30 % while B's goes to ~55 %, A sinks slowly, then B gets 100 % bass and A 0 on a phrase line. `lvi` / `lvo` (level of the first bars / the outro next to the loud parts) set a small level lift for B's intro; the swap avoids sung phrases of A (`vx`).
   - **Where the mix goes** (`loudEnd` in `js/automix.js`): unless you cued an outro, the bass swap sits at the end of A's last loud bar, B is taken from near its start, the tempo has arrived before B is heard and A is gone about a bar after the swap (`goneAt`). These rules come from example mixes made in the Mix lab.
-  - **Pitch lock** (`js/keylock-worklet.js`): a deck plays like a record and an AudioWorklet turns the pitch back, with about one splice a second at a matching spot, because the browser's own time stretch makes chords and bass sound out of tune. Used by the player's Auto-DJ, the Mix lab and the DJ controller; scratches and tape stops let the pitch follow the speed.
+  - **Pitch lock** (`js/keylock-worklet.js`): a deck plays like a record and an AudioWorklet turns the pitch back, with about one splice a second at a matching spot, because the browser's own time stretch makes chords and bass sound out of tune. It spots drum hits on the way in and makes each one leave exactly one delay later, so the splices do not move the kicks. Used by the player's Auto-DJ, the Mix lab and the DJ controller; scratches and tape stops let the pitch follow the speed.
   - **Spectral carving and slam**: the mix info keeps bass / mid / high levels of every bar (`bl`, `bm`, `bh`). `overlapStats` in `js/automix.js` measures how much two songs share the mids and highs over the planned mix; `mixCurves` carves the old song's mids / highs (and thins the new one) by that amount. For tempos beyond +-10 % the player's Auto-DJ does a **slam** (the 'brake' type with `slam`: echo-out on A's phrase line, B hits at its own tempo from its intro).
   - **Song structure**: the build analyses every song into intro / drop / melodic part / break / outro, whether it starts with a melody or
     with bass and drums, and what follows the last drop. Mixing out starts after the last big drop. If that drop falls into a melodic part
@@ -46,7 +46,7 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
     0.001 BPM, separate phase near the start and the end of every song) and the second deck is phase-locked to the first one's beats
     (smoothed PI controller, at most 1.2 % speed trim, none after the swap; the console shows the live error, typically a few ms). Time
     stretching smears kicks, so the glide starts about 6 bars *before* the mix (12 before a cut), while the first song plays alone, and is
-    finished before the next song's kicks arrive: it enters at exactly its own speed. Speed never jumps (at most 1.5 % per second), and a
+    finished before the next song's kicks arrive: it enters at exactly its own speed. When the old song sings or plays a melody in the bars before the mix, the glide is moved there (`tempoWindow` in `js/automix.js`), where a change of tempo is least heard. Speed never jumps (at most 1.5 % per second), and a
     song that is still off its own speed (after a quick *Next*) is back to normal within a few seconds.
   - **Next / lock screen**: *Next* starts a 2-bar synced blend on the next beat and switches the screen and lock-screen info at once.
     The mix clock runs in a worker so it keeps going with the screen off, and phones that only load the metadata of the second deck
@@ -59,7 +59,8 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
   - **The one and the meter**: the beat grid is fitted to the kick drum where the kick is a clear pulse. The downbeat (beat 1 of the bar) is voted
     from the accent of every beat (kick below 130 Hz, snare / clap above 1.5 kHz, on 2 and 4 in 4/4) together with where the music changes; 3/4 is
     detected from the repeat of the accents after 3 and 6 beats against 4 and 8 (4/4 is the default). 3/4 songs get bars of 3 beats everywhere, and a
-    mix between different meters is a soft beat-synced crossfade.
+    mix between different meters is a soft beat-synced crossfade. Where the biggest changes of parts, and the chord and bass notes, clearly point to another
+    beat, that one wins (`barCues` in `js/dsp.js`). This is still a guess on songs without clear changes.
   - **Structure from the coloured waveform**: `computeMix` reads the 100 columns / s detail data (low / mid / high) and finds kicks as low-band
     transients. Bar-level change peaks vote for the phrase phase (which of the 4 bars starts a phrase); bar 0 is moved there and intro, outro, drops,
     breaks and sections snap to the strongest change nearby and onto that 4-bar grid. Mixes are planned in seconds (about 40 s for Normal).
@@ -98,8 +99,9 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
   - **Tempo ratio check** (`tempoAlias` in `js/dsp.js`): the autocorrelation can lock onto a syncopated pattern (176 BPM read as 117). The hits of a
     song fall on the beats, eighths and sixteenths of its real tempo, so the 2:3, 3:4, 4:5 (and inverse) relatives of the estimate are tested and one
     that clusters the hits at least 1.4x better wins. Under 95 BPM with drums as strong halfway between the beats, the count is doubled.
-  - **Kick lock** (`kickLock` in `js/dsp.js`, `kl = [[time, ms]…]`): every beat with a kick is measured again on a 1 ms envelope and the grid is
-    shifted onto the attacks (medians over 48 beats), so two mixed songs do not flam.
+  - **Kick lock** (`kickLock` in `js/dsp.js`, `kl = [[time, ms]…]`): the loudness around the kick beats is averaged on a 1 ms envelope (windows of
+    48 beats) and the grid is shifted onto the steepest rise, so two mixed songs do not flam. The players also compare the real beats of both songs with the plan
+    while they mix (`liveDrift` in `js/automix.js`), except where the beat tracker below jumps around and is only guessing.
   - **Beat tracker for songs that do not keep time** (`beatPath`, `warpPoints`, `tempoSpread` in `js/dsp.js`): the dynamic-programming tracker of
     Ellis (2007) finds the best path of beats through the onset strength, `C(t) = O(t) + max[C(τ) − α·ln²((t−τ)/P)]`, so it may speed up, slow
     down and bridge a breakdown. Where the straight grid fits under 85 % of the song, the path is steady and it collects ≥ 1.3× the onset energy
@@ -296,6 +298,10 @@ To stream from a different repo, set `songsDir` in `js/config.js` to its absolut
   on the Stage row or the song maps, or use the keys (Shift + arrows, [ ], - +, S, /).
 - **Draw and zoom**: a bar at the bottom holds Play, Draw, Undo and zoom. In Draw mode a finger or the mouse draws a lane's curve.
   Pinch, drag the ruler up or down, or turn the wheel over it to zoom.
+- **Fine steps**: hold Shift or Ctrl while dragging a curve, a point, a clip, a cue flag or a waveform and it moves five times slower.
+- **Practice pairs**: 18 pairs of songs (`js/practice.js`) with the mix the Auto-DJ plans. Answer **Good as it is**, **Save my version** (the
+  Auto-DJ then plays that pair your way) or **Skip**, and press **Send results** whenever you like: with the local server they are appended to
+  `feedback/mix-feedback.jsonl`, on the published site they are copied to the clipboard.
 - **Move one song** against the other by beats or bars (audio and knobs together, or only one of them).
 - **Loops**: put the cursor on a spot, choose the song, length and number of passes, press **Loop from the cursor**. The waveform
   repeats and the lanes run on across the passes (`js/mixloop.js`). A saved loop is played by both Auto-DJs: the player's from a decoded buffer (no gap at the seam), the DJ controller's as a beat loop of the deck (it jumps back in the song, like the loop pads).

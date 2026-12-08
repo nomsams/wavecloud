@@ -39,6 +39,14 @@ function trackShift(m, t, dur, role) {
   return wp[wp.length - 1][1];
 }
 
+/** false where the beat tracker jumps within `span` seconds of t: it is guessing there (an intro without drums), or the song was edited */
+export function steadyAt(m, t, span = 8) {
+  const wp = m.wp;
+  if (!wp || wp.length < 2) return true;
+  for (let j = 1; j < wp.length; j++) if (wp[j][0] >= t - span && wp[j - 1][0] <= t + span && Math.abs(wp[j][1] - wp[j - 1][1]) > STEP) return false;
+  return true;
+}
+
 /** the grid {P, o} to use around time t: beats at o + k * P */
 export function gridAt(m, t, dur) {
   return { P: 60 / m.bpm, o: m.bar0 + gridShift(m, t, dur) };

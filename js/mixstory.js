@@ -116,7 +116,7 @@ export function reasonsOf(pl, a, b, { barSec = 2, settings = {} } = {}) {
 
   if (gap != null) {
     if (gap > 0.1) add('Tempo', `${a.bpm.toFixed(1)} and ${b.bpm.toFixed(1)} BPM are ${pct(gap)} % apart. More than 10 % cannot be stretched cleanly, so the beats are not overlapped.`, 'warn');
-    else add('Tempo', `${a.bpm.toFixed(1)} → ${b.bpm.toFixed(1)} BPM (${(gap * 100).toFixed(1)} % apart)${pl.f2 && pl.f2 !== 1 ? ', counted in double / half time' : ''}. ${gap > 0.004 ? 'A glides to B’s tempo before B is heard.' : 'No glide needed.'}`, gap > 0.05 ? 'warn' : 'good');
+    else add('Tempo', `${a.bpm.toFixed(1)} → ${b.bpm.toFixed(1)} BPM (${(gap * 100).toFixed(1)} % apart)${pl.f2 && pl.f2 !== 1 ? ', counted in double / half time' : ''}. ${gap <= 0.004 ? 'No glide needed.' : w.tempo ? 'A changes to B’s tempo ' + (w.tempo.from < 0 ? Math.round(-w.tempo.from) + ' bars before the mix' : 'as the mix starts') + ', where it sings or plays melody: a change of speed is hardly noticed there.' : 'A glides to B’s tempo before B is heard.'}`, gap > 0.05 ? 'warn' : 'good');
   }
   if (w.trust != null) add('Beat grid', w.trust >= 0.7 ? 'Both grids can be trusted: the beats are lined up.' : w.trust >= 0.35 ? 'One grid is shaky. Check it with the click test.' : 'No grid to rely on, so only a plain fade.', w.trust >= 0.7 ? 'good' : 'warn');
   if (pl.harm) add('Key', `${cam(a)} → ${cam(b)}: ${pl.harm.label}.${!pl.synced ? '' : pl.harm.score < 0 ? ' The melodies must not lie on top of each other, so the overlap is kept short.' : pl.harm.score < 2.5 ? ' Not a perfect match: the mix is kept to 24 bars at most.' : ''}`, pl.harm.score < 0 ? 'warn' : pl.harm.score >= 2.5 ? 'good' : 'info');

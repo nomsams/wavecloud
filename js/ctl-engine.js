@@ -9,7 +9,7 @@
 // autopilot can do it. All knob values are normalised: knobs 0..1 (0.5 = centre), faders 0..1, tempo -1..1 (times the range of the fader).
 import { Prefs } from './store.js';
 import { clamp, toast } from './util.js';
-import { planMix, mixCurves, tempoAt } from './automix.js';
+import { planMix, mixCurves, tempoAt, liveDrift } from './automix.js';
 import { cuedMix, savedStart, myGrid, saveGrid, gridMix, analysedMix, applyMyGrid, tapGrid } from './mixedit.js';
 import { gridAt as gridAtMap } from './gridmap.js';
 import { keylockFor, keylockNode, KEYLOCK_DELAY } from './dj.js';
@@ -77,7 +77,7 @@ class CDeck {
   pitchFollows(on) { this.free = on; if (this.kl) this.follow(); else this.preserve(!on); }
   empty() {
     this.track = null; this.mix = null; this.ready = false; this.cue = 0; this.hot = [null, null, null, null]; this.loop = null;
-    this.braking = false; this.glide = null; this.wantPlay = false; this.taps = null; this.gridShift = 0; this.leadP = null; this._ls = null; this.sync = false; this.lockRate = 1; this.lockTrim = 0; this.ef = 0; this.bend = 0; this.touch = null; this.hold = 0; this._ct = 0; this._at = 0;
+    this.braking = false; this.glide = null; this.wantPlay = false; this.taps = null; this.gridShift = 0; this.leadP = null; this._ls = null; this.sync = false; this.goal = null; this.handMoved = false; this.lockRate = 1; this.lockTrim = 0; this.ef = 0; this.bend = 0; this.touch = null; this.hold = 0; this._ct = 0; this._at = 0;
   }
   get dur() { const d = this.el.duration; return Number.isFinite(d) && d > 0 ? d : this.track?.duration || 0; }
   get playing() { return !!this.track && !this.el.paused && !this.el.ended; }
@@ -320,7 +320,7 @@ export class Controller extends EventTarget {
     const to = clamp(t, 0, Math.max(0, (d.dur || 1e9) - 0.05));
     try { d.el.currentTime = to; } catch { /* not seekable yet */ }
     d._ct = to; d._at = performance.now();
-    if (!quiet) this.record(i, 'seek', to);
+    if (!quiet) { this.record(i, 'seek', to); d.handMoved = true; d.goal = null; }       // (a jump of your own: SYNC keeps the beat, wherever you went)
     this.emit('state');
   }
   /** CUE: playing -> back to the cue point and stop; paused on the cue point -> preview while held; elsewhere -> set the cue point here */
@@ -536,6 +536,7 @@ export class Controller extends EventTarget {
     if (!tc) return;
     d.touch = null; d.hold = performance.now() + 700;
     if (tc.zone === 'scratch') {
+      d.handMoved = true; d.goal = null;
       if (!d.braking) d.pitchFollows(false);
       d.updateRate();
       if (tc.wasPlaying) d.el.play().catch(() => {}); else d.el.pause();
@@ -575,10 +576,14 @@ export class Controller extends EventTarget {
     this.lockRate(d, m);
     if (d.playing && m.playing && !d.touch && now > d.hold) {
       const gd = d.grid(), k = Math.round(Math.log2(m.tempo / d.mix.bpm)), q = Math.pow(2, k);
-      const e = (wrap((d.beat() * q) % 1 - (m.beat() % 1)) / q) * gd.P;                      // seconds d is ahead of the beat
+      // seconds d is ahead: during an AUTO mix of the exact place in the song (never just any beat: that can be a beat late), else of the nearest beat
+      const goal = d.goal, e = goal ? goal.e : (wrap((d.beat() * q) % 1 - (m.beat() % 1)) / q) * gd.P, soft = !!goal && goal.quiet;
       d.ef += (e - d.ef) * Math.min(1, dt / 0.35);
-      if (Math.abs(e) > 0.2 && !d.preview) this.alignTo(d, m, true);
-      else d.lockTrim = Math.abs(d.ef) < 0.005 ? 0 : clamp(-0.55 * d.ef, -0.012, 0.012);
+      if (goal && Math.abs(e) > (soft ? 0.09 : 0.2)) {
+        if (!d.el.seeking && now - (d.jumpedAt || 0) > 800) { d.jumpedAt = now; d.ef = 0; this.seek(d.i, d.pos - e + 0.04, { quiet: true }); }
+        d.lockTrim = 0;
+      } else if (!goal && Math.abs(e) > 0.2 && !d.preview) this.alignTo(d, m, true);
+      else d.lockTrim = Math.abs(d.ef) < 0.005 ? 0 : soft ? clamp(-1.2 * d.ef, -0.05, 0.05) : clamp(-0.55 * d.ef, -0.012, 0.012);
     } else d.lockTrim = 0;
     d.updateRate();
   }
@@ -838,7 +843,11 @@ export class Controller extends EventTarget {
     if (mine && !pl.lv && !A.loop && A.pos > mine.from - 1 && A.pos < mine.from + mine.len - 0.05) { A.loop = myLoop(mine); pl.lv = { off: 0, len: mine.len, lp: A.loop, mine: true }; this.emit('state'); }
     // a loop keeps A repeating a piece of itself: the jumps back are counted, so A's position in the song (and with it the beat B follows) goes on
     const lv = pl.lv, vp = lv ? A.pos + lv.off + (lv.lp.n || 0) * lv.len : A.pos;
-    const beatA = lv ? (vp - pl.gA.o) / pl.gA.P : A.beat(), x = ((vp - pl.gA.o) / pl.gA.P - pl.nA0) / (pl.U || 4);
+    const x = ((vp - pl.gA.o) / pl.gA.P - pl.nA0) / (pl.U || 4);
+    const wantB = () => {                                                                   // the place in B that goes with where A is, on the real beats of both
+      const real = (vp - liveDrift(A.mix, pl.gA, 'out', A.pos, A.dur) - pl.gA.o) / pl.gA.P, tb = pl.gB.o + (pl.nB0 + (real - pl.nA0) / pl.f2) * pl.gB.P;
+      return tb + liveDrift(B.mix, pl.gB, 'in', tb, B.dur);
+    };
     if (a.state === 'mix' && pl.type === 'loop' && !pl.lv && !pl.lvDone && x >= 0 && x < 0.5) this.autoLoopOn(A, pl);
     if (lv && !lv.mine && !pl.lvDone && x >= pl.sw + 0.7) { if (A.loop === lv.lp) { A.loop = null; this.emit('state'); } pl.lvDone = true; }    // dropped for good
     if (x > -pl.pre && x < pl.L + 1 && pl.glide && !man(A.i, 'tempo')) {                    // the tempo glide: A drifts to the tempo of B before B is heard
@@ -847,16 +856,20 @@ export class Controller extends EventTarget {
       this.set(A.i, 'tempo', rr + clamp(v - rr, -0.02, 0.02), { src: 'auto' });
     }
     if (a.state === 'cued' && x >= 0) {                                                     // the mix starts: B comes in on A's beat grid
-      const nB = pl.nB0 + (beatA - pl.nA0) / pl.f2, want = pl.gB.o + nB * pl.gB.P;
+      const want = wantB();
       this.autoCurves(A, B, pl, 0, 0);                                                      // (B comes in with its EQ and filter already set)
       B.sync = true; A.sync = false; this.lockRate(B, A);
       this.seek(B.i, want + 0.05, { quiet: true });
       this.play(B.i, { from: want + 0.05 });
-      if (pl.myB && want < pl.myB.from + pl.myB.len - 0.05) B.loop = myLoop(pl.myB);        // your loop of B: it ends by itself, also after the mix
+      pl.lpB = pl.myB && want < pl.myB.from + pl.myB.len - 0.05 ? (B.loop = myLoop(pl.myB)) : null;      // your loop of B: it ends by itself, also after the mix
+      B.handMoved = false; B.goal = null; B.jumpedAt = performance.now();
       a.state = 'mix'; pl.startedB = true; a.manual = new Set();
       this.emit('auto');
     }
     if (a.state !== 'mix') return;
+    // where B has to be (counting the passes of its loop), for SYNC to hold it there. After the swap only B is heard: its speed is left alone.
+    const lpB = pl.lpB, atB = B.pos + (lpB ? (lpB.n || 0) * (lpB.b - lpB.a) : 0);
+    B.goal = B.handMoved || !A.playing ? null : { e: x >= pl.sw + 0.5 ? 0 : atB - wantB(), quiet: x < 1 };
     this.autoCurves(A, B, pl, x, clamp(x / pl.L, 0, 1));
     if (x >= pl.L || (x >= pl.sw && A.el.ended)) this.autoEnd(A, B);                       // (a drawn mix may run past the end of A)
   }
@@ -870,7 +883,7 @@ export class Controller extends EventTarget {
   }
   autoEnd(A, B) {
     const a = this.auto;
-    A.loop = null;
+    A.loop = null; A.goal = null; B.goal = null;
     A.sync = false; B.sync = false; A.brakeOn(false); A.echoSend(0);
     this.set(-1, 'xf', B.i === 1 ? 1 : 0, { src: 'auto' });
     this.pause(A.i); this.unload(A.i);

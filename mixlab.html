@@ -16,7 +16,15 @@
     <button id="swapAB" title="Swap the two songs">&#8644;</button>
     <label class="pick"><b class="b">B</b><select id="songB" aria-label="Song that comes in"></select></label>
     <button id="random" title="Another pair that the Auto-DJ can beat-match">Random pair</button>
+    <button id="practiceBtn" title="Pairs picked to teach the Auto-DJ the most: correct what it plans">Practice pairs</button>
   </header>
+
+  <section id="practice" class="practice" aria-label="Practice pairs" hidden>
+    <div class="line"><b id="pTitle"></b><span id="pDots" class="dots"></span><button id="pPrev" aria-label="Previous pair">&lsaquo;</button><button id="pNext" aria-label="Next pair">&rsaquo;</button><span class="sep"></span><button id="pSend"></button><button id="pClose">Close</button></div>
+    <div class="line"><span id="pWhy"></span> <em id="pState"></em></div>
+    <div class="line"><span class="muted">Listen, change what is wrong, then:</span><button id="pGood">Good as it is</button><button id="pMine" class="primary">Save my version</button><button id="pSkip">Skip this pair</button></div>
+    <textarea id="pText" rows="3" readonly hidden></textarea>
+  </section>
 
   <div class="dock">
   <div class="toolbar">
@@ -119,10 +127,12 @@
   <details class="help">
     <summary>How to use it</summary>
     <ul>
+      <li><b>Practice pairs</b> (top): the Auto-DJ plans a pair you have not shown it yet. Say it is good, change it and press <b>Save my version</b>, or skip it. Pick a verdict or write a comment below if you like. <b>Send results</b> works at any time, finished or not.</li>
       <li><b>Change the whole mix</b> any way you like: the buttons in the first card, the box at the top (&ldquo;8 bars earlier&rdquo;, &ldquo;longer&rdquo;, &ldquo;clean cut&rdquo;), or by dragging. On the <b>Stage</b> row drag the middle to move the mix, an end to make it longer or shorter, the swap line to move the swap. On the <b>song maps</b> drag the MIX box to put the mix somewhere else in A, or to take another part of B.</li>
       <li><b>Draw</b> (bar at the bottom): drag a finger or the mouse across a lane and the line takes that shape, over just the bars you covered. Undo takes it back.</li>
       <li><b>Zoom</b>: pinch with two fingers, drag the ruler up or down, turn the wheel over the ruler, or use &minus; + at the bottom. Swipe sideways on a lane or waveform to scroll.</li>
       <li><b>Move one song</b> against the other with the <b>Move</b> row above the timeline (or type &ldquo;move B 2 bars later&rdquo;): its audio and knobs together, or only one of them.</li>
+      <li><b>Fine moves</b>: hold Shift or Ctrl while dragging a point, a curve, the swap flag or a song: it moves five times finer and nothing snaps.</li>
       <li><b>Keys</b>: space play, D draw, &larr; &rarr; move the cursor, Shift + &larr; &rarr; move the mix, [ ] move the swap, &minus; + shorter or longer, S hear the swap, Home hear the start, / type a request, Ctrl + Z undo.</li>
       <li>The strip under the buttons tells what happens <b>at the playhead</b>, or wherever you point on the timeline. <b>Stage</b> is what the mix is doing; <b>Result</b> is an estimate of the sum: bass of A and of B, and a white line for the loudness (middle = unchanged). Red marks are faults of the knobs, amber ones come from the songs.</li>
       <li><b>Lanes</b> are the knobs of the two songs over the mix, in bars. Drag a <b>point</b> to move it. Drag the small <b>ring</b> between two points up or down to bend the line.</li>

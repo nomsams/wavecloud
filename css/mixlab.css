@@ -215,3 +215,15 @@ button.primary { background: var(--a); border-color: var(--a); color: #1a0d03; f
   #transport .w { display: none; }
   .inspector.empty { display: none; }
 }
+
+/* practice pairs */
+.practice { padding: 8px 14px; background: #232a36; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+.practice em { color: #8fe3a8; font-style: normal; font-size: 12px; }
+.practice textarea { width: 100%; }
+.practice .sep { flex: 1; }
+.dots { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.dots button { width: 14px; height: 14px; padding: 0; border-radius: 50%; }
+.dots button.done { background: #6fd08c; border-color: #6fd08c; }
+.dots button.skip { background: var(--muted); border-color: var(--muted); opacity: .55; }
+.dots button.here { outline: 2px solid var(--text); outline-offset: 1px; }
+@media (max-width: 900px) { body > .practice { order: 0; } }

@@ -5,7 +5,7 @@ import { loadLibrary } from './library.js';
 import { decodeWC } from './wcdata.js';
 import { Prefs } from './store.js';
 import { clamp, camelotOf, fmtTime, esc } from './util.js';
-import { planMix, mixCurves, tempoAt, gridOf, gridSrc, fitSaved, ramp, logLerp } from './automix.js';
+import { planMix, mixCurves, tempoAt, gridOf, gridSrc, fitSaved, ramp, logLerp, liveDrift } from './automix.js';
 import { createView } from './mixview.js';
 import { shiftOf, origTime, loopMix, loopDetail, loopBuffer, wavOf } from './mixloop.js';
 import { partsOf, VOICE } from './mixstory.js';
@@ -13,6 +13,7 @@ import { createControls } from './mixcontrols.js';
 import * as op from './mixops.js';
 import { stroke, extend, drawn } from './mixdraw.js';
 import { learn, myStyle, forgetStyle } from './mixlearn.js';
+import { createPractice } from './mixpractice.js';
 import { Deck, KEYLOCK_DELAY } from './dj.js';
 import { LANES, evalPts, isFlat, editCurves, lanesFrom, normalizeEdit, savedMix, saveMix, setCue, cuesOf, cuedMix, read, write, myGrid, saveGrid, applyMyGrid, analysedMix, tapGrid, pairKey } from './mixedit.js';
 import { VERSION } from './changelog.js';
@@ -58,6 +59,13 @@ const synced = () => !!S.layout.synced;
 const barSec = () => (synced() ? S.layout.U * S.layout.gA.P : S.layout.bar);
 const timeA = (x) => op.timeA(S.layout, x);
 const timeB = (x) => op.timeB(S.layout, x);
+/** where B has to play while the mix is previewed: on the real beats of both songs, like the Auto-DJ does it */
+function wantPreviewB(x) {
+  const l = S.layout;
+  if (!l.synced) return timeB(x);
+  const ta = timeA(x), real = x - liveDrift(S.A.mix, l.gA, 'out', ta, S.A.duration) / (l.U * l.gA.P), tb = timeB(real);
+  return tb + liveDrift(S.B.mix, l.gB, 'in', tb, S.B.duration);
+}
 const barOfA = (t) => op.barOfA(S.layout, t);
 const barOfB = (t) => op.barOfB(S.layout, t);
 const tempoOf = (x) => (synced() ? evalPts(S.lanes.tempo, x) : S.a.bpm);
@@ -464,7 +472,14 @@ function head(x) {
 
 // ---------------------------------------------------------------- editing
 const snapStep = () => Number($('#snap').value);
-const snapped = (x, ev) => { const s = ev?.shiftKey ? 0 : snapStep(); return s ? Math.round(x / s) * s : Math.round(x * 100) / 100; };
+/** Shift or Ctrl held: fine movement (five times finer, and nothing snaps) */
+const isFine = (ev) => !!(ev && (ev.shiftKey || ev.ctrlKey || ev.metaKey));
+const snapped = (x, ev) => { const fine = isFine(ev), s = fine ? 0 : snapStep(); return s ? Math.round(x / s) * s : Math.round(x * (fine ? 1000 : 100)) / (fine ? 1000 : 100); };
+/** where a drag is: it goes with the pointer, but five times slower while Shift or Ctrl is held (pressed or let go at any moment) */
+function steady(ev, x = ev.clientX, y = ev.clientY) {
+  let lx = ev.clientX, ly = ev.clientY;
+  return (e) => { const k = isFine(e) ? 0.2 : 1; x += (e.clientX - lx) * k; y += (e.clientY - ly) * k; lx = e.clientX; ly = e.clientY; return { x, y }; };
+}
 
 /** the lanes a move or stretch of `lane` acts on */
 const group = (lane) => {
@@ -568,7 +583,7 @@ function wireLane(lane, cv) {
       cv.setPointerCapture(ev.pointerId);
       const [lo, hi] = extent(), s = stroke(Math.max(1 / 32, ((S.view[1] - S.view[0]) / r.width) * 2));
       S.sel = null;
-      drag = { what: 'draw', s, base: clone(S.lanes[lane.id]), before: snap(), opts: { snap: snapStep(), edges: [lo, S.layout.sw, hi] } };
+      drag = { what: 'draw', s, base: clone(S.lanes[lane.id]), before: snap(), opts: { snap: isFine(ev) ? 0 : snapStep(), edges: [lo, S.layout.sw, hi] }, follow: steady(ev) };
       extend(s, ...at2(ev, r));
       gesture = cancel;
       return;
@@ -583,7 +598,9 @@ function wireLane(lane, cv) {
     const ids = at.what === 'point' || at.what === 'ring' ? [lane.id] : group(lane);
     // the end you grab moves, the other end stays: of everything that moves with it
     const own = S.lanes[lane.id], e0 = own[0].x, e1 = own[own.length - 1].x, [m0, m1] = ids.length > 1 ? op.extentOf(Object.fromEntries(ids.map((id) => [id, S.lanes[id]]))) : [e0, e1];
-    drag = { ...at, ids, e0, e1, m0, m1, before: snap(), from: clone({ lanes: S.lanes, layout: S.layout }) };
+    // a point is taken where it is (it does not jump to the pointer), everything else where you touched it
+    const x0 = at.what === 'point' ? r.left + px(own[at.i].x, r.width) : ev.clientX, y0 = at.what === 'point' ? r.top + yOf(lane, own[at.i].v, r.height) : ev.clientY;
+    drag = { ...at, ids, e0, e1, m0, m1, x0, before: snap(), from: clone({ lanes: S.lanes, layout: S.layout }), follow: steady(ev, x0, y0) };
     gesture = cancel;
     if (at.what === 'point') S.sel = { lane: lane.id, i: at.i };
     if (at.what === 'ring') S.sel = { lane: lane.id, i: at.i, seg: true };
@@ -591,7 +608,7 @@ function wireLane(lane, cv) {
   });
   cv.addEventListener('pointermove', (ev) => {
     if (!drag) { cv.style.cursor = S.open.has(lane.id) && !S.draw ? { point: 'move', ring: 'ns-resize', move: 'grab', left: 'ew-resize', right: 'ew-resize' }[hit(lane, cv, ev).what] || 'default' : ''; return; }
-    const r = cv.getBoundingClientRect(), mx = ev.clientX - r.left, my = ev.clientY - r.top;
+    const r = cv.getBoundingClientRect();
     if (drag.what === 'pan') {
       if (Math.abs(ev.clientX - drag.cx) > 6) drag.moved = true;
       if (!drag.moved) return;
@@ -602,30 +619,32 @@ function wireLane(lane, cv) {
     }
     if (drag.what === 'draw') {
       const all = ev.getCoalescedEvents?.() || [];
-      for (const e of all.length ? all : [ev]) extend(drag.s, ...at2(e, r));
-      const [x, v] = at2(ev, r);
+      let at = null;
+      for (const e of all.length ? all : [ev]) { const p = drag.follow(e); at = [barAt(e.clientX - r.left, r.width), vOf(lane, p.y - r.top, r.height)]; extend(drag.s, ...at); }
+      const [x, v] = at;
       bubble(ev, `${lane.label} ${show(lane, v)} · ${barName(x)}`);
       live(() => { if (!drag) return; const d = drawn(drag.base, drag.s, lane, drag.opts); S.lanes[lane.id] = d ? d.pts : drag.base; drawLane(lane); });
       return;
     }
-    const pts = S.lanes[lane.id], from = drag.from.lanes[lane.id];
+    const pts = S.lanes[lane.id], from = drag.from.lanes[lane.id], at = drag.follow(ev), vx = at.x - r.left, vy = at.y - r.top, fine = isFine(ev) ? ' · fine' : '';
     if (drag.what === 'point') {
       const lo = drag.i ? from[drag.i - 1].x : -64, hi = drag.i + 1 < from.length ? from[drag.i + 1].x : 256;
-      pts[drag.i].x = clamp(snapped(barAt(mx, r.width), ev), lo, hi);
-      const v = vOf(lane, my, r.height);
+      drag.sideways ||= Math.abs(at.x - drag.x0) > (isFine(ev) ? 0.8 : 4);            // straight up or down leaves its bar alone
+      pts[drag.i].x = drag.sideways ? clamp(snapped(barAt(vx, r.width), ev), lo, hi) : from[drag.i].x;
+      const v = vOf(lane, vy, r.height);
       pts[drag.i].v = lane.k === 'echo' ? (v > 0.5 ? 1 : 0) : Math.round((lane.max > 1 && Math.abs(v - 1) < 0.03 ? 1 : v) * 1000) / 1000;
-      bubble(ev, `${show(lane, pts[drag.i].v)} · ${barName(pts[drag.i].x)}`);
+      bubble(ev, `${show(lane, pts[drag.i].v)} · ${fine ? 'bar ' + pts[drag.i].x.toFixed(3) : barName(pts[drag.i].x)}${fine}`);
     } else if (drag.what === 'ring') {
       const up = from[drag.i + 1].v > from[drag.i].v ? 1 : -1;
       pts[drag.i].s = 'c';
-      pts[drag.i].c = Math.round(clamp((from[drag.i].s === 'c' ? from[drag.i].c : 0) + ((my - drag.my) / 70) * up, -1, 1) * 100) / 100;
+      pts[drag.i].c = Math.round(clamp((from[drag.i].s === 'c' ? from[drag.i].c : 0) + ((vy - drag.my) / 70) * up, -1, 1) * 100) / 100;
     } else if (drag.what === 'move') {
-      const d = snapped(barAt(mx, r.width) - drag.x, ev);
+      const d = snapped(barAt(vx, r.width) - drag.x, ev);
       remap(drag.ids, drag.from, (x) => x + d);
-      bubble(ev, `${d > 0 ? '+' : ''}${Math.round(d * 100) / 100} bars`);
+      bubble(ev, `${d > 0 ? '+' : ''}${fine ? d.toFixed(3) : Math.round(d * 100) / 100} bars${fine}`);
     } else {
       const right = drag.what === 'right', anchor = right ? drag.m0 : drag.m1, edge = right ? drag.e1 : drag.e0;
-      const to = snapped(edge + barAt(mx, r.width) - drag.x, ev);
+      const to = snapped(edge + barAt(vx, r.width) - drag.x, ev);
       const k = Math.max(0.1, (to - anchor) / (edge - anchor || 1));
       remap(drag.ids, drag.from, (x) => anchor + (x - anchor) * k);
     }
@@ -697,21 +716,21 @@ function wireRuler() {
     const r = cv.getBoundingClientRect(), mx = ev.clientX - r.left, w = r.width;
     const onSwap = Math.abs(mx - px(S.layout.sw, w) - 16) < 20 && ev.clientY - r.top < 16;
     if (gesture) return;
-    drag = { mx, my: ev.clientY, view: [...S.view], at: barAt(mx, w), swap: onSwap, before: snap(), moved: false, axis: '' };
+    drag = { mx, my: ev.clientY, view: [...S.view], at: barAt(mx, w), swap: onSwap, before: snap(), moved: false, axis: '', follow: steady(ev) };
     cv.setPointerCapture(ev.pointerId);
     gesture = { cancel: () => { if (drag?.swap) { const v = JSON.parse(drag.before); S.layout = v.layout; S.lanes = v.lanes; } drag = null; gesture = null; noFrame(); drawAll(); } };
   });
   cv.addEventListener('pointermove', (ev) => {
     if (!drag) return;
     const r = cv.getBoundingClientRect(), mx = ev.clientX - r.left, w = r.width;
-    const dy = ev.clientY - drag.my;
+    const dy = ev.clientY - drag.my, fx = drag.follow(ev).x - r.left;
     if (!drag.moved && Math.hypot(mx - drag.mx, dy) > 6) { drag.moved = true; drag.axis = Math.abs(mx - drag.mx) >= Math.abs(dy) ? 'x' : 'y'; }
     if (!drag.moved) return;
     if (drag.axis === 'y' && !drag.swap) {
       const was = drag.view[1] - drag.view[0], span = clamp(was * Math.exp(dy / 90), 2, 260), f = (drag.at - drag.view[0]) / was;
       S.view = [drag.at - span * f, drag.at + span * (1 - f)];
     } else if (drag.swap) {                                                  // the knobs move with the flag
-      const was = JSON.parse(drag.before), to = snapped(barAt(mx, w) - 16 / (w / (S.view[1] - S.view[0])), ev), r2 = op.moveSwap(was, to - was.layout.sw);
+      const was = JSON.parse(drag.before), to = snapped(barAt(fx, w) - 16 / (w / (S.view[1] - S.view[0])), ev), r2 = op.moveSwap(was, to - was.layout.sw);
       S.layout = r2.edit ? r2.edit.layout : was.layout; S.lanes = r2.edit ? r2.edit.lanes : was.lanes;
       view.tell();
     } else { const d = ((mx - drag.mx) / w) * (drag.view[1] - drag.view[0]); S.view = [drag.view[0] - d, drag.view[1] - d]; }
@@ -756,13 +775,13 @@ function wireWave(side) {
     const r = cv.getBoundingClientRect(), mx = ev.clientX - r.left, w = r.width, m = A ? S.a : S.b;
     if (gesture) return;
     const cue = A ? m.out : m.intro, held = onCue(ev.clientX, ev.clientY, r);
-    drag = { mx, w, cue: held, pan: !held && ev.pointerType === 'touch', view: [...S.view], before: snap(), from: clone(S.layout), t: cue };
+    drag = { mx, w, cue: held, pan: !held && ev.pointerType === 'touch', view: [...S.view], before: snap(), from: clone(S.layout), t: cue, follow: steady(ev) };
     cv.setPointerCapture(ev.pointerId);
     gesture = { cancel: () => { if (drag && !drag.pan) { S.layout = drag.from; S.a = cuedMix(S.A); S.b = cuedMix(S.B); } drag = null; gesture = null; noFrame(); drawAll(); } };
   });
   cv.addEventListener('pointermove', (ev) => {
     if (!drag) return;
-    const mx = ev.clientX - cv.getBoundingClientRect().left, bars = ((mx - drag.mx) / drag.w) * (S.view[1] - S.view[0]);
+    const left = cv.getBoundingClientRect().left, mx = ev.clientX - left, bars = ((drag.follow(ev).x - left - drag.mx) / drag.w) * (S.view[1] - S.view[0]);
     if (drag.pan) {
       const d = ((mx - drag.mx) / drag.w) * (drag.view[1] - drag.view[0]);
       S.view = [drag.view[0] - d, drag.view[1] - d];
@@ -775,7 +794,8 @@ function wireWave(side) {
       drawWave(side);
     } else {
       S.layout = clone(drag.from);
-      slide(side, Math.round(bars / (snapStep() || 0.25)) * (snapStep() || 0.25));
+      const step = isFine(ev) ? 1 / S.layout.U : snapStep() || 0.25;                      // (fine: beat by beat)
+      slide(side, Math.round(bars / step) * step);
       drawWave(side);
     }
   });
@@ -948,14 +968,18 @@ function tick() {
   preview.last = now;
   const x = a.el.ended || a.el.paused ? barOfB(b.el.currentTime) : barOfA(a.el.currentTime);
   S.playX = x;
-  const [ra, rb] = rates(x), want = timeB(x);
+  const [ra, rb] = rates(x), want = wantPreviewB(x);
   if (b.el.paused && x >= bStart() && want >= 0 && want < S.B.duration - 1 && !b.el.seeking) { b.el.currentTime = want + 0.05; b.el.play().catch(() => {}); }
   a.el.playbackRate = ra;
   let corr = 0;
   if (synced() && !b.el.paused && !a.el.paused && !b.el.seeking && b.el.readyState >= 3 && x < S.layout.sw + 0.5) {   // B stays locked to A's beats
     const e = b.el.currentTime - want;
     if (Math.abs(e) > 0.3) b.el.currentTime = Math.max(0, want + 0.03);
-    else { preview.ef += (e - preview.ef) * Math.min(1, dt / 0.4); preview.I = clamp(preview.I + preview.ef * dt, -0.12, 0.12); corr = Math.abs(preview.ef) < 0.006 ? 0 : clamp(0.6 * preview.ef + 0.12 * preview.I, -0.012, 0.012); }
+    else {
+      preview.ef += (e - preview.ef) * Math.min(1, dt / 0.4);
+      if (x < 1) { preview.I = 0; corr = Math.abs(preview.ef) < 0.004 ? 0 : clamp(1.2 * preview.ef, -0.05, 0.05); }       // B is hardly heard yet: on the beat quickly
+      else { preview.I = clamp(preview.I + preview.ef * dt, -0.12, 0.12); corr = Math.abs(preview.ef) < 0.006 ? 0 : clamp(0.6 * preview.ef + 0.12 * preview.I, -0.012, 0.012); }
+    }
   }
   b.el.playbackRate = rb * (1 - corr);
   knobs(x, 0.03);
@@ -1282,6 +1306,19 @@ async function copyMix() {
 }
 
 const onThisComputer = () => ['localhost', '127.0.0.1'].includes(location.hostname);
+
+/** a practice answer: what the Auto-DJ planned and what you made of it, small enough to paste (its own lanes can be planned again) */
+function practiceRecord() {
+  const r = record(), r3 = (v) => (typeof v === 'number' ? Math.round(v * 1000) / 1000 : v);
+  const slim = (l) => l && Object.fromEntries(['type', 'synced', 'startA', 'cueB', 'nA0', 'nB0', 'sw', 'L', 'U', 'f2', 'loopA', 'loopB'].filter((k) => l[k] != null).map((k) => [k, r3(l[k])]));
+  const lanes = {};
+  for (const [id, v] of Object.entries(r.edited)) lanes[id] = v.yours.map((p) => [r3(p.x), r3(p.v), r3(p.c), p.s]);
+  return {
+    when: r.when, version: r.version, A: { id: S.A.id, bpm: S.a.bpm, bar0: S.a.bar0 }, B: { id: S.B.id, bpm: S.b.bpm, bar0: S.b.bar0 },
+    plan: r.plan, auto: slim(JSON.parse(S.autoLayout)), yours: slim(S.layout), lanes, extent: extent().map(r3),
+    rating: r.rating, tags: r.tags, comment: r.comment, notes: r.notes, cues: r.cues, grid: r.grid,
+  };
+}
 async function saveFeedback() {
   const r = record();
   if (!r.rating && !r.tags.length && !r.comment && !r.notes.length && !Object.keys(r.edited).length && !r.autoLayout && !r.cues.A && !r.cues.B && !r.grid.A && !r.grid.B) { status('Nothing to save yet: pick a verdict, write something or change a lane.'); return; }
@@ -1387,6 +1424,21 @@ async function start() {
   $('#notes').addEventListener('click', (e) => { const i = e.target.dataset.del; if (i != null) { S.notes.splice(+i, 1); paintVerdict(); drawRuler(); } });
   $('#saveFeedback').addEventListener('click', saveFeedback);
   $('#export').addEventListener('click', exportAll);
+  const practice = createPractice({
+    track: byId, current: () => [S.RA?.id, S.RB?.id], show: pick, local: onThisComputer, record: practiceRecord,
+    same: () => !differs() && !S.rating && !S.tags.size && !S.notes.length && !$('#comment').value.trim() && !myGrid(S.A.id) && !myGrid(S.B.id),
+    keepMine: () => {
+      if (!S.layout.synced || !differs()) return true;                                  // (a verdict or a grid alone is an answer too)
+      if (loopTooEarly()) return false;
+      saveMix(S.A, S.B, normalizeEdit({ v: 1, saved: new Date().toISOString(), layout: clone(S.layout), lanes: clone(S.lanes) }));
+      return true;
+    },
+    post: async (r) => {
+      if (!onThisComputer()) return false;
+      try { return (await fetch('__feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(r) })).ok; } catch { return false; }
+    },
+    say: (text, ok) => tell(text, ok),
+  });
   $('#useMix').addEventListener('click', () => {
     if (loopTooEarly()) return;
     const edit = normalizeEdit({ v: 1, saved: new Date().toISOString(), layout: clone(S.layout), lanes: clone(S.lanes) });
@@ -1451,7 +1503,7 @@ async function start() {
   new ResizeObserver(() => drawAll()).observe($('#stage'));
   new ResizeObserver(() => drawAll()).observe($('#maps'));
   const [ha, hb] = location.hash.slice(1).split('/').map((v) => byId(decodeURIComponent(v || '')));
-  if (ha && hb) pick(ha, hb); else randomPair();
+  if (practice.resume()) { /* back at the practice pair you were on */ } else if (ha && hb) pick(ha, hb); else randomPair();
   window.__lab = { S, preview, extent };                                     // for tests
 }
 

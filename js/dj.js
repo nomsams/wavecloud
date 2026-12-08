@@ -24,7 +24,7 @@ import { Prefs } from './store.js';
 import { read, write } from './mixedit.js';
 import { shiftOf, loopBuffer } from './mixloop.js';
 import { camelotOf, clamp, toast } from './util.js';
-import { planMix, mixCurves, harmonyRel, camelotRelation, tempoAt, ramp, logLerp, MAX_RATE_GAP } from './automix.js';
+import { planMix, mixCurves, harmonyRel, camelotRelation, tempoAt, ramp, logLerp, MAX_RATE_GAP, liveDrift } from './automix.js';
 export { camelotRelation, harmonyRel };
 
 const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
@@ -399,7 +399,7 @@ export class DJ extends EventTarget {
     if (pl.synced && pl.glide && !pl.quick && pl.pre > 0 && this.cur && !this.cur.rateManual) {      // the tempo glide starts BEFORE the mix, while A plays alone
       const xp = ((ta - pl.gA.o) / pl.gA.P - pl.nA0) / (pl.U || 4);
       if (xp >= -pl.pre && xp < 0) {
-        if (!this.pg || this.pg.A !== A.id || this.pg.B !== B.id) this.pg = { A: A.id, B: B.id, T0: pl.T0, pre: pl.pre };
+        if (!this.pg || this.pg.A !== A.id || this.pg.B !== B.id) this.pg = { A: A.id, B: B.id, T0: pl.T0, pre: pl.pre, ge: pl.ge };
         p.audio.playbackRate = Math.round((tempoAt(pl, xp) / A.mix.bpm) * 10000) / 10000;
         this.ramp = null; this.preOn = true; period = Math.min(period, 100);
       }
@@ -574,8 +574,9 @@ export class DJ extends EventTarget {
 
   /** Media time (s) where song B should be, given where A is: it follows from the beats, whatever the speeds are. */
   wantB(pl, ta) {
-    const beatsA = (ta - pl.gA.o) / pl.gA.P, nB = pl.nB0 + (beatsA - pl.nA0) / pl.f2;
-    return pl.gB.o + nB * pl.gB.P;
+    const beatsA = (ta - liveDrift(pl.A.mix, pl.gA, 'out', ta, pl.A.duration) - pl.gA.o) / pl.gA.P, nB = pl.nB0 + (beatsA - pl.nA0) / pl.f2;
+    const tb = pl.gB.o + nB * pl.gB.P;
+    return tb + liveDrift(pl.B.mix, pl.gB, 'in', tb, pl.B.duration);
   }
 
   /** One step of a running transition (every 50 ms). */
@@ -663,8 +664,13 @@ export class DJ extends EventTarget {
         tx.lastSeek = now; tx.I = 0; tx.ef = 0;
       } else {
         tx.ef += (e - tx.ef) * Math.min(1, dt / 0.4);                                              // the clock readings are a little jittery: smooth them
-        tx.I = clamp(tx.I + tx.ef * dt, -0.12, 0.12);
-        corr = !lockOn || Math.abs(tx.ef) < 0.006 ? 0 : clamp(0.6 * tx.ef + 0.12 * tx.I, -0.012, 0.012);   // P + I; at most 1.2 % speed change, none for errors under 6 ms
+        if (x < 1 && n.p.cf * n.p.vol < 0.25) {                                                     // B is still hardly heard: put it on the beat quickly
+          tx.I = 0;
+          corr = Math.abs(tx.ef) < 0.004 ? 0 : clamp(1.2 * tx.ef, -0.05, 0.05);
+        } else {
+          tx.I = clamp(tx.I + tx.ef * dt, -0.12, 0.12);
+          corr = !lockOn || Math.abs(tx.ef) < 0.006 ? 0 : clamp(0.6 * tx.ef + 0.12 * tx.I, -0.012, 0.012);   // P + I; at most 1.2 % speed change, none for errors under 6 ms
+        }
       }
     } else this.sync = { err: this.sync.err, T, x };
     if (!n.rateManual) nel.playbackRate = Math.round((T / pl.T1) * (1 - corr) * 10000) / 10000;    // B's speed: T / (B's tempo next to A's)

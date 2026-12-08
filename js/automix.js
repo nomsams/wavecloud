@@ -10,7 +10,7 @@
 //                        { o: {...}, n: {...}, echo } with cf (channel crossfade gain), vol, lo / mi / hi (dB), hp / lp (Hz) for the song that leaves (o) and
 //                        the one that comes (n); only the keys that the technique moves are present.
 import { Prefs } from './store.js';
-import { gridAt, lockShift } from './gridmap.js';
+import { gridAt, gridShift, steadyAt, lockShift } from './gridmap.js';
 import { camelotOf, clamp } from './util.js';
 import { wantsJerk, jerkState } from './jerks.js';
 import { savedMix, cuedMix, cuesOf, editCurves, evalPts, regrid, read } from './mixedit.js';
@@ -34,6 +34,15 @@ export const tempoAt = (pl, x) => (pl.edit?.lanes.tempo?.length ? evalPts(pl.edi
 export const gridTrust = (m) => (m.wp && m.wp.length >= 3 ? Math.max(m.ok ?? 0, 0.7) : m.ok ?? 0.7);
 export const gridOf = (m, role, t) => (t != null && m.wp ? gridAt(m, t, 0)
   : { P: 60 / m.bpm, o: m.bar0 + (role === 'out' ? m.dOut || 0 : m.dIn || 0) + lockShift(m, t ?? (role === 'out' ? m.out : m.intro) ?? 0) });
+/**
+ * How far the real beats of a song sit from the plan's straight grid g around time t: the kicks drift a few ms through a song, and some songs
+ * wander or were edited (warp points). Playback follows it, so the kicks meet where they really are and not only where the mix starts.
+ */
+export function liveDrift(m, g, role, t, dur) {
+  if (m.tapped || !steadyAt(m, t)) return 0;                               // a grid you set by hand is taken as it is; where the beat tracker jumps, the plan's grid is held
+  const d = gridShift(m, t, dur, role) - (g.o - m.bar0);
+  return d - Math.round(d / g.P) * g.P;
+}
 /** what a layout remembers of a song's grid, to notice later that it was corrected */
 export const gridSrc = (m) => [m.bpm, m.bar0, m.tapped ? 1 : 0];
 /** a saved mix on the grids the songs have now: as it is, moved onto a corrected grid, or null when a tempo changed too much */
@@ -243,6 +252,7 @@ function nudged(pl, bars, env) {
     if (pl.synced) {
       out.nA0 = pl.nA0 + k * (pl.U || m.mt || 4);
       out.pre = Math.min(pl.pre || 0, Math.max(0, (startA - env.now - 1) / bar));
+      if (out.pre < (pl.pre || 0)) out.ge = Math.max(pl.ge, 4 - out.pre);
       delete out.vo;                                                            // (what was said about voices was about the planned spot)
     }
     out.why = { ...pl.why, habit: k };
@@ -311,6 +321,28 @@ function planBase(env, A, B) {
     // ---- the structure of both songs decides the technique
     const aTail = a.tk || 'o', bIk = b.ik || 'd', melt = aTail === 'm' && bIk === 'm';
     const preFor = (startA, n) => (pg ? pg.pre : Math.max(0, Math.min(n, (startA - now) / barA - 0.5)));
+    // WHEN does the tempo change? A change of speed is hardly noticed under singing or a melody, and clearly heard on bare drums. So A is searched,
+    // from up to 24 bars before the mix to its start, for a stretch that sings or plays melody. It is over when B comes in, so the beats are steady.
+    const tempoWindow = (startA, sw) => {
+      if (pg) return { pre: pg.pre, ge: pg.ge };
+      const pre = preFor(startA, 8), plain = { pre, ge: geFor(pre, sw) };
+      if (!a.secs || Math.abs(ratio - 1) <= 0.004) return plain;
+      const kindAt = (t) => { let kd = 'i'; for (const [ts, v] of a.secs) if (ts <= t) kd = v; return kd; };
+      const tune = (i) => {                                       // how much bar i (counted from the start of the mix) sings or plays a tune, 0..1
+        const t = startA + i * barA, kd = kindAt(t + 0.5 * barA);
+        return Math.max(kd === 'm' || kd === 'b' || ((kd === 'o' || kd === 'i') && (a.tk === 'm' || kd === 'i')) ? 1 : 0, a.vx ? Math.min(1, 2.5 * vMean(a, t, t + barA)) : 0);
+      };
+      const mean = (from, to) => { let s = 0, n = 0; for (let i = Math.floor(from); i < Math.ceil(to); i++, n++) s += tune(i); return n ? s / n : 0; };
+      const n = Math.round(clamp(150 * Math.abs(ratio - 1), 4, 8)), room = Math.max(0, Math.floor((startA - now) / barA - 0.5));
+      let best = null;
+      for (let ge = 0; ge - n >= -Math.min(24, room); ge--) {
+        const s = mean(ge - n, ge), score = s + 0.012 * ge;                  // (as near the mix as it can be)
+        if (!best || score > best.score) best = { score, s, pre: n - ge, ge };
+      }
+      if (!best || best.s < 0.5 || best.s < mean(-plain.pre, Math.max(plain.ge, 1 - plain.pre)) + 0.2) return plain;
+      return { pre: best.pre, ge: best.ge, tune: Math.round(best.s * 100) / 100 };
+    };
+    const withTempo = (pl) => { const w = tempoWindow(pl.startA, pl.sw); if (w.tune) pl.why = { ...pl.why, tempo: { from: -w.pre, to: w.ge } }; return Object.assign(pl, { pre: w.pre, ge: w.ge }); };
     // two songs in clashing keys must not play their melodies / bass lines on top of each other: a clean cut on the phrase line, B's build-up filtered
     const hardClash = !!harm && harm.score <= -1.5 && Math.min(a.keyConf ?? 0, b.keyConf ?? 0) >= 0.6 && !mism && env.mode === 'full';
     const tryCut = () => {                                         // the last drop ends in a melodic part (or the song just ends): there are no bars to blend into -> CUT
@@ -320,8 +352,7 @@ function planBase(env, A, B) {
       while (gA.o + sN * gA.P < now + 3.5) sN += U;
       if (sN + swc * U + U <= (dur - (late == null ? 1.0 : 0.3) - gA.o) / gA.P) {
         const nB0c = Math.max(nSw - (swc * U) / f2, firstB), cueBc = gB.o + nB0c * gB.P, sA = gA.o + sN * gA.P;
-        const pre = preFor(sA, 8);
-        return { ...base, ...common, type: 'cut', atEnd: late != null, note: hardClash && aTail === 'o' ? 'clean cut (' + common.note + ')' : common.note, L: swc + 1, sw: swc, startA: sA, nA0: sN, nB0: nB0c, cueB: cueBc, lead: clamp(cueBc / (tempoA / be), 0, 1.5), D: (swc + 1) * barA, pre, ge: geFor(pre, swc), echo: (Prefs.get('autoStyle') || 'varied') === 'smooth' ? 0 : 'cut' };
+        return withTempo({ ...base, ...common, type: 'cut', atEnd: late != null, note: hardClash && aTail === 'o' ? 'clean cut (' + common.note + ')' : common.note, L: swc + 1, sw: swc, startA: sA, nA0: sN, nB0: nB0c, cueB: cueBc, lead: clamp(cueBc / (tempoA / be), 0, 1.5), D: (swc + 1) * barA, echo: (Prefs.get('autoStyle') || 'varied') === 'smooth' ? 0 : 'cut' });
       }
       return null;
     };
@@ -441,11 +472,10 @@ function planBase(env, A, B) {
       const tpl = style && (type === 'blend' || type === 'drop') ? style : null;
       const rec = !tpl && type === 'blend' && full && !clash && !mism && sw >= 8 ? recipeFor(b, sw, { gB, nB0, U, f2 }) : null;
       const secTrim = Number.isFinite(a.lvo) && Number.isFinite(b.lvi) ? Math.round(clamp(0.5 * (a.lvo - b.lvi), -3, 4) * 10) / 10 : 0;
-      const pre = preFor(startA, 8);
-      const made = { ...base, ...common, type, atEnd: atEnd && late != null, L, sw, startA, nA0: startN, nB0, cueB, lead: clamp(cueB / (tempoA / be), 0, 1.5), D: L * barA, U, melodic: bIk === 'm' && type === 'blend', pre, ge: geFor(pre, sw),
+      const made = { ...base, ...common, type, atEnd: atEnd && late != null, L, sw, startA, nA0: startN, nB0, cueB, lead: clamp(cueB / (tempoA / be), 0, 1.5), D: L * barA, U, melodic: bIk === 'm' && type === 'blend',
         rec, secTrim, jerk: !rec && U === 4 && !mism && wantsJerk(Prefs.get('autoStyle') || 'varied', type, sw, clash || bIk === 'm', env.energyOf(B) - env.energyOf(A)), pat: Math.floor(Math.random() * 3), echo: type === 'blend' && (Prefs.get('autoStyle') || 'varied') !== 'smooth' && Math.random() < 0.4 ? 'end' : 0 };
       // your style decides every knob, the echo too; the planner still decides where the mix starts and where the swap falls
-      return tpl ? { ...made, tpl, secTrim: 0, jerk: false, melodic: false, echo: tpl.lanes.echoA.some((p) => p.v > 0.5) ? 'edit' : 0 } : made;
+      return withTempo(tpl ? { ...made, tpl, secTrim: 0, jerk: false, melodic: false, echo: tpl.lanes.echoA.some((p) => p.v > 0.5) ? 'edit' : 0 } : made);
     };
     let pl = solve(sw, Rmax);
     if (!pl) return plain('song too short to mix');
@@ -547,7 +577,7 @@ function planBase(env, A, B) {
       }
       if (!ls) return null;
       const nB0 = nSw - (swL * U) / f2, cueB = gB.o + nB0 * gB.P, startA = gA.o + sN * gA.P, L = swL + 2;
-      return { ...base, ...common, type: 'loop', loop: ls, L, sw: swL, startA, nA0: sN, nB0, cueB, lead: clamp(cueB / (tempoA / be), 0, 1.5), D: L * barA, U, melodic: false, pre: preFor(startA, 8), ge: geFor(preFor(startA, 8), swL), jerk: false, pat: 0, echo: (Prefs.get('autoStyle') || 'varied') === 'smooth' ? 0 : 'cut', note: 'loop' + (common.note ? ' · ' + common.note : '') };
+      return withTempo({ ...base, ...common, type: 'loop', loop: ls, L, sw: swL, startA, nA0: sN, nB0, cueB, lead: clamp(cueB / (tempoA / be), 0, 1.5), D: L * barA, U, melodic: false, jerk: false, pat: 0, echo: (Prefs.get('autoStyle') || 'varied') === 'smooth' ? 0 : 'cut', note: 'loop' + (common.note ? ' · ' + common.note : '') });
     }
 }
 

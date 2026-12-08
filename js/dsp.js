@@ -780,44 +780,56 @@ export function voicePass(x, sr) {
 
 /**
  * The last few milliseconds of the beat grid. The fitted grid is worked out on frames 11 ms apart and can sit tens of ms beside the kick
- * drum; two songs mixed with such errors flam. Here every beat that carries a kick is measured again on a 1 ms envelope: the attack is where
- * the level jumps most RELATIVE to just before it. Medians over windows of 48 beats give [[time, ms]...] = how much later (+) the attacks
- * come than the grid; null when the grid is already within a few ms (or there are no kicks to measure).
+ * drum; two songs mixed with such errors flam. Here the loudness (1 ms steps, in dB-like log) is averaged over the beats that carry a kick,
+ * 48 beats at a time: one hit measured alone is noise (a tail, a pickup, a vocal), the average of 48 shows exactly where they all begin, and
+ * the steepest rise of it is the beat. Gives [[time, ms]...] = how much later (+) the hits come than the grid; null when the grid is already
+ * within a few ms (or there is no clear hit to measure).
  */
 export function kickLock(x, sr, g) {
   if (!g.bpm) return null;
-  const P = 60 / g.bpm, dur = x.length / sr, n = Math.floor(dur * 1000), env = new Float32Array(n), low = new Float32Array(n);
+  const P = 60 / g.bpm, dur = x.length / sr, n = Math.floor(dur * 1000), lev = new Float32Array(n), low = new Float32Array(n);
   const a = 1 - Math.exp((-2 * Math.PI * 150) / sr);
   let l1 = 0, l2 = 0, lowPeak = 0;
   for (let i = 0, k = 0; k < n; k++) {
-    const end = Math.min(x.length, Math.floor(((k + 1) * sr) / 1000));
-    let m = 0, ml = 0;
-    for (; i < end; i++) { const v = x[i]; l1 += a * (v - l1); l2 += a * (l1 - l2); if (v > m) m = v; else if (-v > m) m = -v; if (l2 > ml) ml = l2; else if (-l2 > ml) ml = -l2; }
-    env[k] = m; low[k] = ml; if (ml > lowPeak) lowPeak = ml;
+    const end = Math.min(x.length, Math.floor(((k + 1) * sr) / 1000)), from = i;
+    let sum = 0, ml = 0;
+    for (; i < end; i++) { const v = x[i]; l1 += a * (v - l1); l2 += a * (l1 - l2); sum += v < 0 ? -v : v; if (l2 > ml) ml = l2; else if (-l2 > ml) ml = -l2; }
+    lev[k] = Math.log(sum / Math.max(1, i - from) + 0.02); low[k] = ml; if (ml > lowPeak) lowPeak = ml;
   }
-  const m = { wp: g.wp, dIn: g.dIn, dOut: g.dOut }, hits = [];                          // [beat number, offset in ms]
-  for (let b = 0, t = ((g.beatOffset % P) + P) % P; t < dur; b++, t += P) {
+  const m = { wp: g.wp, dIn: g.dIn, dOut: g.dOut }, t0 = ((g.beatOffset % P) + P) % P, kicks = [];      // [beat number, its place in ms]
+  const REACH = 70, W = REACH + 30;
+  for (let b = 0, t = t0; t < dur; b++, t += P) {
     const c = Math.round((t + gridShift(m, t, dur)) * 1000);
-    if (c < 100 || c + 110 >= n) continue;
+    if (c < W || c + W >= n) continue;
     let hi = 0, lo = Infinity;                                                         // does the bass jump here? (a kick, not a hat)
     for (let d = -70; d < 100; d++) if (low[c + d] > hi) hi = low[c + d];
     for (let d = -90; d < 0; d++) if (low[c + d] < lo) lo = low[c + d];
-    if (!(hi - lo > 0.22 * lowPeak)) continue;
-    let best = 0, at = 0;
-    for (let d = -60; d <= 60; d++) {
-      const i = c + d, after = (env[i] + env[i + 1] + env[i + 2]) / 3, before = (env[i - 8] + env[i - 5] + env[i - 2]) / 3;
-      const v = (after - before) * Math.log((after + 0.01) / (before + 0.01));
-      if (v > best) { best = v; at = d; }
-    }
-    if (best > 0) hits.push([b, at, t]);
+    if (hi - lo > 0.22 * lowPeak) kicks.push([b, c]);
   }
   const med = (v) => { const s = [...v].sort((p, q) => p - q), h = s.length >> 1; return s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2; };
-  const raw = [], beats = Math.floor(dur / P), t0 = ((g.beatOffset % P) + P) % P;
+  const raw = [], beats = Math.floor(dur / P), avg = new Float64Array(2 * W + 1), sm = new Float64Array(2 * W + 1);
+  // the rise of the averaged loudness of some beats: where it is steepest; near = prefer the stage of a two-stage hit (a click, then the boom) that is there
+  const hitOf = (w, near) => {
+    for (let d = -W; d <= W; d++) { let s = 0; for (const [, at] of w) s += lev[at + d]; avg[d + W] = s / w.length; }
+    let min = Infinity, max = -Infinity;
+    for (let i = 0; i <= 2 * W; i++) { let s = 0, k = 0; for (let j = Math.max(0, i - 3); j <= Math.min(2 * W, i + 3); j++) { s += avg[j]; k++; } sm[i] = s / k; min = Math.min(min, sm[i]); max = Math.max(max, sm[i]); }
+    const rise = (d) => sm[d + W + 5] - sm[d + W - 5];
+    let best = 0, at = 0;
+    for (let d = -REACH; d <= REACH; d++) if (rise(d) > best) { best = rise(d); at = d; }
+    const sharp = best / Math.max(1e-9, max - min), clear = max - min >= 0.12 && sharp >= 0.3;
+    if (near != null) {
+      let dist = Math.abs(at - near);
+      for (let d = -REACH + 1; d < REACH; d++) if (rise(d) >= 0.55 * best && rise(d) >= rise(d - 1) && rise(d) >= rise(d + 1) && Math.abs(d - near) < Math.min(dist, 25)) { at = d; dist = Math.abs(d - near); }
+    }
+    return { at, sharp, clear };
+  };
+  const whole = kicks.length >= 10 ? hitOf(kicks) : null, near = whole?.clear ? whole.at : null;       // the same stage all through the song
   for (let c = 8; c < beats; c += 16) {
-    const w = hits.filter((h) => Math.abs(h[0] - c) <= 24).map((h) => h[1]);
+    const w = kicks.filter((k) => Math.abs(k[0] - c) <= 24);
     if (w.length < 10) continue;
-    const v = med(w);
-    if (Math.abs(v) <= 50 && med(w.map((d) => Math.abs(d - v))) <= 12) raw.push([t0 + c * P, v]);   // scattered attacks say nothing
+    const h = hitOf(w, near);
+    // a slow swell says nothing, and a vague window far from the rest of the song has most likely found something else
+    if (h.clear && (near == null || h.sharp >= 0.45 || Math.abs(h.at - near) <= 30)) raw.push([t0 + c * P, h.at]);
   }
   if (!raw.length) return null;
   const pts = raw.map(([t, v], i) => [Math.round(t * 10) / 10, Math.round(med([raw[Math.max(0, i - 1)][1], v, raw[Math.min(raw.length - 1, i + 1)][1]]))]);
@@ -829,10 +841,71 @@ export function kickLock(x, sr, g) {
   return out;
 }
 
+/**
+ * A second opinion on "which beat is the ONE", from the notes: chords and bass notes change on bar lines, and new sections (other notes, other
+ * drums) begin on them. For every beat the pitch classes of the whole range and of the bass plus how hard kick, snare and hats hit are noted.
+ * phC = on which beat of four the chords change most, phS = on which beat the biggest section changes of the song begin. Both are shares of
+ * beats k % 4 of the grid beatOffset + k * 60/bpm. ph3 = how well the same section changes fit one beat of three (a waltz).
+ */
+export function barCues(x, sr, g) {
+  if (!g.bpm) return null;
+  const P = 60 / g.bpm, dur = x.length / sr, t0 = ((g.beatOffset % P) + P) % P, n = Math.floor((dur - t0) / P) - 1;
+  if (n < 48) return null;
+  const N = 1 << Math.round(Math.log2(sr * 0.18)), f = makeFFT(N), m = { wp: g.wp, dIn: g.dIn, dOut: g.dOut, kl: g.kl };
+  const first = Math.max(2, Math.ceil((40 * N) / sr)), last = Math.min(N / 2, Math.floor((2000 * N) / sr)), pc = new Int8Array(last);
+  for (let b = first; b < last; b++) pc[b] = ((Math.round(12 * Math.log2((b * sr) / N / 440)) + 69) % 12 + 12) % 12;
+  // loudness of bass, snare range and hats in 5 ms steps
+  const hop = Math.round(sr / 200), nh = Math.floor(x.length / hop), env = [new Float32Array(nh), new Float32Array(nh), new Float32Array(nh)];
+  const k = [130, 1500, 5000, 7000].map((hz) => 1 - Math.exp((-2 * Math.PI * Math.min(hz, sr * 0.45)) / sr));
+  const z = new Float64Array(8);
+  for (let h = 0, i = 0; h < nh; h++) {
+    let a = 0, b = 0, c = 0;
+    for (const end = i + hop; i < end; i++) {
+      const v = x[i];
+      z[0] += k[0] * (v - z[0]); z[1] += k[0] * (z[0] - z[1]);
+      z[2] += k[1] * (v - z[2]); z[3] += k[1] * (z[2] - z[3]);
+      z[4] += k[2] * (v - z[4]); z[5] += k[2] * (z[4] - z[5]);
+      z[6] += k[3] * (v - z[6]); z[7] += k[3] * (z[6] - z[7]);
+      const s = z[5] - z[3], t = v - z[7];
+      a += z[1] * z[1]; b += s * s; c += t * t;
+    }
+    env[0][h] = Math.sqrt(a / hop); env[1][h] = Math.sqrt(b / hop); env[2][h] = Math.sqrt(c / hop);
+  }
+  const jump = (e, at) => { const c = Math.round(at * 200); let hi = 0, lo = 0, q = 0; for (let i = c - 6; i <= c + 10; i++) hi = Math.max(hi, e[i] || 0); for (let i = c - 24; i < c - 6; i++) { lo += e[i] || 0; q++; } return Math.max(0, hi - lo / q); };
+  const chroma = [], bass = [], drum = [];
+  for (let j = 0; j < n; j++) {
+    const t = t0 + j * P + gridShift(m, t0 + j * P, dur), c = new Float64Array(12), b = new Float64Array(12);
+    for (const off of [0.02, 0.5 * P]) {
+      f.run(x, Math.round((t + off) * sr));
+      for (let q = first; q < last; q++) { const mag = Math.hypot(f.re[q], f.im[q]); (q * sr < 220 * N ? b : c)[pc[q]] += mag; }
+    }
+    chroma.push(c); bass.push(b); drum.push([jump(env[0], t), jump(env[1], t), jump(env[2], t)]);
+  }
+  const unit = (v) => { let s = 0; for (const y of v) s += y * y; s = Math.sqrt(s) || 1; return Array.from(v, (y) => y / s); };
+  const loud = [0, 1, 2].map((i) => drum.map((d) => d[i]).sort((p, q) => p - q)[Math.floor(n * 0.9)] || 1);
+  const V = chroma.map((c, j) => [...unit(c).map((v) => 1.2 * v), ...unit(bass[j]), ...drum[j].map((d, i) => (i ? 1 : 1.2) * Math.min(1.5, d / loud[i]))]);
+  const share = (a) => { const s = a.reduce((p, q) => p + q, 0) || 1; return a.map((v) => Math.round((v / s) * 1000) / 1000); };
+  // chord changes: how different the notes of the bar before and after every beat are
+  const sum = (rows, a, b) => { const o = new Float64Array(12); for (let i = a; i < b; i++) for (let q = 0; q < 12; q++) o[q] += rows[i][q]; return unit(o); };
+  const apart = (p, q) => 1 - p.reduce((s, v, i) => s + v * q[i], 0);
+  const chg = [0, 0, 0, 0], num = [0, 0, 0, 0];
+  for (let j = 4; j + 4 <= n; j++) { chg[j % 4] += apart(sum(chroma, j - 4, j), sum(chroma, j, j + 4)) + apart(sum(bass, j - 4, j), sum(bass, j, j + 4)); num[j % 4]++; }
+  // section changes: the 14 clearest places where the two bars after sound unlike the two before
+  const dim = V[0].length, mean = (a, b) => { const o = new Float64Array(dim); for (let i = a; i < b; i++) for (let q = 0; q < dim; q++) o[q] += V[i][q] / (b - a); return o; };
+  const nov = new Float64Array(n);
+  for (let j = 8; j + 8 <= n; j++) { const p = mean(j - 8, j), q = mean(j, j + 8); let s = 0; for (let d = 0; d < dim; d++) s += (q[d] - p[d]) ** 2; nov[j] = Math.sqrt(s); }
+  const peaks = [];
+  for (let j = 8; j + 8 < n; j++) { let top = nov[j] > 0; for (let d = -6; d <= 6 && top; d++) if (d && nov[j + d] > nov[j]) top = false; if (top) peaks.push(j); }
+  peaks.sort((p, q) => nov[q] - nov[p]);
+  const sec = [0, 0, 0, 0], sec3 = [0, 0, 0];
+  for (const j of peaks.slice(0, 14)) { sec[j % 4] += nov[j] * nov[j]; sec3[j % 3] += nov[j] * nov[j]; }
+  return { phC: share(chg.map((v, i) => v / (num[i] || 1))), phS: share(sec), ph3: Math.max(...share(sec3)) };
+}
+
 export function analyzeAudio(x, sr, { cols, rows = 64, onProgress, lufs } = {}) {
   const duration = x.length / sr;
   cols = cols || Math.max(400, Math.min(4800, Math.round(duration * 10)));
   const s = spectrogramPass(x, sr, cols, rows, onProgress);
-  const r = rhythmPass(x, sr, onProgress), vo = voicePass(x, sr);
-  return { duration: Math.round(duration * 100) / 100, spectro: s.spectro, key: s.key, bpm: r.bpm, beatOffset: r.beatOffset, bpmConf: r.bpmConf, dIn: r.dIn, dOut: r.dOut, gridOk: r.gridOk, gridMs: r.gridMs, tempoVar: r.tempoVar, wp: r.wp, meter: r.meter, meterScore: r.meterScore, phLow: r.phLow, phMid: r.phMid, kl: kickLock(x, sr, r) || undefined, vx: vo?.vx, vf0: vo?.f0, kick: r.kick, dpGain: r.dpGain, rmsDb: loudnessDb(x, sr), lufs: lufs ?? lufsOf([x], sr), detail: detailPass(x, sr) };
+  const r = rhythmPass(x, sr, onProgress), vo = voicePass(x, sr), kl = kickLock(x, sr, r) || undefined, cue = barCues(x, sr, { ...r, kl });
+  return { duration: Math.round(duration * 100) / 100, spectro: s.spectro, key: s.key, bpm: r.bpm, beatOffset: r.beatOffset, bpmConf: r.bpmConf, dIn: r.dIn, dOut: r.dOut, gridOk: r.gridOk, gridMs: r.gridMs, tempoVar: r.tempoVar, wp: r.wp, meter: r.meter, meterScore: r.meterScore, phLow: r.phLow, phMid: r.phMid, kl, phC: cue?.phC, phS: cue?.phS, ph3: cue?.ph3, vx: vo?.vx, vf0: vo?.f0, kick: r.kick, dpGain: r.dpGain, rmsDb: loudnessDb(x, sr), lufs: lufs ?? lufsOf([x], sr), detail: detailPass(x, sr) };
 }

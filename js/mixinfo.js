@@ -46,7 +46,9 @@ function voiceInfo(h) {
 export function computeMix(h, spectro, duration, detail = null) {
   const bpm = h?.bpm;
   if (!bpm || !spectro || !duration || duration < 20) return null;
-  const M = h.meter === 3 ? 3 : 4;                                    // beats per bar (the analysis finds 3/4 against the 4/4 default)
+  // (a "waltz" whose section changes are nearly all four beats apart, and not three, is not one)
+  const secTop = h.phS ? h.phS.indexOf(Math.max(...h.phS)) : -1, secShare = secTop < 0 ? 0 : h.phS[secTop];
+  const M = h.meter === 3 && !(secShare >= 0.8 && h.ph3 < 0.6) ? 3 : 4;// beats per bar (the analysis finds 3/4 against the 4/4 default)
   const P = 60 / bpm, bar = M * P, { cols, rows, data } = spectro, cps = cols / duration;
 
   // per-column level of the bass (below ~150 Hz) and of everything, 0..1, with prefix sums for fast window averages
@@ -122,6 +124,8 @@ export function computeMix(h, spectro, duration, detail = null) {
     const all = ev.reduce((p, q) => p + q, 0), top = ev.indexOf(Math.max(...ev));
     if (all >= 3 && ev[top] >= 0.7 * all) phase = top;
   }
+  // The notes have the last word when they are clear: nearly every big section change on one beat of four, or most of them and the chord changes too.
+  if (M === 4 && secShare >= 0.55 && (secShare >= 0.8 || (h.phC && h.phC[secTop] >= 0.3 && h.phC[secTop] === Math.max(...h.phC)))) phase = secTop;
   const meanN = 1 / M;
   const bar0a = t0 + phase * P;
   // WHICH BAR starts a phrase? Songs are built in phrases of 4 / 8 bars, and sections change on their first bar. The bar-level change (three bands,

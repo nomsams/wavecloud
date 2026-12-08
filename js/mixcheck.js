@@ -12,7 +12,7 @@ function changed(pl, c, { env, b, durB, recipeFor }) {
   const U = pl.U || b.mt || 4, p = { ...pl };
   if (c.dA) {
     p.nA0 += c.dA * U; p.startA += c.dA * pl.barA;
-    p.pre = Math.min(pl.pre || 0, Math.max(0, (p.startA - env.now - 1) / pl.barA));
+    p.pre = Math.min(pl.pre || 0, Math.max(0, (p.startA - env.now - 1) / pl.barA)); if (p.pre < (pl.pre || 0)) p.ge = Math.max(pl.ge, 4 - p.pre);
   }
   if (c.ds) { p.sw += c.ds; p.L += c.ds; p.D = p.L * pl.barA; if (p.ge > 0) p.ge += 0.5 * c.ds; }
   if (c.dB) {

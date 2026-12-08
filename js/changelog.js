@@ -2,6 +2,17 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.19.0', date: '2026-12-08', title: 'Tighter kicks, tempo changes under the melody, and practice pairs',
+    items: [
+      'The beats of two mixed songs land closer together: the beat grid of every song was measured again on its kicks, and keeping the pitch no longer moves a drum hit early or late.',
+      'Fixed: AUTO on the DJ controller could line the new song up one whole beat late, so the kicks matched but the bars did not.',
+      'Beat 1 of the bar is now also judged by where the parts and chords change. Two songs got a new bar start. It can still be wrong: set beat 1 in the Mix lab if it is.',
+      'Tempo changes now happen where the old song sings or plays a melody, when there is such a place shortly before the mix.',
+      'Mix lab: hold Shift or Ctrl while dragging for fine steps.',
+      'Mix lab: Practice pairs. Hear what the Auto-DJ does with 18 new pairs and answer Good, Save my version or Skip. You can send the results at any point.',
+    ],
+  },
+  {
     v: '3.18.0', date: '2026-12-08', title: 'DJ controller: cleaner tempo changes and your Mix lab loops',
     items: [
       'The controller keeps the pitch the same way the player does, so tempo changes no longer sound out of tune. Scratching and the tape stop still bend the pitch, like a record.',
