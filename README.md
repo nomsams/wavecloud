@@ -292,6 +292,11 @@ To stream from a different repo, set `songsDir` in `js/config.js` to its absolut
 - **Change the whole mix**: move it earlier or later by any number of bars, make it longer or shorter, move the bass swap, take
   another part of the new song, switch style. Use the buttons, type it ("mix in 8 bars earlier", "swap later", "clean cut"), drag
   on the Stage row or the song maps, or use the keys (Shift + arrows, [ ], - +, S, /).
+- **Draw and zoom**: a bar at the bottom holds Play, Draw, Undo and zoom. In Draw mode a finger or the mouse draws a lane's curve.
+  Pinch, drag the ruler up or down, or turn the wheel over it to zoom.
+- **Move one song** against the other by beats or bars (audio and knobs together, or only one of them).
+- **Learn this mix**: your example is kept as a shape counted from its bass swap. The pair it was made on plays exactly like it;
+  other outro-into-intro mixes take the shape and, where the songs have room, the lengths. One example at a time, in this browser.
 - **Better options**: variations of the mix that the estimate finds fewer faults in.
 - **Self-check**: before a planned mix is played, the Auto-DJ estimates how both waveforms will sound together and, when bass
   goes missing, the level sags or voices meet, takes another phrase or swap point if that is clearly better (player, controller, lab).
@@ -331,7 +336,7 @@ artwork/waveform/spectrogram · `M` mute · `/` search
 ```
 index.html, embed.html   app + embeddable player
 js/                      app, player (queue, Bass Boost, equalizer, sleep timer, Media Session), loader (cache/preload/decode),
-                         viz + waveform (artwork/waveform/spectrogram), disco, eq, ctl-engine + ctl-ui (DJ controller), local (files from the device), mix*.js (the Mix lab: lab, edit, view, story, sim, ops, say, controls), pwa
+                         viz + waveform (artwork/waveform/spectrogram), disco, eq, ctl-engine + ctl-ui (DJ controller), local (files from the device), mix*.js (the Mix lab: lab, edit, view, story, sim, ops, say, controls, draw, learn), pwa
                          (install, offline, new-track alerts), spectro-worker, library, store
 css/style.css            mobile first, desktop ≥ 900px
 sw.js, manifest.webmanifest, assets/   PWA

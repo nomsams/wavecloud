@@ -56,8 +56,8 @@ export function createView(lab) {
   // ---------------------------------------------------------------- the cards
   function paintPlan() {
     const l = S.layout, a = S.a, b = S.b, pl = S.plan, [lo, hi] = lab.extent(), mine = S.mine, edited = lab.edited();
-    const kind = pl.rec ? 'rec' : MODE[pl.type] ? pl.type : 'other';
-    const name = mine && !S.compare ? 'Your saved version' : edited ? 'Your changes' : pl.rec ? 'Staged bass hand-over' : pl.slam ? 'Slam' : NAMES[l.type] || l.type;
+    const kind = pl.tpl ? 'mine' : pl.rec ? 'rec' : MODE[pl.type] ? pl.type : 'other';
+    const name = mine && !S.compare ? 'Your saved version' : edited ? 'Your changes' : pl.tpl ? 'Your style' : pl.rec ? 'Staged bass hand-over' : pl.slam ? 'Slam' : NAMES[l.type] || l.type;
     const badge = $('#mode');
     badge.textContent = name;
     badge.style.background = MODE[(mine && !S.compare) || edited ? 'mine' : kind];

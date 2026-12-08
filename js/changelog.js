@@ -2,6 +2,17 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.15.0', date: '2026-12-08', title: 'Mix lab on the phone: draw curves, pinch to zoom, teach it your mix',
+    items: [
+      'Play, the two quick listens, Loop, Draw, Undo and zoom now sit in a bar at the bottom of the screen, always within reach. On a phone the timeline comes first.',
+      'Draw: switch it on and drag a finger across a lane. The line takes the shape you drew, over just the bars you covered.',
+      'Zoom by pinching, by dragging the ruler up or down, with the wheel over the ruler, or with the buttons. A sideways swipe scrolls, and while playing the timeline follows.',
+      'Move one song against the other by any number of beats or bars: its audio and knobs together, only the knobs or only the audio. Or type it: move B 2 bars later.',
+      'Learn this mix: make one the way you like it and press the star. That pair plays exactly like it, and other mixes from an outro into an intro take its shape and, where the songs have room, its length. Voices and clashing keys still come first.',
+      'Copy this mix as text, to send it to somebody.',
+    ],
+  },
+  {
     v: '3.14.0', date: '2026-12-08', title: 'The Auto-DJ checks its own mix before playing it',
     items: [
       'Before a mix, the Auto-DJ now looks at how the two waveforms will sound together. If the bass goes missing, the level sags or two voices meet, it tries another phrase of either song, a later or sooner bass swap or a louder intro, and takes it only if it is clearly better.',

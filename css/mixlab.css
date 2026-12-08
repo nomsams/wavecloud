@@ -1,7 +1,7 @@
 /* The Mix lab: a dark, dense editor in the style of a DAW. A is orange, B is blue. */
 :root { --bg: #16181d; --panel: #1f232b; --panel2: #272c35; --line: #333a45; --text: #e8eaee; --muted: #98a0ad; --a: #ff8a3d; --b: #3dc7ee; --lab: 132px; color-scheme: dark; }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.4 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; padding-bottom: 40px; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.4 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; padding-bottom: calc(var(--bar, 52px) + 24px); }
 a { color: var(--muted); text-decoration: none; }
 b.a { color: var(--a); } b.b { color: var(--b); }
 button, select, input[type=text], input[type=number], textarea { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; }
@@ -125,7 +125,12 @@ button.primary { background: var(--a); border-color: var(--a); color: #1a0d03; f
 #stage { position: relative; margin: 0 8px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #1b1e25; }
 .row { display: flex; border-bottom: 1px solid #11131a; }
 .lab { width: var(--lab); flex: none; padding: 3px 6px; background: var(--panel); border-right: 1px solid #11131a; font-size: 12px; overflow: hidden; }
-.row canvas { flex: 1; min-width: 0; display: block; touch-action: none; }
+.row canvas { flex: 1; min-width: 0; display: block; touch-action: pan-y; }
+#ruler, #stages, #stage.drawing .lane:not([data-id="tempo"]) canvas { touch-action: none; }
+#stage { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#stage.drawing { border-color: #ffd54a; }
+#stage.drawing .lane:not([data-id="tempo"]) canvas { cursor: crosshair; }
+#ruler { cursor: ew-resize; }
 .wave canvas { cursor: grab; }
 .nudge { display: flex; gap: 3px; margin-top: 4px; }
 .nudge button { padding: 0 7px; font-size: 11px; }
@@ -139,7 +144,7 @@ button.primary { background: var(--a); border-color: var(--a); color: #1a0d03; f
 .lane.changed .lab::after { content: 'edited'; margin-left: auto; font-size: 10px; color: #ffd54a; }
 #playhead { position: absolute; top: 0; bottom: 0; width: 1.5px; background: #fff; box-shadow: 0 0 6px #fff; pointer-events: none; display: none; }
 
-.inspector { margin: 6px 8px; padding: 7px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-height: 42px; color: var(--muted); position: sticky; bottom: 0; z-index: 5; }
+.inspector { margin: 6px 8px; padding: 7px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-height: 42px; color: var(--muted); position: sticky; bottom: var(--bar, 52px); z-index: 5; }
 .inspector.empty { position: static; }
 .inspector input[type=number] { width: 84px; }
 .inspector b { color: var(--text); }
@@ -154,11 +159,54 @@ button.primary { background: var(--a); border-color: var(--a); color: #1a0d03; f
 #notes button { padding: 0 6px; margin-left: 8px; font-size: 11px; }
 .status { margin: 0; color: #ffd54a; min-height: 1.4em; }
 
+#transport { position: fixed; left: 0; right: 0; bottom: 0; z-index: 8; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 18px; padding: 7px 10px calc(7px + env(safe-area-inset-bottom)); background: rgba(31,35,43,.97); border-top: 1px solid var(--line); box-shadow: 0 -6px 16px rgba(0,0,0,.4); }
+.tg { display: inline-flex; gap: 4px; }
+#transport button { min-height: 34px; white-space: nowrap; }
+#transport #play { min-width: 92px; }
+#drawMode.on, #loop.on { background: #ffd54a; border-color: #ffd54a; color: #1a1400; font-weight: 600; }
+#barSay { position: absolute; left: 8px; right: 8px; bottom: calc(100% + 6px); margin: 0 auto; width: fit-content; max-width: calc(100% - 16px); background: #101318; border: 1px solid var(--line); border-radius: 8px; padding: 5px 12px; color: #8fe3a8; font-size: 12.5px; pointer-events: none; }
+#barSay.bad { color: #ffb454; }
+#bubble { position: fixed; z-index: 9; transform: translate(-50%, -100%); pointer-events: none; white-space: nowrap; background: #fff; color: #10131a; font-weight: 700; border-radius: 8px; padding: 4px 10px; font-size: 13px; box-shadow: 0 4px 12px rgba(0,0,0,.5); }
+.mover { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 3px 8px; }
+.mover input { width: 52px; padding: 3px 6px; font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; }
+.teach p { margin: 0; }
+.teach textarea { font-size: 11px; }
+
+/* a wide screen: the buttons and the box you type in share one line, so that more of the timeline fits */
+@media (min-width: 1100px) {
+  .dock { display: grid; grid-template-columns: auto minmax(0, 1fr); background: var(--panel); }
+  .dock .toolbar { flex-wrap: nowrap; }
+  .dock .askbar { border-top: 1px solid var(--line); }
+  .dock .now { grid-column: 1 / -1; }
+}
+
 @media (max-width: 900px) {
   .cards { grid-template-columns: minmax(0, 1fr); }
   .card.side { height: auto; max-height: 340px; }
   .ctl .exact { margin-left: 0; }
   .now { grid-template-columns: 1fr 1fr; }
   .dock { position: static; box-shadow: none; }
+  /* the timeline comes first, what explains it after */
+  body { display: flex; flex-direction: column; }
+  body > * { order: 5; min-width: 0; flex: none; }
+  .top { order: 0; }
+  #stage { order: 1; }
+  .inspector { order: 2; }
+  .lanetools { order: 3; }
+  .dock { order: 4; }
 }
-@media (max-width: 640px) { :root { --lab: 86px; } .nudge button:last-child { display: none; } }
+@media (pointer: coarse) {
+  #transport button { min-height: 40px; min-width: 40px; }
+  .lanetools button, .lanetools select, .mover input, .nudge button { min-height: 32px; }
+}
+@media (max-width: 640px) {
+  :root { --lab: 72px; }
+  .nudge button:last-child { display: none; }
+  .lab { font-size: 11px; padding: 3px 4px; }
+  .lane.changed .lab::after { content: '\25CF'; }
+  #transport { gap: 5px 8px; padding-inline: 4px; }
+  #transport button { padding-inline: 8px; }
+  #transport .tg:not(:first-of-type) button { min-width: 34px; padding-inline: 6px; }
+  #transport .w { display: none; }
+  .inspector.empty { display: none; }
+}

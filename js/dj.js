@@ -683,7 +683,7 @@ export class DJ extends EventTarget {
     if (!pl) return '';
     const bits = [`Next: ${pl.B.title}`];
     const t = { smooth: 'synced crossfade', blend: 'bass-swap blend', cut: 'cut after the drop', drop: 'drop swap', quick: 'quick synced blend', fade: 'crossfade', loop: 'loop and drop', brake: pl.slam ? 'echo out and slam' : 'tape stop' }[pl.type];
-    bits.push(`${t}${pl.melodic ? ' (melody over the outro)' : ''}${pl.L ? `, ${pl.L} bars` : ''}`);
+    bits.push(`${pl.tpl ? 'your style' : t}${pl.melodic ? ' (melody over the outro)' : ''}${pl.L ? `, ${pl.L} bars` : ''}`);
     if (pl.synced && pl.B.mix && pl.A.mix) bits.push(`${Math.round(pl.T0)} → ${Math.round(pl.T1)} BPM${pl.glide ? ' (tempo glides)' : ''}`);
     if (pl.harm) bits.push(`${pl.harm.from} → ${pl.harm.to} ${pl.harm.label}`);
     if (pl.note && !pl.harm) bits.push(pl.note);

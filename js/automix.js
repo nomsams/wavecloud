@@ -15,6 +15,7 @@ import { camelotOf, clamp } from './util.js';
 import { wantsJerk, jerkState } from './jerks.js';
 import { savedMix, cuedMix, editCurves, evalPts, regrid, read } from './mixedit.js';
 import { selfCheck } from './mixcheck.js';
+import { myStyle, styleCurves } from './mixlearn.js';
 
 export const KILL = -40;                            // dB: a "killed" band
 const db = (x) => Math.pow(10, x / 20);
@@ -186,6 +187,7 @@ export function overlapStats(pl, a, b) {
     if (pl.type === 'smooth') { const u = ease(pr); wA = Math.cos(u * Math.PI / 2); wB = Math.sin(u * Math.PI / 2); }
     else if (pl.type === 'cut') { wA = x < sw ? 1 : Math.cos(ramp(x, sw, sw + 0.7) * Math.PI / 2); wB = x < sw ? 0.3 : 1; }
     else if (pl.rec) { const g = recGains(pl, x); wA = g.a; wB = g.b; }
+    else if (pl.tpl) { const c = styleCurves(pl.tpl, x, sw, L); wA = c.o.vol; wB = c.n.vol; }
     else { wA = x < sw ? 1 : 1 - ramp(x, sw, L); wB = x < sw ? ramp(x, 0.3 * sw, sw) : 1; }
     const tA = t0A + t, tB = gB.o + (nB0 + (x * U) / f2) * gB.P;
     if (hasV) ov += 0.5 * Math.min(wA * vAt(a, tA), wB * vAt(b, tB));
@@ -332,6 +334,7 @@ function planBase(env, A, B) {
     // starts Z bars before it on B, and Z bars before the start of A's outro on A, so that the final switch of the recipe is exactly the outro of A
     // meeting the mix-in point of B. Z is what B has as intro (bars before its mix-in point): a long intro makes a slow mix, a short one a quick mix.
     const recWanted = full && type === 'blend' && !clash && !mism && (a.tk || 'o') === 'o';
+    const style = full && !clash && !mism && !env.noStyle ? myStyle() : null;   // your example from the Mix lab: its shape and its lengths
     if (recWanted) {
       if (b.vx && b.secs && !b.cued) {                                             // (a mix-in point you set is taken as it is)
         const win = (n) => vMean(b, gB.o + (n - 2 * UB) * gB.P, gB.o + (n + 4 * UB) * gB.P);
@@ -346,9 +349,9 @@ function planBase(env, A, B) {
       }
       const introBars = Math.floor(((nSwapB - firstB) * f2) / (4 * U)) * 4;
       const zMax = Math.max(8, Math.floor(Math.min(110, 60 * LF) / wallBar / 4) * 4);
-      if (introBars >= 8) sw = Math.min(introBars, zMax);
+      if (introBars >= 8) sw = Math.min(introBars, style ? Math.floor(110 / wallBar / 4) * 4 : zMax, style ? r4(style.pre) : Infinity);
       why.introBars = introBars;
-      Rmax = clamp(TB - sw, 4, r4(8 * LF));
+      Rmax = style ? clamp(r4(style.post), 4, 32) : clamp(TB - sw, 4, r4(8 * LF));
     }
     // The swap belongs where B's bass really comes in. The detected mix-in point is rounded to the phrase grid and can sit a bar or two early.
     if (b.bl && !b.cued && type !== 'cut') {
@@ -393,10 +396,13 @@ function planBase(env, A, B) {
       const nB0 = Math.max(nSwapB - (sw * U) / f2, firstB);                               // B is cued so that its intro / pre-drop ends at the swap
       const cueB = gB.o + nB0 * gB.P;
       // the recipe: outro of A into intro of B as a staged bass hand-over (see recCurves)
-      const rec = type === 'blend' && full && !clash && !mism && sw >= 8 ? recipeFor(b, sw, { gB, nB0, U, f2 }) : null;
+      const tpl = style && (type === 'blend' || type === 'drop') ? style : null;
+      const rec = !tpl && type === 'blend' && full && !clash && !mism && sw >= 8 ? recipeFor(b, sw, { gB, nB0, U, f2 }) : null;
       const secTrim = Number.isFinite(a.lvo) && Number.isFinite(b.lvi) ? Math.round(clamp(0.5 * (a.lvo - b.lvi), -3, 4) * 10) / 10 : 0;
-      return { ...base, ...common, type, L, sw, startA, nA0: startN, nB0, cueB, lead: clamp(cueB / (tempoA / be), 0, 1.5), D: L * barA, U, melodic: bIk === 'm' && type === 'blend', pre: preFor(startA, 6), ge: 0.5 * sw,
+      const made = { ...base, ...common, type, L, sw, startA, nA0: startN, nB0, cueB, lead: clamp(cueB / (tempoA / be), 0, 1.5), D: L * barA, U, melodic: bIk === 'm' && type === 'blend', pre: preFor(startA, 6), ge: 0.5 * sw,
         rec, secTrim, jerk: !rec && U === 4 && !mism && wantsJerk(Prefs.get('autoStyle') || 'varied', type, sw, clash || bIk === 'm', env.energyOf(B) - env.energyOf(A)), pat: Math.floor(Math.random() * 3), echo: type === 'blend' && (Prefs.get('autoStyle') || 'varied') !== 'smooth' && Math.random() < 0.4 ? 'end' : 0 };
+      // your style decides every knob, the echo too; the planner still decides where the mix starts and where the swap falls
+      return tpl ? { ...made, tpl, secTrim: 0, jerk: false, melodic: false, echo: tpl.lanes.echoA.some((p) => p.v > 0.5) ? 'edit' : 0 } : made;
     };
     let pl = solve(sw, Rmax);
     if (!pl) return plain('song too short to mix');
@@ -501,6 +507,7 @@ function planBase(env, A, B) {
   /** The knob movements of a transition. x = bars since the start, pr = 0..1 over the whole mix. */
 export function mixCurves(pl, x, pr) {
   if (pl.edit) return editCurves(pl.edit, x);                                           // drawn by hand in the Mix lab
+  if (pl.tpl) return styleCurves(pl.tpl, x, pl.sw, pl.L, pl.trimB);                     // shaped like your example
   const o = 'o', n = 'n', out = { o: {}, n: {}, echo: false };
   const set = (d, k, v) => { out[d][k] = v; };
     if (!pl.synced || pl.type === 'smooth') {                                           // equal-power crossfade, mild filter movement

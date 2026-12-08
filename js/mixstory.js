@@ -122,8 +122,9 @@ export function reasonsOf(pl, a, b, { barSec = 2, settings = {} } = {}) {
   if (pl.harm) add('Key', `${cam(a)} → ${cam(b)}: ${pl.harm.label}.${!pl.synced ? '' : pl.harm.score < 0 ? ' The melodies must not lie on top of each other, so the overlap is kept short.' : pl.harm.score < 2.5 ? ' Not a perfect match: the mix is kept to 24 bars at most.' : ''}`, pl.harm.score < 0 ? 'warn' : pl.harm.score >= 2.5 ? 'good' : 'info');
   if (a.tk || b.ik) add('Shape', `A has ${KIND[a.tk || 'o']}${a.out ? ' (from ' + fmtTime(a.out) + ')' : ''}. B has ${b.ik === 'm' ? 'a melodic intro' : KIND.d}${b.intro > 1 ? ', its bass from ' + fmtTime(b.intro) : ''}.`);
 
-  const name = pl.rec ? 'Staged bass hand-over' : pl.slam ? 'Slam' : { blend: 'Blend', drop: 'Drop swap', cut: 'Clean cut', smooth: 'Smooth crossfade', fade: 'Plain fade', brake: 'Tape stop', loop: 'Loop mix' }[pl.type] || pl.type;
-  const because = pl.slam ? 'No shared beat to ride: A is cut off with an echo and B comes straight in on a strong point.'
+  const name = pl.tpl ? 'Your style' : pl.rec ? 'Staged bass hand-over' : pl.slam ? 'Slam' : { blend: 'Blend', drop: 'Drop swap', cut: 'Clean cut', smooth: 'Smooth crossfade', fade: 'Plain fade', brake: 'Tape stop', loop: 'Loop mix' }[pl.type] || pl.type;
+  const because = pl.tpl ? `The knobs move as in your example${pl.tpl.from ? ' (' + pl.tpl.from + ')' : ''}, stretched to ${pl.sw} bars before the swap and ${pl.L - pl.sw} after it. Yours had ${Math.round(pl.tpl.pre)} and ${Math.round(pl.tpl.post)}.`
+    : pl.slam ? 'No shared beat to ride: A is cut off with an echo and B comes straight in on a strong point.'
     : pl.type === 'brake' ? 'No shared beat to ride: A slows to a halt like a stopped record, then B starts.'
     : pl.type === 'fade' ? 'The beats cannot be lined up (' + (pl.note || 'no shared beat') + '), so the songs are simply crossfaded.'
     : pl.rec ? 'A has an outro and B enough intro: B sneaks in, A steps back, the bass moves over, A leaves.'

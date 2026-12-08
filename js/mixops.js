@@ -34,6 +34,38 @@ function held(want, min, max, beat) {
   return Math.trunc(v / beat + Math.sign(v) * 1e-6) * beat;
 }
 
+/**
+ * One song d bars earlier or later against the other one. what: 'all' = the song together with its knobs, 'knobs' = only the knobs,
+ * 'song' = only the audio under them. The swap goes with B's knobs.
+ */
+export function moveTrack(edit, side, d, what, { durA, durB }) {
+  const A = side === 'A', l = copy(edit.layout), beat = 1 / (l.U || 4), v = Math.round(d / beat) * beat;
+  const name = what === 'knobs' ? `${side}’s knobs` : what === 'song' ? `${side}’s audio` : `${side} (audio and knobs)`;
+  if (!v) return fail('Move by at least one beat.');
+  const lanes = copy(edit.lanes);
+  if (what !== 'song') {
+    for (const lane of LANES) if (lane.deck === (A ? 'o' : 'n')) lanes[lane.id] = lanes[lane.id].map((p) => ({ ...p, x: round(p.x + v) }));
+    // B that comes in later is silent until then (without this it would be heard faintly from the old start)
+    if (!A && !isFlat(lanes.volB)) {
+      const [lo] = extentOf(edit.lanes);
+      while (lanes.volB.length > 2 && lanes.volB[0].v === 0 && lanes.volB[0].s === 'h') lanes.volB.shift();
+      if (lanes.volB[0].v <= 0.1 && lanes.volB[0].x > lo + 1e-3) lanes.volB.unshift({ x: lo, v: 0, c: 0, s: 'h' });
+    }
+    if (!A) l.sw = round(l.sw + v);
+  }
+  if (what !== 'knobs') {
+    if (l.synced) { if (A) l.nA0 -= v * l.U; else l.nB0 -= (v * l.U) / l.f2; }
+    else if (A) l.startA -= v * l.bar;
+    else l.cueB -= v * l.bar * l.rB;
+  }
+  restamp(l);
+  // the songs have to be there for it
+  const [lo, hi] = extentOf(lanes);
+  const ok = barOfA(l, 0) <= lo + 0.01 && barOfA(l, durA) >= l.sw && barOfB(l, 0) <= l.sw + 0.01 && barOfB(l, durB) >= hi - 0.01 && l.sw >= lo - 0.01 && l.sw <= hi + 0.01;
+  if (!ok) return fail(`There is no room to move ${name} ${bars(v)} ${v < 0 ? 'earlier' : 'later'}: a song would run out.`);
+  return { edit: { layout: l, lanes }, done: v, say: `Moved ${name} ${bars(v)} ${v < 0 ? 'earlier' : 'later'}.` };
+}
+
 /** the whole mix earlier (d < 0) or later in song A. The new song still starts at the same point of itself. */
 export function shiftMix(edit, d, { durA }) {
   const l = copy(edit.layout), [lo, hi] = extentOf(edit.lanes), beat = 1 / (l.U || 4);
@@ -131,10 +163,11 @@ function slid(pts, d, lo, hi) {
 const KNOB = { loB: 'B’s bass', loA: 'A’s bass', volA: 'A’s fade', volB: 'B’s volume', hpB: 'B’s filter' };
 export function moveKnob(edit, id, d) {
   const [lo, hi] = extentOf(edit.lanes), lanes = copy(edit.lanes);
-  if (isFlat(lanes[id])) return fail(`${KNOB[id] || id} does not move in this mix.`);
+  const name = KNOB[id] || LANES.find((l) => l.id === id)?.label || id;
+  if (isFlat(lanes[id])) return fail(`${name} does not move in this mix.`);
   lanes[id] = slid(lanes[id], d, lo, hi);
-  if (JSON.stringify(lanes[id]) === JSON.stringify(edit.lanes[id])) return fail(`${KNOB[id] || id} cannot go any ${d < 0 ? 'sooner' : 'later'}.`);
-  return { edit: { layout: copy(edit.layout), lanes }, done: d, say: `${KNOB[id] || id} now comes ${bars(d)} ${d < 0 ? 'sooner' : 'later'}.` };
+  if (JSON.stringify(lanes[id]) === JSON.stringify(edit.lanes[id])) return fail(`${name} cannot go any ${d < 0 ? 'sooner' : 'later'}.`);
+  return { edit: { layout: copy(edit.layout), lanes }, done: d, say: `${name} now comes ${bars(d)} ${d < 0 ? 'sooner' : 'later'}.` };
 }
 
 export const levelDb = (edit, base) => Math.round(200 * Math.log10((edit.layout.trimB || 1) / (base || 1))) / 10;

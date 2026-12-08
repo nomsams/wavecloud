@@ -10,6 +10,8 @@ import { createView } from './mixview.js';
 import { partsOf, VOICE } from './mixstory.js';
 import { createControls } from './mixcontrols.js';
 import * as op from './mixops.js';
+import { stroke, extend, drawn } from './mixdraw.js';
+import { learn, myStyle, forgetStyle } from './mixlearn.js';
 import { Deck } from './dj.js';
 import { LANES, evalPts, isFlat, editCurves, lanesFrom, normalizeEdit, savedMix, saveMix, setCue, cuesOf, cuedMix, read, write, myGrid, saveGrid, applyMyGrid, analysedMix, tapGrid, pairKey } from './mixedit.js';
 import { VERSION } from './changelog.js';
@@ -25,6 +27,8 @@ const S = {
   view: [-8, 40], hover: null, base: '', compare: null, sel: null, open: new Set(), history: [], redo: [], cursor: -4, notes: [], rating: '', tags: new Set(), detail: new Map(),
 };
 const mute = [false, false], solo = [false, false];
+const coarse = matchMedia('(pointer: coarse)').matches;
+const narrow = matchMedia('(max-width: 640px)');
 let view = null, controls = null;                                  // what the Auto-DJ is doing (mixview.js) and the ways to change it (mixcontrols.js)
 
 // ---------------------------------------------------------------- the time axis: x = bars since the mix started (bars of A)
@@ -116,6 +120,9 @@ function summary() {
   $('#forgetMix').disabled = !savedMix(S.A, S.B);
   $('#cueResetA').disabled = cuesOf(S.A)?.out == null;
   $('#cueResetB').disabled = cuesOf(S.B)?.intro == null;
+  const s = myStyle();
+  $('#styleInfo').textContent = s ? `Learned: ${Math.round(s.pre)} bars before the swap and ${Math.round(s.post)} after, from ${s.from || 'your example'}.` : 'It has not learned anything yet.';
+  $('#forgetStyle').disabled = !s;
 }
 
 // ---------------------------------------------------------------- history
@@ -159,6 +166,17 @@ function tell(text, ok = true) {
   const el = $('#reply');
   el.textContent = text; el.dataset.text = text;
   el.classList.toggle('bad', !ok);
+  toast(text, ok);
+}
+/** the same message next to your thumb, when the reply line at the top is out of sight */
+let toastTimer = 0;
+function toast(text, ok = true) {
+  const el = $('#barSay'), r = $('#reply').getBoundingClientRect();
+  clearTimeout(toastTimer);
+  el.hidden = !text || (r.height > 0 && r.bottom > 0 && r.top < innerHeight - 80);
+  el.textContent = text;
+  el.classList.toggle('bad', !ok);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 4000);
 }
 function keepInView() {
   const [lo, hi] = extent(), span = S.view[1] - S.view[0];
@@ -307,7 +325,7 @@ function range(lane) {
   const v = [...S.lanes.tempo, ...S.auto.tempo].map((p) => p.v);
   return [Math.floor(Math.min(...v) - 3), Math.ceil(Math.max(...v) + 3)];
 }
-const laneHeight = (lane) => (!S.open.has(lane.id) ? 20 : lane.k === 'echo' ? 46 : lane.k === 'tempo' ? 76 : 88);
+const laneHeight = (lane) => (!S.open.has(lane.id) ? 20 : lane.k === 'echo' ? (S.draw ? 60 : 46) : lane.k === 'tempo' ? 76 : S.draw ? 132 : 88);
 const yOf = (lane, v, h) => { const [lo, hi] = range(lane); return TITLE + 5 + (1 - (v - lo) / (hi - lo)) * (h - TITLE - 10); };
 const vOf = (lane, y, h) => { const [lo, hi] = range(lane); return clamp(lo + (1 - (y - TITLE - 5) / (h - TITLE - 10)) * (hi - lo), lo, hi); };
 const show = (lane, v) => (lane.k === 'tempo' ? v.toFixed(1) + ' BPM' : lane.k === 'echo' ? (v > 0.5 ? 'on' : 'off') : lane.k === 'hp' || lane.k === 'lp' ? Math.round(20 * Math.pow(1000, v)) + ' Hz' : Math.round(v * 100) + ' %');
@@ -369,7 +387,7 @@ function drawLane(lane) {
   for (let i = 0; i < pts.length; i++) {
     const sel = S.sel && S.sel.lane === lane.id && S.sel.i === i;
     if (i + 1 < pts.length && hasHandle(pts, i, w)) { const [hx, hy] = handleAt(lane, pts, i, w, h); g.beginPath(); g.arc(hx, hy, 3.5, 0, 7); g.strokeStyle = sel && S.sel.seg ? '#fff' : color; g.fillStyle = '#1b1e25'; g.fill(); g.stroke(); }
-    g.beginPath(); g.arc(px(pts[i].x, w), yOf(lane, pts[i].v, h), sel && !S.sel.seg ? 6 : 4.5, 0, 7); g.fillStyle = sel && !S.sel.seg ? '#fff' : color; g.fill();
+    g.beginPath(); g.arc(px(pts[i].x, w), yOf(lane, pts[i].v, h), (sel && !S.sel.seg ? 6 : 4.5) + (coarse ? 1.5 : 0), 0, 7); g.fillStyle = sel && !S.sel.seg ? '#fff' : color; g.fill();
   }
 }
 
@@ -392,12 +410,15 @@ const snapStep = () => Number($('#snap').value);
 const snapped = (x, ev) => { const s = ev?.shiftKey ? 0 : snapStep(); return s ? Math.round(x / s) * s : Math.round(x * 100) / 100; };
 
 /** the lanes a move or stretch of `lane` acts on */
-const group = (lane) => ($('#link').checked ? LANES.map((l) => l.id) : [lane.id]);
+const group = (lane) => {
+  const mode = $('#link').value;
+  return mode === 'all' ? LANES.map((l) => l.id) : mode === 'deck' && lane.deck ? LANES.filter((l) => l.deck === lane.deck).map((l) => l.id) : [lane.id];
+};
 
-/** apply x -> f(x) to the points of some lanes (and to the swap when it is the whole mix) */
+/** apply x -> f(x) to the points of some lanes (and to the swap when it is the whole mix, or all of B) */
 function remap(ids, from, f) {
   for (const id of ids) S.lanes[id] = from.lanes[id].map((p) => ({ ...p, x: Math.round(f(p.x) * 1000) / 1000 }));
-  if (ids.length > 1) S.layout.sw = Math.round(f(from.layout.sw) * 1000) / 1000;
+  if (ids.length === LANES.length || (ids.length > 1 && ids.includes('volB'))) S.layout.sw = Math.round(f(from.layout.sw) * 1000) / 1000;
 }
 
 function addPoint(lane, x, v) {
@@ -419,44 +440,124 @@ function removePoint(lane, i) {
 
 function hit(lane, cv, ev) {
   const r = cv.getBoundingClientRect(), mx = ev.clientX - r.left, my = ev.clientY - r.top, w = r.width, h = r.height, pts = S.lanes[lane.id];
-  const reach = ev.pointerType === 'touch' ? 18 : 9;
+  const reach = ev.pointerType === 'touch' ? 22 : 9;
   const x0 = px(pts[0].x, w), x1 = px(pts[pts.length - 1].x, w);
   const out = { mx, my, w, h, x: barAt(mx, w) };
-  for (let i = 0; i < pts.length; i++) if (Math.hypot(px(pts[i].x, w) - mx, yOf(lane, pts[i].v, h) - my) <= reach) return { ...out, what: 'point', i };
+  let near = -1, best = reach;                                       // the nearest point, not the first one in reach
+  for (let i = 0; i < pts.length; i++) { const d = Math.hypot(px(pts[i].x, w) - mx, yOf(lane, pts[i].v, h) - my); if (d <= best) { near = i; best = d; } }
+  if (near >= 0) return { ...out, what: 'point', i: near };
   for (let i = 0; i + 1 < pts.length; i++) if (hasHandle(pts, i, w)) { const [hx, hy] = handleAt(lane, pts, i, w, h); if (Math.hypot(hx - mx, hy - my) <= reach) return { ...out, what: 'ring', i }; }
   if (my <= TITLE + 2 && mx >= x0 - reach && mx <= x1 + reach) return { ...out, what: Math.abs(mx - x0) <= reach ? 'left' : Math.abs(mx - x1) <= reach ? 'right' : 'move' };
   return { ...out, what: 'empty' };
 }
 
+// ---- one finger at a time on the timeline: whatever it is doing can be called off when a second one arrives (pinch to zoom)
+let gesture = null;                                                 // { cancel() }
+let frame = 0, told = 0;
+/** redraw once per screen refresh while something is dragged; the story and the estimate are heavier and follow a few times a second */
+function live(work) {
+  if (frame) return;
+  frame = requestAnimationFrame(() => {
+    frame = 0;
+    work();
+    const t = performance.now();
+    if (t - told > 160) { told = t; view.tell(); showMoment(); inspect(); }
+  });
+}
+const noFrame = () => { cancelAnimationFrame(frame); frame = 0; };
+
+/** the value under your finger, above it where you can see it */
+function bubble(ev, text) {
+  const el = $('#bubble');
+  el.hidden = !text;
+  if (!text) return;
+  el.textContent = text;
+  const half = el.offsetWidth / 2 + 4;
+  el.style.left = clamp(ev.clientX, half, innerWidth - half) + 'px';
+  el.style.top = Math.max(34, ev.clientY - (ev.pointerType === 'touch' ? 56 : 18)) + 'px';
+}
+const barName = (x) => 'bar ' + Math.round(x * 4) / 4;
+
+const drawable = (lane) => S.draw && lane.k !== 'tempo' && S.open.has(lane.id);
+
 function wireLane(lane, cv) {
   let drag = null, lastTap = 0;
+  // a finger on something that can be dragged, or one that draws, must not scroll the page
+  cv.addEventListener('touchstart', (ev) => {
+    if (ev.touches.length !== 1 || !S.open.has(lane.id)) return;
+    const t = ev.touches[0];
+    if (drawable(lane) || hit(lane, cv, { clientX: t.clientX, clientY: t.clientY, pointerType: 'touch' }).what !== 'empty') ev.preventDefault();
+  }, { passive: false });
+  const at2 = (ev, r) => [barAt(ev.clientX - r.left, r.width), vOf(lane, ev.clientY - r.top, r.height)];
+  const finish = (cancelled) => {
+    const d = drag;
+    if (!d) return;
+    drag = null; gesture = null; noFrame(); bubble(null);
+    if (d.what === 'pan') return;
+    if (cancelled) { const v = JSON.parse(d.before); S.layout = v.layout; S.lanes = v.lanes; S.sel = null; drawAll(); return; }
+    if (d.what === 'draw') {
+      const r = drawn(d.base, d.s, lane, d.opts);
+      S.lanes[lane.id] = r ? r.pts : d.base;
+      if (r) tell(`Drew ${lane.label} from ${barName(r.from)} to ${barName(r.to)}.`);
+    }
+    remember(d.before); changed();
+  };
   cv.addEventListener('pointerdown', (ev) => {
-    if (ev.button) return;
-    if (!S.open.has(lane.id)) { S.open.add(lane.id); drawLane(lane); return; }
-    const at = hit(lane, cv, ev), now = performance.now();
-    if (at.what === 'empty') {
-      if (now - lastTap < 350) { const before = snap(); addPoint(lane, snapped(at.x, ev), vOf(lane, at.my, at.h)); remember(before); changed(); lastTap = 0; return; }
-      lastTap = now;
-      S.sel = null; inspect(); drawAll();                           // (the cursor moves on the ruler only: editing must not make the preview jump)
+    if (ev.button || gesture || !ev.isPrimary) return;
+    const open = S.open.has(lane.id), r = cv.getBoundingClientRect();
+    if (open) S.lastLane = lane.id;
+    const cancel = { cancel: () => finish(true) };
+    if (drawable(lane)) {
+      cv.setPointerCapture(ev.pointerId);
+      const [lo, hi] = extent(), s = stroke(Math.max(1 / 32, ((S.view[1] - S.view[0]) / r.width) * 2));
+      S.sel = null;
+      drag = { what: 'draw', s, base: clone(S.lanes[lane.id]), before: snap(), opts: { snap: snapStep(), edges: [lo, S.layout.sw, hi] } };
+      extend(s, ...at2(ev, r));
+      gesture = cancel;
       return;
     }
+    const at = open ? hit(lane, cv, ev) : { what: 'empty' };
     cv.setPointerCapture(ev.pointerId);
+    if (at.what === 'empty') {                                        // a swipe scrolls the timeline, a tap adds or lets go
+      drag = { what: 'pan', cx: ev.clientX, cy: ev.clientY, view: [...S.view], moved: false, at };
+      gesture = cancel;
+      return;
+    }
     const ids = at.what === 'point' || at.what === 'ring' ? [lane.id] : group(lane);
-    // the end you grab moves, the other end stays: of the whole mix when the lanes are linked, else of this clip
-    const own = S.lanes[lane.id], e0 = own[0].x, e1 = own[own.length - 1].x, [m0, m1] = ids.length > 1 ? extent() : [e0, e1];
+    // the end you grab moves, the other end stays: of everything that moves with it
+    const own = S.lanes[lane.id], e0 = own[0].x, e1 = own[own.length - 1].x, [m0, m1] = ids.length > 1 ? op.extentOf(Object.fromEntries(ids.map((id) => [id, S.lanes[id]]))) : [e0, e1];
     drag = { ...at, ids, e0, e1, m0, m1, before: snap(), from: clone({ lanes: S.lanes, layout: S.layout }) };
+    gesture = cancel;
     if (at.what === 'point') S.sel = { lane: lane.id, i: at.i };
     if (at.what === 'ring') S.sel = { lane: lane.id, i: at.i, seg: true };
     inspect(); drawLane(lane);
   });
   cv.addEventListener('pointermove', (ev) => {
-    if (!drag) { if (S.open.has(lane.id)) { const k = hit(lane, cv, ev).what; cv.style.cursor = k === 'point' ? 'move' : k === 'ring' ? 'ns-resize' : k === 'move' ? 'grab' : k === 'left' || k === 'right' ? 'ew-resize' : 'default'; } return; }
-    const r = cv.getBoundingClientRect(), mx = ev.clientX - r.left, my = ev.clientY - r.top, pts = S.lanes[lane.id], from = drag.from.lanes[lane.id];
+    if (!drag) { cv.style.cursor = S.open.has(lane.id) && !S.draw ? { point: 'move', ring: 'ns-resize', move: 'grab', left: 'ew-resize', right: 'ew-resize' }[hit(lane, cv, ev).what] || 'default' : ''; return; }
+    const r = cv.getBoundingClientRect(), mx = ev.clientX - r.left, my = ev.clientY - r.top;
+    if (drag.what === 'pan') {
+      if (Math.abs(ev.clientX - drag.cx) > 6) drag.moved = true;
+      if (!drag.moved) return;
+      const d = ((ev.clientX - drag.cx) / r.width) * (drag.view[1] - drag.view[0]);
+      S.view = [drag.view[0] - d, drag.view[1] - d];
+      live(drawAll);
+      return;
+    }
+    if (drag.what === 'draw') {
+      const all = ev.getCoalescedEvents?.() || [];
+      for (const e of all.length ? all : [ev]) extend(drag.s, ...at2(e, r));
+      const [x, v] = at2(ev, r);
+      bubble(ev, `${lane.label} ${show(lane, v)} · ${barName(x)}`);
+      live(() => { if (!drag) return; const d = drawn(drag.base, drag.s, lane, drag.opts); S.lanes[lane.id] = d ? d.pts : drag.base; drawLane(lane); });
+      return;
+    }
+    const pts = S.lanes[lane.id], from = drag.from.lanes[lane.id];
     if (drag.what === 'point') {
       const lo = drag.i ? from[drag.i - 1].x : -64, hi = drag.i + 1 < from.length ? from[drag.i + 1].x : 256;
       pts[drag.i].x = clamp(snapped(barAt(mx, r.width), ev), lo, hi);
       const v = vOf(lane, my, r.height);
       pts[drag.i].v = lane.k === 'echo' ? (v > 0.5 ? 1 : 0) : Math.round((lane.max > 1 && Math.abs(v - 1) < 0.03 ? 1 : v) * 1000) / 1000;
+      bubble(ev, `${show(lane, pts[drag.i].v)} · ${barName(pts[drag.i].x)}`);
     } else if (drag.what === 'ring') {
       const up = from[drag.i + 1].v > from[drag.i].v ? 1 : -1;
       pts[drag.i].s = 'c';
@@ -464,22 +565,31 @@ function wireLane(lane, cv) {
     } else if (drag.what === 'move') {
       const d = snapped(barAt(mx, r.width) - drag.x, ev);
       remap(drag.ids, drag.from, (x) => x + d);
+      bubble(ev, `${d > 0 ? '+' : ''}${Math.round(d * 100) / 100} bars`);
     } else {
       const right = drag.what === 'right', anchor = right ? drag.m0 : drag.m1, edge = right ? drag.e1 : drag.e0;
       const to = snapped(edge + barAt(mx, r.width) - drag.x, ev);
       const k = Math.max(0.1, (to - anchor) / (edge - anchor || 1));
       remap(drag.ids, drag.from, (x) => anchor + (x - anchor) * k);
     }
-    view.tell();                                                    // the story and the estimate follow your hand
-    if (drag.ids.length > 1) { drawAll(); } else { drawLane(lane); showMoment(); }
-    inspect();
+    live(() => { if (drag?.ids?.length > 1) drawAll(); else drawLane(lane); });
   });
-  const up = () => { if (!drag) return; remember(drag.before); drag = null; changed(); };
-  cv.addEventListener('pointerup', up);
-  cv.addEventListener('pointercancel', up);
+  cv.addEventListener('pointerup', (ev) => {
+    if (drag?.what === 'pan' && !drag.moved && Math.abs(ev.clientY - drag.cy) < 8) {
+      const at = drag.at, now = performance.now();
+      drag = null; gesture = null;
+      if (!S.open.has(lane.id)) { S.open.add(lane.id); S.lastLane = lane.id; drawLane(lane); return; }
+      if (now - lastTap < 350) { const before = snap(); addPoint(lane, snapped(at.x, ev), vOf(lane, at.my, at.h)); remember(before); changed(); lastTap = 0; return; }
+      lastTap = now;
+      S.sel = null; inspect(); drawAll();                             // (the cursor moves on the ruler only: editing must not make the preview jump)
+      return;
+    }
+    finish(false);
+  });
+  cv.addEventListener('pointercancel', () => finish(true));
   cv.addEventListener('contextmenu', (ev) => {
     ev.preventDefault();
-    if (!S.open.has(lane.id)) return;
+    if (!S.open.has(lane.id) || S.draw || ev.pointerType === 'touch' || gesture) return;
     const at = hit(lane, cv, ev), before = snap();
     if (at.what === 'point') removePoint(lane, at.i);
     else if (at.what === 'ring') { const p = S.lanes[lane.id][at.i]; p.s = p.s === 'c' ? 's' : p.s === 's' ? 'h' : 'c'; p.c = 0; S.sel = { lane: lane.id, i: at.i, seg: true }; }
@@ -529,28 +639,38 @@ function wireRuler() {
   cv.addEventListener('pointerdown', (ev) => {
     const r = cv.getBoundingClientRect(), mx = ev.clientX - r.left, w = r.width;
     const onSwap = Math.abs(mx - px(S.layout.sw, w) - 16) < 20 && ev.clientY - r.top < 16;
-    drag = { mx, view: [...S.view], swap: onSwap, before: snap(), moved: false };
+    if (gesture) return;
+    drag = { mx, my: ev.clientY, view: [...S.view], at: barAt(mx, w), swap: onSwap, before: snap(), moved: false, axis: '' };
     cv.setPointerCapture(ev.pointerId);
+    gesture = { cancel: () => { if (drag?.swap) { const v = JSON.parse(drag.before); S.layout = v.layout; S.lanes = v.lanes; } drag = null; gesture = null; noFrame(); drawAll(); } };
   });
   cv.addEventListener('pointermove', (ev) => {
     if (!drag) return;
     const r = cv.getBoundingClientRect(), mx = ev.clientX - r.left, w = r.width;
-    if (Math.abs(mx - drag.mx) > 4) drag.moved = true;
+    const dy = ev.clientY - drag.my;
+    if (!drag.moved && Math.hypot(mx - drag.mx, dy) > 6) { drag.moved = true; drag.axis = Math.abs(mx - drag.mx) >= Math.abs(dy) ? 'x' : 'y'; }
     if (!drag.moved) return;
-    if (drag.swap) {                                                  // the knobs move with the flag
+    if (drag.axis === 'y' && !drag.swap) {
+      const was = drag.view[1] - drag.view[0], span = clamp(was * Math.exp(dy / 90), 2, 260), f = (drag.at - drag.view[0]) / was;
+      S.view = [drag.at - span * f, drag.at + span * (1 - f)];
+    } else if (drag.swap) {                                                  // the knobs move with the flag
       const was = JSON.parse(drag.before), to = snapped(barAt(mx, w) - 16 / (w / (S.view[1] - S.view[0])), ev), r2 = op.moveSwap(was, to - was.layout.sw);
       S.layout = r2.edit ? r2.edit.layout : was.layout; S.lanes = r2.edit ? r2.edit.lanes : was.lanes;
       view.tell();
     } else { const d = ((mx - drag.mx) / w) * (drag.view[1] - drag.view[0]); S.view = [drag.view[0] - d, drag.view[1] - d]; }
-    drawAll();
+    live(drawAll);
   });
   cv.addEventListener('pointerup', (ev) => {
     if (!drag) return;
     const r = cv.getBoundingClientRect();
-    if (!drag.moved) setCursor(barAt(ev.clientX - r.left, r.width));
-    else if (drag.swap) { remember(drag.before); changed(); }
-    drag = null;
+    noFrame();
+    const d = drag;
+    drag = null; gesture = null;
+    if (!d.moved) setCursor(barAt(ev.clientX - r.left, r.width));
+    else if (d.swap) { remember(d.before); changed(); }
+    else drawAll();
   });
+  cv.addEventListener('pointercancel', () => gesture?.cancel());
 }
 
 /** move a song under the automation by whole beats (+ = later on the timeline) */
@@ -566,20 +686,31 @@ function slide(side, bars) {
 function wireWave(side) {
   const cv = $('#wave' + side), A = side === 'A';
   let drag = null;
+  const onCue = (x, y, r) => {
+    const cue = A ? S.a.out : S.b.intro, cx = cue != null ? px((A ? barOfA : barOfB)(cue), r.width) : -999;
+    return x - r.left >= cx - 6 && x - r.left <= cx + 46 && y - r.top < 22;
+  };
+  cv.addEventListener('touchstart', (ev) => { const t = ev.touches[0]; if (ev.touches.length === 1 && onCue(t.clientX, t.clientY, cv.getBoundingClientRect())) ev.preventDefault(); }, { passive: false });
   cv.addEventListener('dblclick', (ev) => {
     const r = cv.getBoundingClientRect(), t = sideTime(side)(barAt(ev.clientX - r.left, r.width));
     if (ev.clientY - r.top >= 18 && t >= 0 && t < sideTrack(side).duration) setSongGrid(side, { bpm: sideMix(side).bpm, bar0: t });
   });
   cv.addEventListener('pointerdown', (ev) => {
-    const r = cv.getBoundingClientRect(), mx = ev.clientX - r.left, w = r.width, m = A ? S.a : S.b, barOf = A ? barOfA : barOfB;
-    const cue = A ? m.out : m.intro, cx = cue != null ? px(barOf(cue), w) : -999;
-    drag = { mx, w, cue: mx >= cx - 6 && mx <= cx + 46 && ev.clientY - r.top < 18, before: snap(), from: clone(S.layout), t: cue };
+    const r = cv.getBoundingClientRect(), mx = ev.clientX - r.left, w = r.width, m = A ? S.a : S.b;
+    if (gesture) return;
+    const cue = A ? m.out : m.intro, held = onCue(ev.clientX, ev.clientY, r);
+    drag = { mx, w, cue: held, pan: !held && ev.pointerType === 'touch', view: [...S.view], before: snap(), from: clone(S.layout), t: cue };
     cv.setPointerCapture(ev.pointerId);
+    gesture = { cancel: () => { if (drag && !drag.pan) { S.layout = drag.from; S.a = cuedMix(S.A); S.b = cuedMix(S.B); } drag = null; gesture = null; noFrame(); drawAll(); } };
   });
   cv.addEventListener('pointermove', (ev) => {
     if (!drag) return;
     const mx = ev.clientX - cv.getBoundingClientRect().left, bars = ((mx - drag.mx) / drag.w) * (S.view[1] - S.view[0]);
-    if (drag.cue) {                                                 // the cue flag follows the pointer, on the bar lines of that song
+    if (drag.pan) {
+      const d = ((mx - drag.mx) / drag.w) * (drag.view[1] - drag.view[0]);
+      S.view = [drag.view[0] - d, drag.view[1] - d];
+      live(drawAll);
+    } else if (drag.cue) {                                                 // the cue flag follows the pointer, on the bar lines of that song
       const m = A ? S.a : S.b, time = A ? timeA : timeB;
       const P = 60 / m.bpm, U = (m.mt || 4) * P, t = time((A ? barOfA : barOfB)(drag.t) + bars);
       drag.value = m.bar0 + Math.round((t - m.bar0) / U) * U;
@@ -593,14 +724,16 @@ function wireWave(side) {
   });
   cv.addEventListener('pointerup', () => {
     if (!drag) return;
-    if (drag.cue && drag.value != null) {
+    const d = drag;
+    drag = null; gesture = null; noFrame();
+    if (d.cue && d.value != null) {
       const edited = LANES.some((l) => isChanged(l.id));
-      setCue(A ? S.A : S.B, A ? 'out' : 'intro', clamp(drag.value, 0, (A ? S.A : S.B).duration - 1));
+      setCue(A ? S.A : S.B, A ? 'out' : 'intro', clamp(d.value, 0, (A ? S.A : S.B).duration - 1));
      
       if (!edited) load(true); else { summary(); status('Cue point saved. “Plan again” builds the mix around it (your lane changes are replaced).'); }
-    } else if (!drag.cue) { remember(drag.before); changed(); }
-    drag = null;
+    } else if (d.pan) drawAll(); else if (!d.cue) { remember(d.before); changed(); }
   });
+  cv.addEventListener('pointercancel', () => gesture?.cancel());
 }
 
 /** put the cursor on a bar, scrolling there if it is out of sight */
@@ -611,10 +744,57 @@ function jumpTo(x) {
   drawAll();
 }
 
-function zoom(k, at = (S.view[0] + S.view[1]) / 2) {
-  const span = clamp((S.view[1] - S.view[0]) * k, 1, 260), f = (at - S.view[0]) / (S.view[1] - S.view[0]);
+/** without a place to zoom around: the playhead or the cursor when it is in sight, else the middle */
+const zoomSpot = () => { const x = S.playX ?? S.cursor; return x > S.view[0] && x < S.view[1] ? x : (S.view[0] + S.view[1]) / 2; };
+function zoom(k, at = zoomSpot()) {
+  const span = clamp((S.view[1] - S.view[0]) * k, 2, 260), f = (at - S.view[0]) / (S.view[1] - S.view[0]);
   S.view = [at - span * f, at + span * (1 - f)];
   drawAll();
+}
+
+/** two fingers anywhere on the timeline: pinch to zoom, move them to scroll */
+function wirePinch() {
+  const box = $('#stage');
+  let pinch = null;
+  const two = (e) => { const [p, q] = e.touches; return { d: Math.max(24, Math.hypot(p.clientX - q.clientX, p.clientY - q.clientY)), mid: (p.clientX + q.clientX) / 2 }; };
+  box.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 2 || !S.layout) return;
+    e.preventDefault();
+    gesture?.cancel();
+    bubble(null);
+    const r = $('#ruler').getBoundingClientRect(), t = two(e);
+    pinch = { d: t.d, bar: barAt(t.mid - r.left, r.width), span: S.view[1] - S.view[0] };
+    gesture = { cancel: () => {} };                                   // (nothing else starts while two fingers are down)
+  }, { passive: false, capture: true });
+  box.addEventListener('touchmove', (e) => {
+    if (!pinch || e.touches.length !== 2) return;
+    e.preventDefault();
+    const r = $('#ruler').getBoundingClientRect(), t = two(e), span = clamp((pinch.span * pinch.d) / t.d, 2, 260), f = (t.mid - r.left) / r.width;
+    S.view = [pinch.bar - span * f, pinch.bar + span * (1 - f)];
+    if (!frame) frame = requestAnimationFrame(() => { frame = 0; drawAll(); });
+  }, { passive: false });
+  const end = (e) => { if (pinch && !e.touches.length) { pinch = null; gesture = null; } };
+  box.addEventListener('touchend', end);
+  box.addEventListener('touchcancel', end);
+}
+
+function setDraw(on) {
+  S.draw = on;
+  $('#drawMode').classList.toggle('on', on);
+  $('#drawMode').setAttribute('aria-pressed', on);
+  $('#stage').classList.toggle('drawing', on);
+  if (on) for (const id of ['volA', 'volB', 'loA', 'loB']) S.open.add(id);
+  S.sel = null;
+  drawAll(); inspect();
+  tell(on ? 'Draw mode: drag across a lane and the line takes that shape. Press Draw again for points.' : 'Back to moving points.');
+}
+
+/** the Move row: one song (or its knobs, or its audio) against the other, one lane, or the whole mix */
+function moveBy(sign) {
+  const what = $('#mvWhat').value, d = sign * (Math.abs(Number($('#mvN').value)) || 1) * Number($('#mvUnit').value);
+  if (what === 'mix') controls.run.shift(d);
+  else if (what === 'lane') { const id = S.sel?.lane || S.lastLane; if (id && id !== 'tempo') controls.run.knob(d, id); else tell('Touch a knob lane first, then move it.', false); }
+  else { const [side, part] = what.split(':'); controls.run.track(side, d, part); }
 }
 
 // ---------------------------------------------------------------- preview
@@ -705,11 +885,19 @@ function tick() {
   }
   b.el.playbackRate = rb * (1 - corr);
   knobs(x, 0.03);
+  follow(x);
   head(x);
   view.follow(x);
   $('#timeA').textContent = fmtTime(Math.max(0, timeA(x))); $('#timeB').textContent = fmtTime(Math.max(0, timeB(x)));
   const [, hi] = extent();
-  if (x >= hi + 4 || (a.el.ended && b.el.paused)) { if ($('#loop').checked) play(extent()[0] - 4); else stop(); }
+  if (x >= hi + 4 || (a.el.ended && b.el.paused)) { if ($('#loop').classList.contains('on')) play(extent()[0] - 4); else stop(); }
+}
+
+/** zoomed in, the timeline turns the page with the music (not when you have scrolled somewhere else) */
+function follow(x) {
+  const [v0, v1] = S.view, span = v1 - v0, inside = x >= v0 && x <= v1;
+  if (!gesture && preview.inside && (!inside || x > v1 - span * 0.06)) { S.view = [x - span * 0.15, x + span * 0.85]; drawAll(); }
+  preview.inside = x >= S.view[0] && x <= S.view[1];
 }
 
 function stop() {
@@ -922,18 +1110,41 @@ function record() {
     rating: S.rating, tags: [...S.tags], comment: $('#comment').value.trim(),
     notes: S.notes.map((n) => ({ bar: n.x, atA: Math.round(timeA(n.x) * 10) / 10, atB: Math.round(timeB(n.x) * 10) / 10, text: n.text })),
     cues: { A: cuesOf(S.A), B: cuesOf(S.B) }, grid: { A: myGrid(S.A.id), B: myGrid(S.B.id) }, edited,
+    mix: { extent: extent(), swap: S.layout.sw, lanes: S.lanes },
   };
+}
+
+/** keep a record in this browser and, on your own computer, in the project folder. True when it reached the folder. */
+async function keep(r) {
+  write('feedback', [...(read('feedback') || []), r].slice(-100));
+  if (!onThisComputer()) return false;
+  try { return (await fetch('__feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(r) })).ok; } catch { return false; /* a server without the feedback route */ }
+}
+
+async function learnMix() {
+  if (!differs() && !S.mine) { tell('This is still the Auto-DJ’s own mix. Change it the way you want it first, then press Learn.', false); return; }
+  const from = `${S.A.title.slice(0, 28)} → ${S.B.title.slice(0, 28)}`, r = learn({ layout: S.layout, lanes: S.lanes }, extent(), from);
+  if (r.say) { tell(r.say, false); return; }
+  const example = { ...record(), kind: 'example' };
+  saveMix(S.A, S.B, normalizeEdit({ v: 1, saved: new Date().toISOString(), layout: clone(S.layout), lanes: clone(S.lanes) }));
+  dropDraft();
+  load(false, true);
+  tell(`Learned: ${Math.round(r.style.pre)} bars before the swap, ${Math.round(r.style.post)} after. This pair plays exactly like this now; other outro-into-intro mixes take its shape.`);
+  if (await keep(example)) status('Your example is also in feedback/mix-feedback.jsonl in the project folder.');
+}
+
+async function copyMix() {
+  const text = 'WaveCloud mix example\n' + JSON.stringify({ ...record(), kind: 'example' }), box = $('#copyBox');
+  try { await navigator.clipboard.writeText(text); box.hidden = true; status('Copied. Paste it into the chat.'); } catch {
+    box.hidden = false; box.value = text; box.focus(); box.select(); status('Select all of the text below and copy it.');
+  }
 }
 
 const onThisComputer = () => ['localhost', '127.0.0.1'].includes(location.hostname);
 async function saveFeedback() {
   const r = record();
   if (!r.rating && !r.tags.length && !r.comment && !r.notes.length && !Object.keys(r.edited).length && !r.autoLayout && !r.cues.A && !r.cues.B && !r.grid.A && !r.grid.B) { status('Nothing to save yet: pick a verdict, write something or change a lane.'); return; }
-  write('feedback', [...(read('feedback') || []), r].slice(-100));
-  let sent = false;
-  if (onThisComputer()) {
-    try { sent = (await fetch('__feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(r) })).ok; } catch { /* a server without the feedback route */ }
-  }
+  const sent = await keep(r);
   status(sent ? 'Saved to feedback/mix-feedback.jsonl in the project folder.' : 'Saved in this browser. Use “Export all feedback” to get it as a file.');
   S.rating = ''; S.tags.clear(); S.notes = []; $('#comment').value = '';
   paintVerdict(); drawRuler();
@@ -1010,7 +1221,18 @@ async function start() {
   for (const b of $$('[data-solo]')) b.addEventListener('click', () => { const i = +b.dataset.solo; solo[i] = !solo[i]; b.classList.toggle('on', solo[i]); });
   $('#zoomIn').addEventListener('click', () => zoom(0.7));
   $('#zoomOut').addEventListener('click', () => zoom(1.4));
-  $('#fit').addEventListener('click', () => { const [lo, hi] = extent(); S.view = [lo - 6, hi + 6]; drawAll(); });
+  $('#fit').addEventListener('click', () => { const [lo, hi] = extent(), pad = Math.max(1, (hi - lo) * 0.08); S.view = [lo - pad, hi + pad]; drawAll(); });
+  $('#closeUp').addEventListener('click', () => { S.view = [S.layout.sw - 4, S.layout.sw + 4]; drawAll(); });
+  $('#drawMode').addEventListener('click', () => setDraw(!S.draw));
+  $('#loop').addEventListener('click', () => { const on = $('#loop').classList.toggle('on'); $('#loop').setAttribute('aria-pressed', on); });
+  $('#mvBack').addEventListener('click', () => moveBy(-1));
+  $('#mvFwd').addEventListener('click', () => moveBy(1));
+  $('#learn').addEventListener('click', learnMix);
+  $('#learn2').addEventListener('click', learnMix);
+  $('#forgetStyle').addEventListener('click', () => { forgetStyle(); load(false, true); status('Forgotten. The Auto-DJ plans with its own shapes again (mixes you saved for single pairs stay).'); });
+  $('#copyMix').addEventListener('click', copyMix);
+  new ResizeObserver(() => document.documentElement.style.setProperty('--bar', $('#transport').offsetHeight + 'px')).observe($('#transport'));
+  if (narrow.matches) { $('#waveA').dataset.h = 58; $('#waveB').dataset.h = 58; $('#result').dataset.h = 44; }
   $('#undo').addEventListener('click', () => travel(S.history, S.redo));
   $('#redo').addEventListener('click', () => travel(S.redo, S.history));
   for (const b of $$('[data-slide]')) b.addEventListener('click', () => { const before = snap(); slide(b.dataset.slide, -Number(b.dataset.d)); remember(before); changed(); });
@@ -1051,7 +1273,7 @@ async function start() {
   buildGrids();
   $('#gridBox').open = !!Prefs.get('labGrid');
   $('#gridBox').addEventListener('toggle', () => { if ($('#gridBox').open !== !!Prefs.get('labGrid')) Prefs.set('labGrid', $('#gridBox').open); });
-  wireRuler(); wireWave('A'); wireWave('B');
+  wireRuler(); wireWave('A'); wireWave('B'); wirePinch();
   // pointing at the timeline tells what happens there
   const stageBox = $('#stage'), ghost = $('#hoverline');
   stageBox.addEventListener('pointermove', (e) => {
@@ -1064,7 +1286,7 @@ async function start() {
   stageBox.addEventListener('pointerleave', () => { S.hover = null; ghost.style.display = 'none'; if (S.playX == null) view.now(moment(), 'At the cursor'); });
   $('#stage').addEventListener('wheel', (e) => {
     const cv = $('#ruler'), r = cv.getBoundingClientRect(), span = S.view[1] - S.view[0];
-    if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoom(e.deltaY > 0 ? 1.15 : 0.87, barAt(clamp(e.clientX - r.left, 0, r.width), r.width)); }
+    if (e.ctrlKey || e.metaKey || (e.target === cv && !e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX))) { e.preventDefault(); zoom(e.deltaY > 0 ? 1.15 : 0.87, barAt(clamp(e.clientX - r.left, 0, r.width), r.width)); }
     else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) { e.preventDefault(); const d = ((e.deltaX || e.deltaY) / r.width) * span; S.view = [S.view[0] + d, S.view[1] + d]; drawAll(); }
   }, { passive: false });
   addEventListener('keydown', (e) => {
@@ -1079,6 +1301,7 @@ async function start() {
     else if (e.key === '[' || e.key === ']') controls.run.swap(e.key === '[' ? -1 : 1);
     else if (e.key === '-' || e.key === '+' || e.key === '=') controls.run.length(e.key === '-' ? -4 : 4);
     else if (e.key.toLowerCase() === 's') listen('swap');
+    else if (e.key.toLowerCase() === 'd') setDraw(!S.draw);
     else if (e.key === 'Home') { e.preventDefault(); listen('start'); }
     else if (e.key === '/') { e.preventDefault(); $('#ask').focus(); }
   });
@@ -1086,7 +1309,7 @@ async function start() {
   new ResizeObserver(() => drawAll()).observe($('#maps'));
   const [ha, hb] = location.hash.slice(1).split('/').map((v) => byId(decodeURIComponent(v || '')));
   if (ha && hb) pick(ha, hb); else randomPair();
-  window.__lab = { S, preview };                                     // for tests
+  window.__lab = { S, preview, extent };                                     // for tests
 }
 
 start().catch((e) => { console.error(e); $('#summary').textContent = 'The Mix lab could not start: ' + e.message; });

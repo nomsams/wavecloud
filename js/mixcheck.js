@@ -37,7 +37,7 @@ function moves(pl, a, b) {
   if (!a.cued) for (const d of [-4, 4, -8, 8]) add({ dA: d }, 0.6 + Math.abs(d) * 0.08 + (d < 0 ? 0.3 : 0));   // (earlier cuts A short)
   if (blend && !b.cued) for (const d of [4, -4, 8, -8]) add({ dB: d }, 0.6 + Math.abs(d) * 0.08);
   if (blend) for (const d of [4, -4]) add({ ds: d }, 0.4 + Math.abs(d) * 0.12);
-  if (pl.type === 'blend' || pl.type === 'drop') for (const d of [2, 4]) add({ lift: d }, 0.2 + d * 0.1);
+  if (!pl.tpl && (pl.type === 'blend' || pl.type === 'drop')) for (const d of [2, 4]) add({ lift: d }, 0.2 + d * 0.1);
   if (pl.rec && pl.rec.aF < 0) add({ keep: true }, 0.3);
   return out;
 }
@@ -66,7 +66,7 @@ export function selfCheck(pl, env, tools) {
     });
     return { score: sim.problems.reduce((n, q) => n + weight(q), 0), problems: sim.problems };
   };
-  const id = [key, pl.type, pl.nA0, pl.nB0, pl.sw, pl.L, !!pl.rec].join('|');
+  const id = [key, pl.type, pl.nA0, pl.nB0, pl.sw, pl.L, !!pl.rec, pl.tpl?.at || 0].join('|');
   const done = (p, why) => ({ ...p, why: { ...pl.why, check: why } });
   const known = decided.get(id);
   if (known) {

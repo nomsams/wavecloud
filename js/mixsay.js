@@ -4,6 +4,7 @@
 // parse(text) -> { actions: [{ op, ... }], unknown: [the parts that meant nothing] }
 //   shift   { bars }            the whole mix, + = later                 swap    { bars }
 //   shiftB  { bars }            + = further into the new song            bAt     { part: 'drop' | 'start', at: 'swap' | 'start' }
+//   track   { side, what, bars }  one song (all | knobs | song) against the other
 //   length  { bars } | { add } | { factor }                              knob    { id, bars }
 //   level   { db }              the new song                             style   { id }
 //   play    { from: 'cursor' | 'start' | 'swap' }                        stop, undo, redo, reset
@@ -47,6 +48,13 @@ function one(raw) {
   if (has(/\breset\b|start over|plan (it )?again|replan|as (it was|planned)|original|forget (my )?changes/)) return { op: 'reset' };
   if (has(/\bstop\b|\bpause\b|be quiet|shut up/)) return { op: 'stop' };
   if (has(/\bplay\b|\bhear\b|\blisten\b|preview/)) return { op: 'play', from: has(/swap|switch|drop/) ? 'swap' : has(/start|beginning|top|whole|all|mix/) ? 'start' : 'cursor' };
+
+  // one of the two songs against the other: "move B 2 bars later", "nudge A's knobs a beat earlier"
+  const t = s.match(/ (?:move|shift|slide|nudge|push|pull|drag) (?:all (?:of )?|only )?(?:the )?(?:(?:track|song|deck) )?(a|b)s?\b/) || s.match(/^ (?:only )?(?:track|deck) (a|b)s?\b/);
+  if (t && dir && !has(/bass|\blows?\b|volume|filter|fade|swap/)) {
+    const what = has(/knobs?|automation|curves?|envelopes?|elements?|lanes?/) ? 'knobs' : has(/\baudio\b|waveform|only the (song|track|clip)|(song|track|clip) only/) ? 'song' : 'all';
+    return { op: 'track', side: t[1].toUpperCase(), what, bars: dir * (n ?? 1) };
+  }
 
   // how loud
   if (has(/louder|turn (it |b |a )?up|more volume|quieter|softer|turn (it |b |a )?down|less volume|too loud|too quiet/)) {
@@ -106,4 +114,4 @@ export function parse(text) {
   return out;
 }
 
-export const EXAMPLES = ['mix in earlier', '8 bars later', 'make it longer', 'swap 2 bars sooner', 'B from the drop', 'bass of B later', 'B quieter', 'clean cut', 'play the swap'];
+export const EXAMPLES = ['mix in earlier', '8 bars later', 'make it longer', 'swap 2 bars sooner', 'B from the drop', 'bass of B later', 'move B 2 bars later', 'B quieter', 'clean cut', 'play the swap'];

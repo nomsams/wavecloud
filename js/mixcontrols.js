@@ -49,6 +49,7 @@ export function createControls(lab) {
     swap: (n) => lab.apply(op.moveSwap(lab.edit(), n)),
     shiftB: (n) => lab.apply(op.shiftB(lab.edit(), n, lab.info())),
     knob: (n, id) => lab.apply(op.moveKnob(lab.edit(), id, n)),
+    track: (side, n, what) => lab.apply(op.moveTrack(lab.edit(), side, n, what, lab.info())),
     level: (n) => lab.apply(op.level(lab.edit(), n)),
     style: (id) => lab.apply(op.restyle(lab.edit(), id, lab.info())),
     drop: () => {
@@ -75,6 +76,7 @@ export function createControls(lab) {
       case 'shiftB': return run.shiftB(a.bars);
       case 'swap': return run.swap(a.bars);
       case 'knob': return run.knob(a.bars, a.id);
+      case 'track': return run.track(a.side, a.bars, a.what);
       case 'level': return run.level(a.db);
       case 'style': return run.style(a.id);
       case 'bAt': return a.part === 'drop' ? run.drop() : run.fromTop();
