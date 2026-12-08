@@ -7,6 +7,7 @@ import { Prefs } from './store.js';
 import { clamp, camelotOf, fmtTime, esc } from './util.js';
 import { planMix, mixCurves, tempoAt, gridOf, gridSrc, fitSaved, ramp, logLerp } from './automix.js';
 import { createView } from './mixview.js';
+import { shiftOf, origTime, loopMix, loopDetail, loopBuffer, wavOf } from './mixloop.js';
 import { partsOf, VOICE } from './mixstory.js';
 import { createControls } from './mixcontrols.js';
 import * as op from './mixops.js';
@@ -30,6 +31,27 @@ const mute = [false, false], solo = [false, false];
 const coarse = matchMedia('(pointer: coarse)').matches;
 const narrow = matchMedia('(max-width: 640px)');
 let view = null, controls = null;                                  // what the Auto-DJ is doing (mixview.js) and the ways to change it (mixcontrols.js)
+
+// ---------------------------------------------------------------- loops
+// S.RA / S.RB are the two songs. S.A / S.B, S.a / S.b and S.det() are what the timeline shows: with a loop in the mix, the song with the
+// passes put in (mixloop.js).
+const real = (side) => (side === 'A' ? S.RA : S.RB);
+const loopOf = (side) => S.layout?.['loop' + side] || null;
+const looked = new Map();
+const once = (key, make) => { if (!looked.has(key)) { looked.set(key, make()); if (looked.size > 12) looked.delete(looked.keys().next().value); } return looked.get(key); };
+const loopKey = (l) => (l ? [l.from, l.len, l.n].join(',') : '');
+function relook() {
+  if (!S.layout) return;
+  for (const side of ['A', 'B']) {
+    const t = real(side), loop = loopOf(side), mix = cuedMix(t);
+    S[side] = loop ? { ...t, duration: t.duration + shiftOf(loop) } : t;
+    S[side.toLowerCase()] = loop ? once(['mix', t.id, loopKey(loop), mix.bpm, mix.bar0, mix.out, mix.intro].join('|'), () => loopMix(mix, loop, t.duration)) : mix;
+  }
+}
+S.det = (side) => {
+  const t = real(side), det = S.detail.get(t.id), loop = loopOf(side);
+  return det && loop ? once(['det', t.id, loopKey(loop)].join('|'), () => loopDetail(det, loop)) : det;
+};
 
 // ---------------------------------------------------------------- the time axis: x = bars since the mix started (bars of A)
 const synced = () => !!S.layout.synced;
@@ -81,8 +103,8 @@ function fromPlan(pl, a, b) {
 /** (re)plan the current pair. fresh = ignore a saved version; keep = leave the view and what is playing as they are */
 function load(fresh = false, keep = false) {
   if (!keep) stop();
-  const A = S.A, B = S.B;
-  S.a = cuedMix(A); S.b = cuedMix(B);
+  const A = S.RA, B = S.RB;
+  S.A = A; S.B = B; S.a = cuedMix(A); S.b = cuedMix(B);
   S.plan = planPair(A, B);
   const auto = fromPlan(S.plan, S.a, S.b);
   const mine = fresh ? null : fitSaved(savedMix(A, B), S.a, S.b);
@@ -96,6 +118,7 @@ function load(fresh = false, keep = false) {
   const kept = draft && (draft.layout.synced ? fitSaved(draft, S.a, S.b) : !S.layout.synced && draft.layout.type === S.layout.type ? draft : null);
   if (fresh) dropDraft();
   else if (kept) { S.history = [S.base]; S.layout = clone({ ...kept.layout, synced: !!draft.layout.synced }); S.lanes = clone(kept.lanes); }
+  relook();
   S.open = new Set([...(keep ? S.open : []), ...LANES.filter((l) => !isFlat(S.lanes[l.id])).map((l) => l.id)]);
   const [lo, hi] = extent();
   if (!keep) { S.cursor = lo - 4; S.view = [lo - 6, hi + 6]; }
@@ -109,7 +132,9 @@ function load(fresh = false, keep = false) {
 }
 
 function summary() {
+  relook();
   const l = S.layout;
+  paintLoop();
   view.paintPlan();
   view.tell();
   controls.paint();
@@ -247,6 +272,10 @@ function grid(g, w, h) {
     if (per > 70) for (let q = 1; q < S.layout.U; q++) vline(g, px(b + q / S.layout.U, w), h, 'rgba(255,255,255,.03)');
   }
   vline(g, px(S.layout.sw, w), h, 'rgba(255,213,74,.55)', 1.5);
+  for (const side of ['A', 'B']) {
+    const loop = loopOf(side);
+    if (loop) for (let k = 0; k <= loop.n; k++) vline(g, px((side === 'A' ? barOfA : barOfB)(loop.from + k * loop.len), w), h, 'rgba(255,111,165,.4)');
+  }
 }
 
 function flag(g, x, y, text, color, side = 1) {
@@ -276,7 +305,7 @@ function drawWave(side) {
   const A = side === 'A', { g, w, h } = fit($('#wave' + side));
   const m = A ? S.a : S.b, track = A ? S.A : S.B, time = A ? timeA : timeB, barOf = A ? barOfA : barOfB;
   grid(g, w, h);
-  const det = S.detail.get(track.id), dur = track.duration, mid = (h - 12) / 2;
+  const det = S.det(side), dur = track.duration, mid = (h - 12) / 2;
   if (det) {
     const d = det.data, n = det.cols, ps = det.perSec;
     for (let p = 0; p < w; p++) {
@@ -296,6 +325,16 @@ function drawWave(side) {
     g.fillStyle = '#fff'; g.font = '9px system-ui, sans-serif'; if (x1 - x0 > 34) g.fillText(part.name, Math.max(x0, 0) + 3, h - 3);
   }
   if (m.vx) for (let s = 0; s < m.vx.length; s++) if (m.vx.charCodeAt(s) - 48 >= 4) { g.fillStyle = VOICE; g.fillRect(px(barOf(s), w), h - 15, Math.max(1, px(barOf(s + 1), w) - px(barOf(s), w)), 3); }
+  const loop = loopOf(side);
+  if (loop) for (let k = 0; k < loop.n; k++) {                         // the passes of the loop
+    const x0 = px(barOf(loop.from + k * loop.len), w), x1 = px(barOf(loop.from + (k + 1) * loop.len), w);
+    g.fillStyle = k % 2 ? 'rgba(255,111,165,.14)' : 'rgba(255,111,165,.26)'; g.fillRect(x0, 0, x1 - x0, h - 15);
+    g.fillStyle = '#ff6fa5'; g.fillRect(x0, 0, 1.5, h - 15);
+    if (k === loop.n - 1) g.fillRect(x1 - 1.5, 0, 1.5, h - 15);
+    g.font = '700 10px system-ui, sans-serif';
+    const label = k ? String(k + 1) : 'LOOP';
+    if (x1 - x0 > 20) { g.fillRect(x0, 0, g.measureText(label).width + 8, 13); g.fillStyle = '#14151a'; g.fillText(label, x0 + 4, 10); }
+  }
   // the beat grid of this song (yellow = beat 1)
   const gr = songGrid(side), U = m.mt || 4, perBeat = (gr.P / (time(1) - time(0))) * (w / (S.view[1] - S.view[0]));
   if (perBeat * U > 14) {
@@ -324,7 +363,7 @@ function drawWave(side) {
 // ---------------------------------------------------------------- lanes
 function range(lane) {
   if (lane.k !== 'tempo') return [lane.min, lane.max];
-  const v = [...S.lanes.tempo, ...S.auto.tempo].map((p) => p.v);
+  const v = [...[...S.lanes.tempo, ...S.auto.tempo].map((p) => p.v), S.a.bpm, synced() ? S.layout.T1 : S.b.bpm];
   return [Math.floor(Math.min(...v) - 3), Math.ceil(Math.max(...v) + 3)];
 }
 const laneHeight = (lane) => (!S.open.has(lane.id) ? 20 : lane.k === 'echo' ? (S.draw ? 60 : 46) : lane.k === 'tempo' ? 76 : S.draw ? 132 : 88);
@@ -370,6 +409,8 @@ function drawLane(lane) {
   grid(g, w, h);
   const x0 = px(pts[0].x, w), x1 = px(pts[pts.length - 1].x, w);
   if (!open) { g.fillStyle = color + '55'; if (!isFlat(pts)) g.fillRect(x0, 7, x1 - x0, 6); g.fillStyle = '#98a0ad'; g.font = '10px system-ui, sans-serif'; g.fillText(isFlat(pts) ? 'stays at ' + show(lane, pts[0].v) : '', 8, 14); return; }
+  const loop = lane.deck && loopOf(lane.deck === 'o' ? 'A' : 'B');
+  if (loop) { const barOf = lane.deck === 'o' ? barOfA : barOfB, a = px(barOf(loop.from), w); g.fillStyle = 'rgba(255,111,165,.12)'; g.fillRect(a, TITLE, px(barOf(loop.from + loop.len * loop.n), w) - a, h); }
   g.fillStyle = color + 'cc'; g.fillRect(x0, 0, Math.max(8, x1 - x0), TITLE);
   g.fillStyle = '#10131a'; g.font = '600 10px system-ui, sans-serif'; g.fillText(lane.label, Math.max(x0, 0) + 4, 10);
   // reference lines: 100 % for the knobs
@@ -384,7 +425,19 @@ function drawLane(lane) {
   for (let p = x0; p < x1; p += 1.5) g.lineTo(p, yOf(lane, evalPts(pts, barAt(p, w)), h));
   g.lineTo(x1, yOf(lane, pts[pts.length - 1].v, h)); g.lineTo(x1, h); g.closePath();
   g.fillStyle = color + '2e'; g.fill();
-  g.strokeStyle = color; g.lineWidth = 2; curve(g, lane, pts, w, h);
+  if (lane.k === 'tempo') {                                            // the own tempo of both songs, and who plays the curve when
+    g.font = '600 10px system-ui, sans-serif';
+    for (const [deck, bpm, name] of [['o', S.a.bpm, 'A'], ['n', synced() ? S.layout.T1 : S.b.bpm, 'B']]) {
+      const y = yOf(lane, bpm, h);
+      g.strokeStyle = COLOR[deck]; g.lineWidth = 1; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); g.setLineDash([]);
+      g.fillStyle = COLOR[deck]; g.fillText(`${name} on its own ${bpm.toFixed(1)}`, name === 'A' ? 6 : 118, h - 3);
+    }
+    const from = px(bStart(), w), to = px(extent()[1], w);
+    for (const [a, b, c] of [[0, from, COLOR.o], [from, to, COLOR['']], [to, w, COLOR.n]]) {
+      if (b <= a) continue;
+      g.save(); g.beginPath(); g.rect(a, 0, b - a, h); g.clip(); g.strokeStyle = c; g.lineWidth = 2.5; curve(g, lane, pts, w, h); g.restore();
+    }
+  } else { g.strokeStyle = color; g.lineWidth = 2; curve(g, lane, pts, w, h); }
   g.lineWidth = 1.5;
   for (let i = 0; i < pts.length; i++) {
     const sel = S.sel && S.sel.lane === lane.id && S.sel.i === i;
@@ -395,6 +448,8 @@ function drawLane(lane) {
 
 function drawAll() {
   if (!S.layout) return;
+  relook();
+  paintBpm(S.playX ?? S.cursor);
   drawRuler(); drawWave('A'); drawWave('B');
   for (const lane of LANES) drawLane(lane);
   head(S.playX ?? S.cursor);
@@ -632,7 +687,7 @@ function inspect() {
 // ---------------------------------------------------------------- ruler and waveforms
 function setCursor(x) {
   S.cursor = Math.round(x * 1000) / 1000;
-  if (preview.check) startCheck(preview.check.side, !preview.check.noClicks); else if (preview.playing) play(S.cursor); else { drawRuler(); head(S.cursor); showMoment(); $('#timeA').textContent = fmtTime(Math.max(0, timeA(S.cursor))); $('#timeB').textContent = fmtTime(Math.max(0, timeB(S.cursor))); }
+  if (preview.check) startCheck(preview.check.side, !preview.check.noClicks); else if (preview.playing) play(S.cursor); else { drawRuler(); head(S.cursor); showMoment(); $('#timeA').textContent = fmtTime(Math.max(0, timeA(S.cursor))); $('#timeB').textContent = fmtTime(Math.max(0, timeB(S.cursor))); paintBpm(S.cursor); }
 }
 
 function wireRuler() {
@@ -695,7 +750,7 @@ function wireWave(side) {
   cv.addEventListener('touchstart', (ev) => { const t = ev.touches[0]; if (ev.touches.length === 1 && onCue(t.clientX, t.clientY, cv.getBoundingClientRect())) ev.preventDefault(); }, { passive: false });
   cv.addEventListener('dblclick', (ev) => {
     const r = cv.getBoundingClientRect(), t = sideTime(side)(barAt(ev.clientX - r.left, r.width));
-    if (ev.clientY - r.top >= 18 && t >= 0 && t < sideTrack(side).duration) setSongGrid(side, { bpm: sideMix(side).bpm, bar0: t });
+    if (ev.clientY - r.top >= 18 && t >= 0 && t < sideTrack(side).duration) setSongGrid(side, { bpm: sideMix(side).bpm, bar0: origTime(loopOf(side), t) });
   });
   cv.addEventListener('pointerdown', (ev) => {
     const r = cv.getBoundingClientRect(), mx = ev.clientX - r.left, w = r.width, m = A ? S.a : S.b;
@@ -730,7 +785,7 @@ function wireWave(side) {
     drag = null; gesture = null; noFrame();
     if (d.cue && d.value != null) {
       const edited = LANES.some((l) => isChanged(l.id));
-      setCue(A ? S.A : S.B, A ? 'out' : 'intro', clamp(d.value, 0, (A ? S.A : S.B).duration - 1));
+      setCue(real(side), A ? 'out' : 'intro', clamp(origTime(loopOf(side), d.value), 0, real(side).duration - 1));
      
       if (!edited) load(true); else { summary(); status('Cue point saved. “Plan again” builds the mix around it (your lane changes are replaced).'); }
     } else if (d.pan) drawAll(); else if (!d.cue) { remember(d.before); changed(); }
@@ -800,7 +855,7 @@ function moveBy(sign) {
 }
 
 // ---------------------------------------------------------------- preview
-const preview = { ctx: null, decks: [], playing: false, timer: 0, I: 0, ef: 0, echo: false, token: 0, last: 0 };
+const preview = { ctx: null, decks: [], loading: [], playing: false, timer: 0, I: 0, ef: 0, echo: false, token: 0, last: 0 };
 const NEUTRAL = { vol: 1, lo: 0, mi: 0, hi: 0, hp: 20, lp: 20000, trim: 1, cf: 1 };
 
 function audio() {
@@ -817,8 +872,25 @@ function audio() {
   return preview;
 }
 function loadAudio() {
-  if (!preview.ctx || !S.A) return;
-  [S.A, S.B].forEach((t, i) => { const el = preview.decks[i].el; if (el.dataset.tid !== t.id) { el.dataset.tid = t.id; el.src = t.url; el.load(); } });
+  if (!preview.ctx || !S.RA) return Promise.resolve();
+  return Promise.all(['A', 'B'].map((side, i) => {
+    const t = real(side), loop = loopOf(side), el = preview.decks[i].el, key = t.id + '|' + loopKey(loop), had = preview.loading[i];
+    if (had?.key === key) return had.done;
+    const use = (url) => { if (el.dataset.blob) URL.revokeObjectURL(el.dataset.blob); el.dataset.blob = url.startsWith('blob:') && loop ? url : ''; el.src = url; el.load(); };
+    let done = Promise.resolve();
+    if (!loop) use(t.url);
+    else {
+      el.pause(); el.removeAttribute('src'); el.load();
+      status('Building the loop…');
+      done = bufferOf(t).then((buf) => {
+        if (preview.loading[i].key !== key) return;
+        use(URL.createObjectURL(wavOf(loopBuffer((c, n, r) => preview.ctx.createBuffer(c, n, r), buf, loop, 0, buf.duration + shiftOf(loop)))));
+        status('');
+      }).catch(() => { preview.loading[i] = null; status('Could not build the loop for this song.'); });
+    }
+    preview.loading[i] = { key, done };
+    return done;
+  }));
 }
 const ready = (el) => (el.readyState >= 1 ? Promise.resolve() : new Promise((ok, no) => { el.addEventListener('loadedmetadata', ok, { once: true }); el.addEventListener('error', () => no(new Error('could not load the song')), { once: true }); }));
 
@@ -837,10 +909,10 @@ function knobs(x, tc) {
 function rates(x) {
   if (!synced()) {
     const l = S.layout, stopping = l.type === 'brake' && !l.slam;                       // a tape stop: the record slows down, pitch and all
-    const el = preview.decks[0].el;
-    el.preservesPitch = !stopping;
+    preview.decks[0].pitchFollows(stopping);
     return [stopping ? Math.max(0.0625, Math.pow(1 - clamp((x * l.bar) / l.brakeT, 0, 1), 1.6)) : 1, l.rB];
   }
+  preview.decks[0].pitchFollows(false);
   const T = tempoOf(x);
   return [clamp(T / S.a.bpm, 0.5, 2), clamp(T / S.layout.T1, 0.5, 2)];
 }
@@ -850,7 +922,7 @@ async function play(x) {
   audio();
   const token = ++preview.token, [a, b] = preview.decks;
   preview.ctx.resume();
-  try { await Promise.all([ready(a.el), ready(b.el)]); } catch (e) { status(e.message); return; }
+  try { await loadAudio(); await Promise.all([ready(a.el), ready(b.el)]); } catch (e) { status(e.message); return; }
   if (token !== preview.token) return;
   const from = Math.max(x, barOfA(0));
   a.el.pause(); b.el.pause();
@@ -891,6 +963,7 @@ function tick() {
   head(x);
   view.follow(x);
   $('#timeA').textContent = fmtTime(Math.max(0, timeA(x))); $('#timeB').textContent = fmtTime(Math.max(0, timeB(x)));
+  paintBpm(x);
   const [, hi] = extent();
   if (x >= hi + 4 || (a.el.ended && b.el.paused)) { if ($('#loop').classList.contains('on')) play(extent()[0] - 4); else stop(); }
 }
@@ -913,6 +986,69 @@ function stop() {
   if (S.layout) { head(S.cursor); paintGrids(); showMoment(); }
 }
 
+// ---------------------------------------------------------------- the loop controls
+let loopSide = 'A';
+/** the speed every song plays at, now: its own tempo and how far it is from it */
+function paintBpm(x) {
+  if (!S.layout) return;
+  for (const side of ['A', 'B']) {
+    const own = side === 'A' ? S.a.bpm : synced() ? S.layout.T1 : S.b.bpm, now = synced() ? tempoOf(x) : own * (side === 'B' ? S.layout.rB : 1);
+    const off = (now / own - 1) * 100, el = $('#bpm' + side), text = now.toFixed(1) + ' BPM' + (Math.abs(off) < 0.05 ? '' : ' (' + (off > 0 ? '+' : '−') + Math.abs(off).toFixed(1) + ' %)');
+    if (el.textContent !== text) el.textContent = text;
+  }
+}
+const barsText = (v) => { const r = Math.round(v * 4) / 4; return r + (r === 1 ? ' bar' : ' bars'); };
+/** the Auto-DJ starts to loop A at the earliest when the mix starts */
+function loopTooEarly() {
+  const loop = loopOf('A');
+  if (!loop || barOfA(loop.from) >= extent()[0] - 0.05) return false;
+  tell('The loop of A starts before the mix does. Move the mix earlier (or the loop later), then save.', false);
+  return true;
+}
+function setLoop(side, loop, say) {
+  const before = snap();
+  if (loop) S.layout['loop' + side] = loop; else delete S.layout['loop' + side];
+  commit(before, say);
+}
+/** a loop of the chosen length from the cursor (or, while it plays, from the playhead), on the beat; an existing one keeps its place */
+function addLoop(keepPlace = false) {
+  const side = loopSide, U = sideMix(side).mt || 4, v = $('#loopBeats').value, beats = v[0] === 'b' ? Number(v.slice(1)) : Number(v) * U, n = Number($('#loopN').value);
+  const g = songGrid(side), old = loopOf(side), barOf = sideBar(side), step = beats >= U ? U : 1;
+  let from = old?.from;
+  if (!keepPlace || !old) {
+    const first = side === 'A' ? extent()[0] : bStart(), x = Math.max(S.playX ?? S.cursor, first);
+    let k = Math.round((origTime(old, sideTime(side)(x)) - g.o) / g.P / step) * step;
+    while (g.o + k * g.P < 0 || barOf(g.o + k * g.P) < first - 0.05) k += step;
+    from = g.o + k * g.P;
+  }
+  const len = beats * g.P;
+  if (from + len > real(side).duration) { tell(`${side} ends before a loop of that length would.`, false); return; }
+  const loop = { from, beats, len, n };
+  const what = beats >= U ? barsText(beats / U) : beats + (beats === 1 ? ' beat' : ' beats');
+  setLoop(side, loop, `${side} plays ${what} from ${fmtTime(from)} ${n} times (${barsText((len * (n - 1)) / (U * g.P))} longer).`);
+  // say so when part of it cannot be heard
+  const end = sideBar(side)(from + len * n), vol = S.lanes['vol' + side];
+  if (side === 'A') for (let x = extent()[0]; x < end - 0.25; x += 0.25) if (x > sideBar(side)(from) && evalPts(vol, x) < 0.05) { tell(`A is silent from bar ${Math.round(x * 4) / 4}, before the last pass is over: drag SWAP or the end of Volume A later.`, false); break; }
+}
+function paintLoop() {
+  const loop = loopOf(loopSide);
+  for (const b of $$('#loopSide button')) b.classList.toggle('on', b.dataset.s === loopSide);
+  if (loop) {
+    const U = sideMix(loopSide).mt || 4;
+    $('#loopBeats').value = loop.beats < U ? 'b' + loop.beats : String(loop.beats / U);
+    $('#loopN').value = String(loop.n);
+  }
+  $('#loopOff').disabled = !loop;
+  $('#loopAdd').textContent = loop ? '↻ Move loop to the cursor' : '↻ Loop from the cursor';
+  $('#loopInfo').textContent = ['A', 'B'].map((side) => { const l = loopOf(side); return l ? `${side} loops ${l.beats} beats ×${l.n} at ${fmtTime(l.from)}` : ''; }).filter(Boolean).join(' · ');
+}
+function wireLoop() {
+  $('#loopSide').addEventListener('click', (e) => { const s = e.target.dataset.s; if (s && S.layout) { loopSide = s; paintLoop(); } });
+  $('#loopAdd').addEventListener('click', () => { if (S.layout) addLoop(); });
+  $('#loopOff').addEventListener('click', () => setLoop(loopSide, null, `The loop of ${loopSide} is gone.`));
+  for (const id of ['#loopBeats', '#loopN']) $(id).addEventListener('change', () => { if (loopOf(loopSide)) addLoop(true); });
+}
+
 // ---------------------------------------------------------------- tempo and beat grid
 const sideTrack = (side) => (side === 'A' ? S.A : S.B);
 const sideMix = (side) => (side === 'A' ? S.a : S.b);
@@ -924,11 +1060,11 @@ function songGrid(side) {
   return gridOf(sideMix(side), side === 'A' ? 'out' : 'in');
 }
 /** the moment of a song the grid controls act around: at the playhead or the cursor, inside the song */
-const spot = (side) => clamp(sideTime(side)(S.playX ?? S.cursor), 0, sideTrack(side).duration - 1);
+const spot = (side) => clamp(origTime(loopOf(side), sideTime(side)(S.playX ?? S.cursor)), 0, real(side).duration - 1);
 
 /** g = { bpm, bar0: the time of any beat 1 } or null (back to what the analysis found). Saved for the song at once. */
 function setSongGrid(side, g) {
-  const t = sideTrack(side), m = sideMix(side);
+  const t = real(side), m = sideMix(side);
   if (g) {
     if (!(g.bpm >= 40 && g.bpm <= 260)) { status('The tempo has to be between 40 and 260 BPM.'); paintGrids(); return; }
     const bar = ((m.mt || 4) * 60) / g.bpm;
@@ -938,10 +1074,10 @@ function setSongGrid(side, g) {
   const mid = (S.view[0] + S.view[1]) / 2, span = S.view[1] - S.view[0], at = sideTime(side)(mid), cur = sideTime(side)(S.cursor);
   saveGrid(t.id, g);
   applyMyGrid(t);
-  const a = cuedMix(S.A), b = cuedMix(S.B);
+  const a = cuedMix(S.RA), b = cuedMix(S.RB);
   const moved = edited && S.layout.synced ? fitSaved({ layout: S.layout, lanes: S.lanes }, a, b) : null;
   if (moved) {                                                           // your drawn mix stays, on the corrected grid
-    S.a = a; S.b = b; S.plan = planPair(S.A, S.B);
+    S.a = a; S.b = b; S.plan = planPair(S.RA, S.RB);
     const auto = fromPlan(S.plan, a, b);
     S.layout = moved.layout; S.lanes = moved.lanes; S.auto = auto.lanes; S.autoLayout = JSON.stringify(auto.layout);
   } else load(true, true);
@@ -993,7 +1129,7 @@ function endCheck() {
   c.out.disconnect();
 }
 async function startCheck(side, clicks) {
-  const from = clamp(sideTime(side)(S.cursor), 0, sideTrack(side).duration - 5), t = sideTrack(side);
+  const t = real(side), from = clamp(origTime(loopOf(side), sideTime(side)(S.cursor)), 0, t.duration - 5);
   stop();
   const token = preview.token;
   audio(); preview.ctx.resume();
@@ -1034,7 +1170,8 @@ function checkTick() {
   if (c.next != null) k = Math.max(k, c.next);
   for (; g.o + k * g.P < now + 0.15; k++) if (!c.noClicks && performance.now() > c.quiet) click(c.at + g.o + k * g.P - c.from, ((k % U) + U) % U === 0);
   c.next = k;
-  S.playX = sideBar(side)(heard());
+  const loop = loopOf(side), at = heard();
+  S.playX = sideBar(side)(loop && at >= loop.from + loop.len ? at + shiftOf(loop) : at);
   head(S.playX);
   view.follow(S.playX);
   $('#time' + side).textContent = fmtTime(heard());
@@ -1054,7 +1191,7 @@ function tap(side) {
   s.ts.push(now); s.ps.push(pos); s.last = now;
   if (s.ts.length > 16) { s.ts.shift(); s.ps.shift(); }
   if (preview.check) preview.check.quiet = now + 2000;                       // (the old clicks would lead your taps)
-  const g = tapGrid(s.ts, s.ps, rate, analysedMix(sideTrack(side)), sideMix(side));
+  const g = tapGrid(s.ts, s.ps, rate, analysedMix(real(side)), sideMix(side));
   tapButton(side).textContent = g ? g.bpm + ' BPM' : 'Tap ' + s.ts.length;
   clearTimeout(s.timer);
   if (g) s.timer = setTimeout(() => {                                         // taken over when you stop tapping, and then you hear it
@@ -1088,7 +1225,7 @@ function paintGrids() {
   if (!S.layout) return;
   $('#gridSummary').textContent = '· ' + ['A', 'B'].map((side) => side + ' ' + Math.round(sideMix(side).bpm * 100) / 100 + (myGrid(sideTrack(side).id) ? ' (yours)' : '')).join(' · ') + ' BPM';
   for (const row of $$('.gridrow')) {
-    const side = row.dataset.side, t = sideTrack(side), own = !!myGrid(t.id), input = row.querySelector('[data-bpm]');
+    const side = row.dataset.side, t = real(side), own = !!myGrid(t.id), input = row.querySelector('[data-bpm]');
     if (document.activeElement !== input) input.value = Math.round(sideMix(side).bpm * 100) / 100;
     row.querySelector('[data-g="check"]').innerHTML = preview.check?.side === side && !preview.check.noClicks ? '&#9632; Stop' : '&#9654; Click test';
     if (!taps[side]) row.querySelector('[data-g="tap"]').textContent = 'Tap';
@@ -1124,6 +1261,7 @@ async function keep(r) {
 }
 
 async function learnMix() {
+  if (loopTooEarly()) return;
   if (!differs() && !S.mine) { tell('This is still the Auto-DJ’s own mix. Change it the way you want it first, then press Learn.', false); return; }
   const from = `${S.A.title.slice(0, 28)} → ${S.B.title.slice(0, 28)}`, r = learn({ layout: S.layout, lanes: S.lanes }, extent(), from);
   if (r.say) { tell(r.say, false); return; }
@@ -1180,13 +1318,13 @@ const waveform = async (t) => {
   try {
     const wc = await decodeWC(await (await fetch(t.dataUrl)).arrayBuffer());
     S.detail.set(t.id, wc.detail);
-    if (t !== S.A && t !== S.B) return;
+    if (t !== S.RA && t !== S.RB) return;
     // with both waveforms here the Auto-DJ checks its plan, as the player does (your own changes come back on top)
-    if (S.detail.get(S.A.id) && S.detail.get(S.B.id) && !preview.playing) load(); else { view.tell(); drawAll(); }
+    if (S.detail.get(S.RA.id) && S.detail.get(S.RB.id) && !preview.playing) load(); else { view.tell(); drawAll(); }
   } catch { S.detail.delete(t.id); }
 };
 function pick(A, B) {
-  S.A = A; S.B = B;
+  S.RA = A; S.RB = B; S.A = A; S.B = B; S.layout = null;
   $('#songA').value = A.id; $('#songB').value = B.id;
   S.notes = []; S.rating = ''; S.tags.clear(); $('#comment').value = ''; paintVerdict(); status(''); tell('');
   history.replaceState(null, '', '#' + encodeURIComponent(A.id) + '/' + encodeURIComponent(B.id));
@@ -1208,9 +1346,10 @@ async function start() {
   const byId = (id) => S.tracks.find((t) => t.id === id);
   fill($('#songA'), S.tracks[0].id); fill($('#songB'), S.tracks[1].id);
   $('#tags').innerHTML = TAGS.map((t) => `<button>${t}</button>`).join('');
-  $('#songA').addEventListener('change', (e) => pick(byId(e.target.value), S.B));
-  $('#songB').addEventListener('change', (e) => pick(S.A, byId(e.target.value)));
-  $('#swapAB').addEventListener('click', () => pick(S.B, S.A));
+  $('#songA').addEventListener('change', (e) => pick(byId(e.target.value), S.RB));
+  $('#songB').addEventListener('change', (e) => pick(S.RA, byId(e.target.value)));
+  $('#swapAB').addEventListener('click', () => pick(S.RB, S.RA));
+  wireLoop();
   $('#random').addEventListener('click', randomPair);
   $('#replan').addEventListener('click', () => { load(true); tell('Planned again.'); });
   $('#compare').addEventListener('click', compare);
@@ -1248,6 +1387,7 @@ async function start() {
   $('#saveFeedback').addEventListener('click', saveFeedback);
   $('#export').addEventListener('click', exportAll);
   $('#useMix').addEventListener('click', () => {
+    if (loopTooEarly()) return;
     const edit = normalizeEdit({ v: 1, saved: new Date().toISOString(), layout: clone(S.layout), lanes: clone(S.lanes) });
     saveMix(S.A, S.B, edit);
     dropDraft();

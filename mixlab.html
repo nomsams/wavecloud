@@ -72,11 +72,11 @@
     <div class="row"><div class="lab">Bars</div><canvas id="ruler" data-h="36"></canvas></div>
     <div class="row"><div class="lab">Stage</div><canvas id="stages" data-h="20"></canvas></div>
     <div class="row wave">
-      <div class="lab"><b class="a">A</b> <span id="timeA"></span><span class="nudge"><button data-slide="A" data-d="1" title="A one bar earlier">&#9666;</button><button data-slide="A" data-d="-1" title="A one bar later">&#9656;</button><button id="cueResetA" title="Forget your OUT cue for this song">auto cue</button></span></div>
+      <div class="lab"><b class="a">A</b> <span id="timeA"></span><span class="bpm" id="bpmA" title="The speed A plays at"></span><span class="nudge"><button data-slide="A" data-d="1" title="A one bar earlier">&#9666;</button><button data-slide="A" data-d="-1" title="A one bar later">&#9656;</button><button id="cueResetA" title="Forget your OUT cue for this song">auto cue</button></span></div>
       <canvas id="waveA" data-h="78"></canvas>
     </div>
     <div class="row wave">
-      <div class="lab"><b class="b">B</b> <span id="timeB"></span><span class="nudge"><button data-slide="B" data-d="1" title="B one bar earlier">&#9666;</button><button data-slide="B" data-d="-1" title="B one bar later">&#9656;</button><button id="cueResetB" title="Forget your IN cue for this song">auto cue</button></span></div>
+      <div class="lab"><b class="b">B</b> <span id="timeB"></span><span class="bpm" id="bpmB" title="The speed B plays at"></span><span class="nudge"><button data-slide="B" data-d="1" title="B one bar earlier">&#9666;</button><button data-slide="B" data-d="-1" title="B one bar later">&#9656;</button><button id="cueResetB" title="Forget your IN cue for this song">auto cue</button></span></div>
       <canvas id="waveB" data-h="78"></canvas>
     </div>
     <div class="row"><div class="lab">Result<br><small>estimate</small></div><canvas id="result" data-h="62"></canvas></div>
@@ -85,6 +85,15 @@
     <div id="playhead" aria-hidden="true"></div>
   </main>
 
+  <div class="loopbar">
+    <b>Loop</b>
+    <span class="group" id="loopSide" aria-label="Which song to loop"><button data-s="A" class="on">A</button><button data-s="B">B</button></span>
+    <select id="loopBeats" aria-label="Length of the loop"><option value="b1">1 beat</option><option value="b2">2 beats</option><option value="1">1 bar</option><option value="2">2 bars</option><option value="4" selected>4 bars</option><option value="8">8 bars</option></select>
+    <label>&times; <select id="loopN" aria-label="How often it plays"><option>2</option><option>3</option><option selected>4</option><option>6</option><option>8</option><option>12</option><option>16</option></select></label>
+    <button id="loopAdd" class="primary">&#8635; Loop from the cursor</button>
+    <button id="loopOff" disabled>Remove</button>
+    <span id="loopInfo"></span>
+  </div>
   <div id="inspector" class="inspector">Select a point or a ring on a lane.</div>
 
   <div class="cards">
@@ -121,6 +130,7 @@
       <li>Drag the coloured <b>title strip</b> of a clip to move it, its <b>ends</b> to make it shorter or longer. <i>Title drags</i> sets whether that is the whole mix, one song&rsquo;s lanes or one lane.</li>
       <li>With a mouse, drag a <b>waveform</b> to slide that song under the mix (whole beats; with a finger use the Move row). Drag the <b>OUT</b> flag of A or the <b>IN</b> flag of B to set that song&rsquo;s cue point.</li>
       <li><b>Tempo and beat grid</b>: type the BPM, or press <b>Tap</b> and tap along (4 times or more). <b>Click test</b> plays one song with a click on every beat. Move the <b>grid</b> until the click sits on the kick; double-click a waveform to put <b>beat 1</b> there. Saved per song, for the Auto-DJ and the DJ controller too.</li>
+      <li><b>Loop</b>: click the ruler where it should start, choose A or B, a length and how often, then press <b>Loop from the cursor</b>. The waveform shows every pass, and you draw on the lanes over them as anywhere else. The mix and the Auto-DJ in the player play it; the DJ controller does not.</li>
       <li>Click the <b>ruler</b> to put the cursor there. Drag the ruler sideways to scroll. The <b>SWAP</b> flag is where B takes over.</li>
     </ul>
   </details>
@@ -166,7 +176,7 @@
       <button id="play" class="primary" title="Play from the cursor (space)">&#9654; Play</button>
       <button id="fromStart" title="Play from just before the mix (Home)">&#9654; Start</button>
       <button id="hearSwap" title="Play from 2 bars before the bass swap (S)">&#9654; Swap</button>
-      <button id="loop" aria-pressed="false" title="Play the mix over and over">&#8635; Loop</button>
+      <button id="loop" aria-pressed="false" title="Play the whole mix over and over">&#8635; Repeat</button>
     </span>
     <span class="tg">
       <button id="drawMode" aria-pressed="false" title="Draw a curve with your finger or the mouse (D)">&#9999;&#65039; Draw</button>

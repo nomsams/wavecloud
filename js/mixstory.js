@@ -120,7 +120,7 @@ export function reasonsOf(pl, a, b, { barSec = 2, settings = {} } = {}) {
   }
   if (w.trust != null) add('Beat grid', w.trust >= 0.7 ? 'Both grids can be trusted: the beats are lined up.' : w.trust >= 0.35 ? 'One grid is shaky. Check it with the click test.' : 'No grid to rely on, so only a plain fade.', w.trust >= 0.7 ? 'good' : 'warn');
   if (pl.harm) add('Key', `${cam(a)} → ${cam(b)}: ${pl.harm.label}.${!pl.synced ? '' : pl.harm.score < 0 ? ' The melodies must not lie on top of each other, so the overlap is kept short.' : pl.harm.score < 2.5 ? ' Not a perfect match: the mix is kept to 24 bars at most.' : ''}`, pl.harm.score < 0 ? 'warn' : pl.harm.score >= 2.5 ? 'good' : 'info');
-  if (a.tk || b.ik) add('Shape', `A has ${w.cold != null ? 'no real outro (it plays at full strength until ' + fmtTime(w.cold) + ')' : KIND[a.tk || 'o'] + (a.out ? ' (from ' + fmtTime(a.out) + ')' : '')}. B has ${b.ik === 'm' ? 'a melodic intro' : KIND.d}${b.intro > 1 ? ', its bass from ' + fmtTime(b.intro) : ''}.`);
+  if (a.tk || b.ik) add('Shape', `A has ${w.late != null ? 'a loud part up to ' + fmtTime(w.late) + ' (its marked outro is earlier)' : KIND[a.tk || 'o'] + (a.out ? ' (from ' + fmtTime(a.out) + ')' : '')}. B has ${b.ik === 'm' ? 'a melodic intro' : KIND.d}${b.intro > 1 ? ', its bass from ' + fmtTime(b.intro) : ''}.`);
 
   const name = pl.tpl ? 'Your style' : pl.rec ? 'Staged bass hand-over' : pl.slam ? 'Slam' : { blend: 'Blend', drop: 'Drop swap', cut: 'Clean cut', smooth: 'Smooth crossfade', fade: 'Plain fade', brake: 'Tape stop', loop: 'Loop mix' }[pl.type] || pl.type;
   const because = pl.tpl ? `The knobs move as in your example${pl.tpl.from ? ' (' + pl.tpl.from + ')' : ''}, stretched to ${pl.sw} bars before the swap and ${pl.L - pl.sw} after it. Yours had ${Math.round(pl.tpl.pre)} and ${Math.round(pl.tpl.post)}.`
@@ -136,7 +136,7 @@ export function reasonsOf(pl, a, b, { barSec = 2, settings = {} } = {}) {
   add('Technique', `${name}. ${because}`, pl.synced ? 'good' : 'warn');
   if (pl.synced && pl.type !== 'cut' && pl.L) {
     add('Length', `${pl.L} bars (${Math.round(pl.L * barSec)} s). ${pl.rec && w.introBars >= 8 ? `B has ${w.introBars} bars of intro, and that sets the length.` : `Set by the length setting (${settings.length || 'normal'}) and what both songs have room for.`}`);
-    add('Timing', pl.atEnd ? `A has no real outro: it stays loud until it stops. So A plays out and the swap (bar ${pl.sw}) sits on its last bar line.` : pl.type === 'drop' || w.swapAtOut ? `The swap (bar ${pl.sw}) is where A’s outro begins and B’s bass arrives, counted back from there to find the start.` : `The mix starts a few bars before A’s outro and ends with the song.`);
+    add('Timing', pl.atEnd ? `A’s last loud part ends later than its marked outro. The swap (bar ${pl.sw}) sits there, and A is gone about a bar after it.` : pl.type !== 'smooth' ? `The swap (bar ${pl.sw}) is where A’s outro begins and B’s bass arrives, counted back from there to find the start.` : `The mix starts a few bars before A’s outro and ends with the song.`);
   }
   if (w.lateBass) add('Bass', `The swap moved ${w.lateBass} bar${w.lateBass > 1 ? 's' : ''} later: B’s bass really comes in there.`, 'good');
   if (pl.rec && pl.rec.give < 0.3) add('Bass', 'B’s intro has hardly any bass, so A keeps its bass until the swap.', 'info');

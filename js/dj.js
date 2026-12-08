@@ -22,6 +22,7 @@
 // chosen per pair of songs, with Auto-DJ planning the order of the queue along the Camelot wheel (circle of fifths) while shaping energy.
 import { Prefs } from './store.js';
 import { read, write } from './mixedit.js';
+import { shiftOf, loopBuffer } from './mixloop.js';
 import { camelotOf, clamp, toast } from './util.js';
 import { planMix, mixCurves, harmonyRel, camelotRelation, tempoAt, ramp, logLerp, MAX_RATE_GAP } from './automix.js';
 export { camelotRelation, harmonyRel };
@@ -52,6 +53,13 @@ class Ticker {
   stop() { this.worker?.terminate(); this.worker = null; clearInterval(this.timer); this.timer = null; }
 }
 
+/** the pitch lock (keylock-worklet.js), loaded once per audio context; null where the browser cannot run it */
+const keylocks = new WeakMap();
+function keylockFor(ctx) {
+  if (!keylocks.has(ctx)) keylocks.set(ctx, ctx.audioWorklet ? ctx.audioWorklet.addModule(new URL('./keylock-worklet.js', import.meta.url)).then(() => true, () => false) : Promise.resolve(false));
+  return keylocks.get(ctx);
+}
+
 export class Deck {
   constructor(ctx, el, src, bus, idx) {
     this.ctx = ctx; this.el = el; this.idx = idx;
@@ -59,6 +67,9 @@ export class Deck {
     this.hp = bq('highpass', 20); this.lo = bq('lowshelf', 180); this.mi = bq('peaking', 1100, 0.8); this.hi = bq('highshelf', 4200); this.lp = bq('lowpass', 20000);
     this.trim = ctx.createGain(); this.vol = ctx.createGain(); this.cf = ctx.createGain();
     this.srcG = ctx.createGain(); this.lpG = ctx.createGain(); this.lpG.gain.value = 0; this.lpG.connect(this.hp); this.lsrc = null;   // the loop (a decoded snippet) joins in front of the EQ
+    // the volume and mute of the player act on the <audio> element only: a loop has to be turned down by hand, or it comes in at full blast
+    this.lvol = ctx.createGain(); this.lvol.connect(this.lpG);
+    el.addEventListener('volumechange', () => this.lvol.gain.setTargetAtTime(this.elVolume(), ctx.currentTime, 0.015));
     const chain = [src, this.srcG, this.hp, this.lo, this.mi, this.hi, this.lp, this.trim, this.vol, this.cf, bus];
     for (let i = 0; i < chain.length - 1; i++) chain[i].connect(chain[i + 1]);
     // echo unit (echo-out): a darkening feedback delay fed after the EQ and returned straight to the bus, so the echoes carry on after the song has left
@@ -66,8 +77,30 @@ export class Deck {
     snd.gain.value = 0; fb.gain.value = 0.56; ret.gain.value = 0.85; dl.delayTime.value = 0.4;
     this.hi.connect(snd); snd.connect(dl); dl.connect(tone); tone.connect(fb); fb.connect(dl); tone.connect(ret); ret.connect(bus);
     this.p = neutral(); this.manual = new Set(); this.rateManual = false;
-    try { el.preservesPitch = true; el.webkitPreservesPitch = true; el.mozPreservesPitch = true; } catch { /* old browsers */ }
+    this.kl = null; this.free = false;
+    this.preserve(true);                                              // until our own pitch lock is there, the browser keeps the pitch
+    el.addEventListener('ratechange', () => this.follow());
+    keylockFor(ctx).then((ok) => { if (ok) this.lockPitch(); }).catch(() => {});
   }
+  elVolume() { return this.el.muted ? 0 : this.el.volume; }
+  preserve(on) { try { this.el.preservesPitch = on; this.el.webkitPreservesPitch = on; this.el.mozPreservesPitch = on; } catch { /* old browsers */ } }
+  /**
+   * Keep the pitch with keylock-worklet.js instead of the browser's own time stretch, which smears chords and bass into something that
+   * sounds out of tune. The element then plays like a record and the worklet turns the pitch back.
+   */
+  lockPitch() {
+    let node;
+    try { node = new AudioWorkletNode(this.ctx, 'keylock', { channelCount: 2, channelCountMode: 'explicit', outputChannelCount: [2] }); } catch { return; }
+    this.srcG.disconnect(this.hp); this.srcG.connect(node);
+    this.lpG.disconnect(this.hp); this.lpG.connect(node);            // a loop gets the same pitch lock (and the same short delay) as the song
+    node.connect(this.hp);
+    this.kl = node;
+    this.preserve(false);
+    this.follow();
+  }
+  follow() { if (this.kl) this.kl.parameters.get('rate').value = this.free ? 1 : Math.min(2, Math.max(0.5, this.el.playbackRate || 1)); }
+  /** a tape stop: the pitch goes down with the speed */
+  pitchFollows(on) { this.free = on; if (this.kl) this.follow(); else this.preserve(!on); }
   /** Move the audio nodes to the values in `p` (smoothed, so there are no clicks). */
   apply(tc = 0.04) {
     const t = this.ctx.currentTime, p = this.p, set = (prm, v) => prm.setTargetAtTime(v, t, tc);
@@ -82,11 +115,12 @@ export class Deck {
   echo(on, sec) { const t = this.ctx.currentTime; if (on) this.dl.delayTime.setValueAtTime(Math.min(1.9, Math.max(0.05, sec)), t); this.snd.gain.setTargetAtTime(on ? 1 : 0, t, 0.004); }
   reset(cf) { this.endLoop(true); this.p = { ...neutral(), cf }; this.manual.clear(); this.apply(0.05); }
   /** Play a snippet in a gapless loop INSTEAD of the song: the song goes on running (it is the clock of the mix) but is not heard. phase = where in the snippet (s) to begin. */
-  startLoop(buf, phase, rate) {
+  startLoop(buf, phase, rate, repeat = true) {
     this.endLoop(true);
     const ctx = this.ctx, t = ctx.currentTime, when = t + 0.03, s = ctx.createBufferSource();
-    s.buffer = buf; s.loop = true; s.playbackRate.value = rate; s.connect(this.lpG);
-    s.start(when, phase % buf.duration);
+    s.buffer = buf; s.loop = repeat; s.playbackRate.value = rate; s.connect(this.lvol);
+    this.lvol.gain.cancelScheduledValues(t); this.lvol.gain.setValueAtTime(this.elVolume(), t);
+    s.start(when, repeat ? phase % buf.duration : Math.max(0, phase));
     this.lsrc = s;
     this.srcG.gain.setTargetAtTime(0, when - 0.004, 0.004); this.lpG.gain.setTargetAtTime(1, when - 0.004, 0.004);
   }
@@ -321,7 +355,7 @@ export class DJ extends EventTarget {
   /** A transition from the playing song A to the next song B: the shared planner (js/automix.js) fed with the state of the player. */
   makePlan(A, B, { quick = false } = {}) {
     const p = this.player, el = p.audio, pg = this.pg && this.pg.A === A.id && this.pg.B === B.id ? this.pg : null;
-    return planMix({ now: el.currentTime, dur: p.duration || A.duration || 0, rA: el.playbackRate || 1, mode: this.mode, length: this.length, energyOf: (t) => this.energyOf(t), pg, trimA: this.cur?.p.trim || 1, quick, loops: true, slam: true,
+    return planMix({ now: el.currentTime, dur: p.duration || A.duration || 0, rA: el.playbackRate || 1, mode: this.mode, length: this.length, energyOf: (t) => this.energyOf(t), pg, trimA: this.cur?.p.trim || 1, quick, loops: true, slam: true, savedLoops: true,
       detA: this.loader.wantDetail?.(A), detB: this.loader.wantDetail?.(B) }, A, B);     // both waveforms: the planner checks its own mix
   }
 
@@ -382,6 +416,8 @@ export class DJ extends EventTarget {
     el.src = B.url; el.defaultPlaybackRate = pl.rB; el.preload = 'auto'; el.load(); el.playbackRate = pl.rB;
     this.loader.preload(B);
     if (pl.loop) this.loopBufFor(pl);
+    if (pl.myA) this.myLoopBuf(pl, 'A');
+    if (pl.myB) this.myLoopBuf(pl, 'B');
   }
 
   /** The snippet of A that a loop transition repeats (decoded from the song file; null until it is ready, or when it cannot be had). */
@@ -402,6 +438,91 @@ export class DJ extends EventTarget {
       } catch { /* no loop: the mix then goes on as a blend */ }
     })();
     return null;
+  }
+
+  /**
+   * The audio of a loop you set in the Mix lab, with its passes and what comes after them (until the mix is over for the song that leaves,
+   * a few seconds for the one that comes). null until it is decoded; side = 'A' or 'B'.
+   */
+  myLoopBuf(pl, side) {
+    const loop = side === 'A' ? pl.myA : pl.myB, track = side === 'A' ? pl.A : pl.B;
+    const key = [track.id, loop.from, loop.len, loop.n, side].join('|');
+    this.myLoops = this.myLoops || new Map();
+    if (this.myLoops.has(key)) return this.myLoops.get(key).buf;
+    const entry = { buf: null };
+    this.myLoops.set(key, entry);
+    if (this.myLoops.size > 4) this.myLoops.delete(this.myLoops.keys().next().value);
+    const ctx = this.player.ctx;
+    (async () => {
+      try {
+        const buf = await ctx.decodeAudioData(await (await fetch(track.url)).arrayBuffer());
+        const mixEnd = pl.startA + (pl.L + 1) * pl.barA, end = side === 'A' ? Math.max(mixEnd, loop.from + loop.len * loop.n) : loop.from + loop.len * loop.n + 5;
+        entry.buf = loopBuffer((c, n, r) => ctx.createBuffer(c, n, r), buf, loop, loop.from, Math.min(end, buf.duration + shiftOf(loop)));
+      } catch { /* no loop: the mix goes on without it */ }
+    })();
+    return null;
+  }
+
+  /**
+   * Your loop of the song that leaves. The passes (and what follows them) come from a buffer; from then on the audio clock tells where the
+   * mix is, and the muted song is held inside the loop so that it does not run out. Returns the time of A on the looped time line.
+   */
+  clockA(tx, pl, playing) {
+    const { o } = tx, loop = pl.myA, ta = o.el.currentTime;
+    if (!loop) return ta;
+    const now = this.player.ctx.currentTime, rate = o.el.playbackRate || 1, la = tx.la;
+    if (!la) {
+      const buf = this.myLoopBuf(pl, 'A');
+      if (!playing || !buf || ta < loop.from - 0.04 * rate || ta > loop.from + loop.len) return ta;
+      tx.la = { buf, at: ta, t: now, r: rate, on: true };
+      o.startLoop(buf, ta + 0.03 * rate - loop.from, rate, false);
+      return ta;
+    }
+    if (la.on) la.at += (now - la.t) * la.r;                                   // step by step: the tempo may be moving
+    la.t = now; la.r = rate;
+    if (!playing && la.on) { o.endLoop(false); la.on = false; }
+    else if (playing && !la.on) { o.startLoop(la.buf, la.at + 0.03 * rate - loop.from, rate, false); la.on = true; }
+    o.lsrc?.playbackRate.setValueAtTime(rate, now);
+    if (ta > loop.from + loop.len + 0.2 || o.el.ended) { try { o.el.currentTime = Math.max(0, loop.from); } catch { /* ignore */ } }
+    return la.at;
+  }
+
+  /**
+   * Your loop of the song that comes: its passes come from a buffer that keeps its own place against A. During the last pass the muted song
+   * is moved to where it has to be afterwards. want = where B is on its looped time line, rate = its speed, lock = keep it on A's beats.
+   * Returns where the song itself should be.
+   */
+  runLoopB(tx, pl, want, rate, lock) {
+    const loop = pl.myB, n = tx.n;
+    if (!loop) return want;
+    const after = want - shiftOf(loop);
+    if (tx.lbDone) return after;
+    if (want < loop.from - 0.04 * rate) return want;
+    if (want >= loop.from + loop.len * loop.n + 1.5) {                         // the passes are over: the song itself again
+      if (!tx.lbSeen) return want;                                             // (the buffer never came: the song just played on)
+      if (tx.lb) { n.endLoop(true); tx.lb = null; }
+      tx.lbDone = true;
+      return after;
+    }
+    const now = this.player.ctx.currentTime;
+    if (!tx.lb) {
+      const buf = this.myLoopBuf(pl, 'B');
+      if (!buf) return want;
+      n.startLoop(buf, want + 0.03 * rate - loop.from, rate, false);
+      tx.lb = { at: want, t: now, r: rate, e: 0 }; tx.lbSeen = true;
+    } else {
+      const lb = tx.lb;
+      lb.at += (now - lb.t) * lb.r; lb.t = now;
+      lb.e += (lb.at - want - lb.e) * 0.12;
+      lb.r = rate * (lock && Math.abs(lb.e) > 0.006 ? 1 - clamp(0.5 * lb.e, -0.012, 0.012) : 1);
+      n.lsrc?.playbackRate.setValueAtTime(lb.r, now);
+    }
+    const el = n.el;
+    if (want >= loop.from + loop.len * (loop.n - 1) && !el.seeking && Math.abs(el.currentTime - after) > 0.03 && performance.now() - tx.lastSeek > 500) {
+      try { el.currentTime = Math.max(0, after + 0.03); } catch { /* ignore */ }
+      tx.lastSeek = performance.now();
+    }
+    return after;
   }
 
   /** The loop of a loop transition: it starts on the first bar line, is dropped at the bass swap, and a pause takes it away (it comes back with the music). */
@@ -458,16 +579,17 @@ export class DJ extends EventTarget {
   /** One step of a running transition (every 50 ms). */
   runTx(dt) {
     const tx = this.tx, { pl, o, n } = tx, p = this.player;
-    const ta = o.el.currentTime;                                                                   // the outgoing deck is the clock
     const playing = p.playing;
+    const ta = this.clockA(tx, pl, playing);                                                       // the outgoing deck is the clock
     // the outgoing song ran out during the mix (a drawn mix may do that): finish first, or its end would count as "paused" and stop the next song too
-    if (!tx.brake && (tx.forceFinish || o.el.ended)) { this.finish(); return; }
+    if (!tx.brake && (tx.forceFinish || (o.el.ended && !tx.la))) { this.finish(); return; }
     for (const d of [o, n]) {                                                                      // pause / resume both decks together
       if (d === n && tx.brake && !tx.brake.bOn) continue;                                          // (the next song of a tape stop is still waiting)
       if (!playing && !d.el.paused) d.el.pause();
       else if (playing && d.el.paused && !d.el.ended && d.el.hasAttribute('src')) d.el.play().catch(() => {});
     }
     if (pl.loop) { const xl = ((ta - pl.gA.o) / pl.gA.P - pl.nA0) / (pl.U || 4); this.runLoop(tx, pl, xl, ta, playing); }
+    if (!playing && tx.lb) { n.endLoop(true); tx.lb = null; }
     if (!playing) return;
     if (tx.forceFinish) { this.finish(); return; }
     if (tx.brake) { this.runBrake(tx, ta); return; }
@@ -478,7 +600,8 @@ export class DJ extends EventTarget {
     if (pl.synced) this.control(pl, tx, x, ta, dt);
     this.automate(pl, x, pr, o, n);
     if (!tx.handed && (pl.synced ? x >= pl.sw + (pl.type === 'cut' ? 0.3 : 1) : pr >= 0.6)) this.handover();
-    if (pr >= 1 || ta >= (o.el.duration || 1e9) - 0.05) this.finish();
+    const looping = pl.myB && tx.lbSeen && !tx.lbDone;                                            // (B's loop is heard out)
+    if ((pr >= 1 && !looping) || ta >= (o.el.duration || 1e9) + shiftOf(pl.myA) - 0.05) this.finish();
   }
 
   /**
@@ -492,7 +615,7 @@ export class DJ extends EventTarget {
       b.t0 = now; b.r0 = o.el.playbackRate || 1;
       if (!pl.slam) {
         o.rateManual = true;
-        try { o.el.preservesPitch = false; o.el.webkitPreservesPitch = false; o.el.mozPreservesPitch = false; } catch { /* old browsers */ }
+        o.pitchFollows(true);
       }
     }
     const t = (now - b.t0) / 1000, u = clamp(t / pl.brakeT, 0, 1);
@@ -525,13 +648,14 @@ export class DJ extends EventTarget {
     const rA = o.rateManual ? rNow : rNow + clamp(rWant - rNow, -0.015 * dt, 0.015 * dt);          // never a sudden speed jump: at most 1.5 % per second
     const T = rA * bpmA;
     if (!o.rateManual) o.el.playbackRate = Math.round(rA * 10000) / 10000;                         // A follows the shared tempo (pitch is kept)
-    const nel = n.el, want = this.wantB(pl, ta), settled = !nel.seeking && nel.readyState >= 3 && !nel.paused;
+    const nel = n.el, lockOn = x < pl.sw + 0.5;                                                    // after the swap only B is heard: leave its speed alone
+    const want = this.runLoopB(tx, pl, this.wantB(pl, ta), T / pl.T1, lockOn), settled = !nel.seeking && nel.readyState >= 3 && !nel.paused;
     let corr = 0;
-    if (settled && !n.rateManual) {
+    if (tx.lb) this.sync = { err: tx.lb.e, T, x };                                                 // B is heard from its loop, which keeps its own place
+    else if (settled && !n.rateManual) {
       const e = nel.currentTime - want;                                                            // seconds B is ahead (+) or behind (-)
       const now = performance.now();
       this.sync = { err: e, T, x };
-      const lockOn = x < pl.sw + 0.5;                                                              // after the swap only B is heard: leave its speed alone
       if (Math.abs(e) > 0.35 || (Math.abs(e) > 0.1 && n.p.cf < 0.2 && now - tx.lastSeek > 1500)) {
         try { nel.currentTime = Math.max(0, want + 0.03); } catch { /* ignore */ }
         tx.lastSeek = now; tx.I = 0; tx.ef = 0;
@@ -566,7 +690,8 @@ export class DJ extends EventTarget {
     if (!tx) return;
     if (!tx.handed) this.handover();
     const { o, n } = tx;
-    try { o.el.preservesPitch = true; o.el.webkitPreservesPitch = true; o.el.mozPreservesPitch = true; } catch { /* old browsers */ }
+    o.pitchFollows(false);
+    n.endLoop(true);
     o.el.pause(); o.el.removeAttribute('src'); delete o.el.dataset.tid; o.el.defaultPlaybackRate = 1; o.el.load();   // (a new song loaded into it later must start at normal speed)
     o.reset(0); o.echo(false); o.rateManual = false; n.rateManual = false; n.el.defaultPlaybackRate = 1;
     n.p = { ...neutral(), trim: n.p.trim }; n.manual.clear(); n.apply(0.2);
@@ -580,7 +705,7 @@ export class DJ extends EventTarget {
     if (!tx) return;
     tx.n.el.pause(); tx.n.el.removeAttribute('src'); delete tx.n.el.dataset.tid; tx.n.el.defaultPlaybackRate = 1; tx.n.el.load();
     const c = this.cur;
-    if (c && tx.brake) { try { c.el.preservesPitch = true; c.el.webkitPreservesPitch = true; c.el.mozPreservesPitch = true; } catch { /* old browsers */ } }   // a tape stop that is cut short must not leave the pitch following the speed
+    if (c && tx.brake) c.pitchFollows(false);   // a tape stop that is cut short must not leave the pitch following the speed
     if (c && !c.rateManual && Math.abs(c.el.playbackRate - 1) > 0.0015) this.startRamp(c.el);
     this.tx = null; this.plan = null; this.pg = null;
     this.neutralize();

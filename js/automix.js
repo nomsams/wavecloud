@@ -15,6 +15,7 @@ import { camelotOf, clamp } from './util.js';
 import { wantsJerk, jerkState } from './jerks.js';
 import { savedMix, cuedMix, cuesOf, editCurves, evalPts, regrid, read } from './mixedit.js';
 import { selfCheck } from './mixcheck.js';
+import { shiftOf } from './mixloop.js';
 import { myStyle, styleCurves } from './mixlearn.js';
 
 export const KILL = -40;                            // dB: a "killed" band
@@ -130,12 +131,14 @@ const pw = (x, pts) => {
   for (let i = 1; i < pts.length; i++) if (x <= pts[i][0]) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], t = (x - x0) / Math.max(1e-6, x1 - x0); return lerp(y0, y1, 0.5 * t + 0.5 * ease(t)); }
   return pts[pts.length - 1][1];
 };
+/** The bar of the mix at which the old song has left: in the example mixes about a bar after the bass swap (a soft crossfade takes all of it). */
+const goneAt = (pl) => (pl.type === 'loop' ? pl.sw + 0.6 : pl.type === 'smooth' ? pl.L : Math.min(pl.L, pl.sw + 1.25));
 /** The fader of A in a plain blend, as drawn in an example mix: a little down first, 64 % a bar and a quarter before the swap, then quickly to 20 %. */
 const fadeA = (x, sw) => pw(x, [[0, 1], [0.6 * sw, 0.89], [Math.max(0.7 * sw, sw - 1.25), 0.64], [sw, 0.2]]);
 function recGains(pl, x) {                                           // amplitude of A and B (the fader of each song)
   const { X, S2 } = pl.rec, t1 = X, t2 = X + S2, t3 = pl.sw;
   const gA = pw(x, [[0, 0], [t1, -0.6], [t2, -2.5], [t3, -9]]), gB = pw(x, [[0, -15], [t1, -11], [t2, -6.5], [t3, -2.5], [t3 + 0.35, 0]]);
-  return { a: db(gA) * (1 - ramp(x, t3, t3 + clamp(pl.L - pl.sw, 0.5, 4))), b: db(gB) };      // after the swap A fades out under B (at most 4 bars)
+  return { a: db(gA) * (1 - ramp(x, t3, t3 + clamp(pl.L - pl.sw, 0.5, 1.25))), b: db(gB) };      // after the swap A is gone within a bar or so
 }
 function recCurves(pl, x, set) {
   const { X, S2, aF } = pl.rec, t1 = X, t2 = X + S2, t3 = pl.sw, L = pl.L, g = recGains(pl, x), cv = pl.carve || 0, cvH = pl.carveH || 0;
@@ -169,22 +172,17 @@ export function recipeFor(b, sw, { gB, nB0, U, f2 }) {
 }
 
 /**
- * Many songs have no real outro: the part the analysis calls one plays on at full strength and then the song just stops. Then the marked spot
- * is nothing you can hear, and the mix belongs at the end: the song plays out and the next one takes over on its last bar line.
- * Returns the time where the full material of such a song ends, or null when it winds down (or the marked outro is at the end anyway).
+ * Where the last loud part of a song ends (s): the end of its last bar that still hits. In the example mixes made in the Mix lab the bass
+ * changes hands there (2 bars off in the median), not at the marked outro, which was 15 bars early. null when the song has no band strings,
+ * or when that is no later than the marked outro.
  */
-export function coldEnd(m, dur) {
-  if (!m?.bpm || !m.bl || !m.bm || !m.bh || (m.tk || 'o') !== 'o') return null;
+export function loudEnd(m, dur) {
+  if (!m?.bpm || !m.bl || !m.bm || !m.bh) return null;
   const bar = ((m.mt || 4) * 60) / m.bpm, n = Math.min(m.bl.length, m.bm.length, m.bh.length);
-  const level = (i) => (m.bl.charCodeAt(i) + m.bm.charCodeAt(i) + m.bh.charCodeAt(i) - 144) / 3;    // 7 = as loud as the loud parts of the song
   let last = n - 1;
-  while (last > 11 && level(last) < 4.5 && m.bl.charCodeAt(last) - 48 < 6) last--;                   // the last bar that still hits (full, or its bass is)
-  if (last <= 11) return null;
-  const end = m.bar0 + (last + 1) * bar;
-  if (dur - end > 2.5 * bar || dur - end < -bar) return null;                                         // it fades or thins out for longer: a real outro
-  let sum = 0;
-  for (let i = last - 11; i <= last; i++) sum += level(i);
-  return sum / 12 >= 5.5 && end - m.out >= 6 * bar ? end : null;                                       // loud all the way there, and the mark is well before it
+  while (last >= 0 && (m.bl.charCodeAt(last) + m.bm.charCodeAt(last) + m.bh.charCodeAt(last) - 144) / 3 < 4.5 && m.bl.charCodeAt(last) - 48 < 6) last--;
+  const end = Math.min(dur, m.bar0 + (last + 1) * bar);
+  return last >= 0 && end > 0.5 * dur && end > (m.out ?? 0) + 1.5 * bar ? end : null;
 }
 
 /** One digit of a per-bar band string (bl / bm / bh of the mix info) at the media time t, 0..~1.3 (1 = as loud as the loud parts of that song). */
@@ -209,7 +207,7 @@ export function overlapStats(pl, a, b) {
     else if (pl.type === 'cut') { wA = x < sw ? 1 : Math.cos(ramp(x, sw, sw + 0.7) * Math.PI / 2); wB = x < sw ? 0.3 : 1; }
     else if (pl.rec) { const g = recGains(pl, x); wA = g.a; wB = g.b; }
     else if (pl.tpl) { const c = styleCurves(pl.tpl, x, sw, L); wA = c.o.vol; wB = c.n.vol; }
-    else { wA = x < sw ? fadeA(x, sw) : 0.2 * (1 - ramp(x, sw, L)); wB = x < sw ? Math.max(0.2, ramp(x, 0, sw)) : 1; }
+    else { wA = x < sw ? fadeA(x, sw) : 0.2 * (1 - ramp(x, sw, goneAt(pl))); wB = x < sw ? Math.max(0.2, ramp(x, 0, sw)) : 1; }
     const tA = t0A + t, tB = gB.o + (nB0 + (x * U) / f2) * gB.P;
     if (hasV) ov += 0.5 * Math.min(wA * vAt(a, tA), wB * vAt(b, tB));
     if (hasB) { mid += Math.min(wA * bandAt(a, 'bm', tA), wB * bandAt(b, 'bm', tB)); hi += Math.min(wA * bandAt(a, 'bh', tA), wB * bandAt(b, 'bh', tB)); n++; }
@@ -290,11 +288,13 @@ function planBase(env, A, B) {
     const harm = harmonyRel(a, b);
     const clash = !!harm && harm.score < 0;
     const pos = (g, t) => (t - g.o) / g.P;                         // beats since the grid anchor
-    // a song that just stops is left at its end, not where its "outro" was marked (an outro you cued yourself always counts)
-    const cold = full && cuesOf(A)?.out == null ? coldEnd(a, dur) : null;
-    let nCold = cold == null ? 0 : Math.round(pos(gA, cold) / U) * U;
-    if (cold != null) while (gA.o + (nCold + U) * gA.P > dur - 0.3) nCold -= U;          // a bar of A has to be left after the swap
-    const aOut = cold == null ? a.out : gA.o + nCold * gA.P;
+    // A is left where its last loud part ends, which is often well after the marked outro (an outro you cued yourself always counts)
+    const late = full && cuesOf(A)?.out == null ? loudEnd(a, dur) : null;
+    let nLate = late == null ? 0 : Math.round(pos(gA, late) / U) * U;
+    if (late != null) while (gA.o + (nLate + U) * gA.P > dur - 0.3) nLate -= U;          // a bar of A has to be left after the swap
+    const aOut = late == null ? a.out : gA.o + nLate * gA.P;
+    // the tempo has arrived before the new song is heard (it then plays at its own speed all through the mix), when there is time for it
+    const geFor = (pre, sw) => (pre >= 4 ? -Math.min(2, pre - 4) : Math.min(0.5 * sw, 4 - pre));
     const common = { synced: true, k, f2, harm, glide: Math.abs(ratio - 1) > 0.004, T0: tempoA, T1: be, gA, gB, trimB: trimB(), note: harm ? harm.label : '', rB: tempoA / be, barA };
     const firstB = Math.ceil(pos(gB, 0) / (4 * UB) - 1e-6) * 4 * UB;   // B's first PHRASE line (4 bars) at or after its start (in B's own beats)
     const trust = Math.min(gridTrust(a), gridTrust(b));
@@ -314,13 +314,14 @@ function planBase(env, A, B) {
     // two songs in clashing keys must not play their melodies / bass lines on top of each other: a clean cut on the phrase line, B's build-up filtered
     const hardClash = !!harm && harm.score <= -1.5 && Math.min(a.keyConf ?? 0, b.keyConf ?? 0) >= 0.6 && !mism && env.mode === 'full';
     const tryCut = () => {                                         // the last drop ends in a melodic part (or the song just ends): there are no bars to blend into -> CUT
-      const dropB = (b.drops || []).find((d) => d > 12 * ((UB * 60) / be)), dropOk = dropB != null && env.energyOf(B) >= env.energyOf(A) - 0.2;
+      const dropB = (b.drops || []).find((d) => d > 12 * ((UB * 60) / be) && pos(gB, d) - firstB <= 32 * UB), dropOk = dropB != null && env.energyOf(B) >= env.energyOf(A) - 0.2;
       const swc = dropOk ? 2 : 1, nSw = dropOk ? Math.round(pos(gB, dropB) / UB) * UB : firstB + U / f2;       // B's drop (or its first bar) lands on the cut
       let sN = Math.round(pos(gA, aOut) / U) * U - swc * U;
       while (gA.o + sN * gA.P < now + 3.5) sN += U;
-      if (sN + swc * U + U <= (dur - (cold == null ? 1.0 : 0.3) - gA.o) / gA.P) {
+      if (sN + swc * U + U <= (dur - (late == null ? 1.0 : 0.3) - gA.o) / gA.P) {
         const nB0c = Math.max(nSw - (swc * U) / f2, firstB), cueBc = gB.o + nB0c * gB.P, sA = gA.o + sN * gA.P;
-        return { ...base, ...common, type: 'cut', atEnd: cold != null, note: hardClash && aTail === 'o' ? 'clean cut (' + common.note + ')' : common.note, L: swc + 1, sw: swc, startA: sA, nA0: sN, nB0: nB0c, cueB: cueBc, lead: clamp(cueBc / (tempoA / be), 0, 1.5), D: (swc + 1) * barA, pre: preFor(sA, 12), ge: 0, echo: (Prefs.get('autoStyle') || 'varied') === 'smooth' ? 0 : 'cut' };
+        const pre = preFor(sA, 8);
+        return { ...base, ...common, type: 'cut', atEnd: late != null, note: hardClash && aTail === 'o' ? 'clean cut (' + common.note + ')' : common.note, L: swc + 1, sw: swc, startA: sA, nA0: sN, nB0: nB0c, cueB: cueBc, lead: clamp(cueBc / (tempoA / be), 0, 1.5), D: (swc + 1) * barA, pre, ge: geFor(pre, swc), echo: (Prefs.get('autoStyle') || 'varied') === 'smooth' ? 0 : 'cut' };
       }
       return null;
     };
@@ -340,14 +341,19 @@ function planBase(env, A, B) {
     if (clash) TB = Math.min(TB, 12); else if (harm && harm.score < 2.5) TB = Math.min(TB, 24);
     TB = Math.max(8, Math.min(TB, Math.floor(110 / wallBar / 4) * 4));                   // never longer than about 110 s
     let type = full ? 'blend' : 'smooth', sw = Math.max(4, Math.round((TB * (full ? 0.55 : 0.5)) / 4) * 4), Rmax = Math.max(4, TB - sw);
+    // in the examples the new song rises for 8 bars at most before it takes over
+    const swCap = LF > 1.3 ? 16 : LF < 1 ? 4 : 8;
+    if (type === 'blend') sw = Math.min(sw, swCap);
     let nSwapB = Math.round(pos(gB, b.intro ?? gB.o) / UB) * UB, lateBass = 0;
+    // and it comes from its beginning: a mix-in point deep in the song is brought back to its 16th bar
+    if (full && !b.cued && nSwapB - firstB > 24 * UB) nSwapB = firstB + 16 * UB;
     // an outro meeting a real intro (8 bars or more) is what the staged hand-over below is for: it goes before the drop swap
     const introFirst = (a.tk || 'o') === 'o' && Math.floor(((nSwapB - firstB) * f2) / (4 * U)) * 4 >= 8;
     if (full && !clash && !mism && !introFirst) {
-      const dropAt = (b.drops || []).find((d) => d > 12 * ((UB * 60) / be));
+      const dropAt = (b.drops || []).find((d) => d > 12 * ((UB * 60) / be) && pos(gB, d) - firstB <= 32 * UB);
       if (dropAt != null && env.energyOf(B) >= env.energyOf(A) - 0.15) {              // switch drops: the drop of B lands on the swap
         const nDrop = Math.round(pos(gB, dropAt) / UB) * UB;
-        for (const s of [24, 16, 8, 4]) if (s <= Math.max(sw, 8) && (s <= 16 || LF > 1.3) && nDrop - (s * U) / f2 >= firstB) { type = 'drop'; sw = s; nSwapB = nDrop; Rmax = clamp(TB - s, 8, r4(12 * LF)); break; }
+        for (const s of [16, 8, 4]) if (s <= swCap && nDrop - (s * U) / f2 >= firstB) { type = 'drop'; sw = s; nSwapB = nDrop; Rmax = clamp(TB - s, 8, r4(12 * LF)); break; }
       }
     }
     if (melt || mism) { type = 'smooth'; sw = Math.min(sw, mism ? 12 : 8); Rmax = Math.min(Rmax, 8); }   // melody into melody / different meters: a soft crossfade
@@ -366,7 +372,7 @@ function planBase(env, A, B) {
         const win = (n) => vMean(b, gB.o + (n - 2 * UB) * gB.P, gB.o + (n + 4 * UB) * gB.P);
         let bestN = nSwapB, bestS = win(nSwapB);
         for (const [ts, kd] of b.secs.slice(0, 8)) {
-          if (kd !== 'd' || ts <= (b.intro ?? 0) + 0.5 || ts > (b.intro ?? 0) + 45) continue;
+          if (kd !== 'd' || ts <= (b.intro ?? 0) + 0.5 || ts > (b.intro ?? 0) + 45 || pos(gB, ts) - firstB > 24 * UB) continue;
           const n = Math.round(pos(gB, ts) / UB) * UB, sc = win(n) + 0.05 * ((n - nSwapB) / UB);
           if (sc < bestS - 0.25) { bestN = n; bestS = sc; }
         }
@@ -375,7 +381,7 @@ function planBase(env, A, B) {
       }
       const introBars = Math.floor(((nSwapB - firstB) * f2) / (4 * U)) * 4;
       const zMax = Math.max(8, Math.floor(Math.min(110, 60 * LF) / wallBar / 4) * 4);
-      if (introBars >= 8) sw = Math.min(introBars, style ? Math.floor(110 / wallBar / 4) * 4 : zMax, style ? r4(style.pre) : Infinity);
+      if (introBars >= 8) sw = Math.min(introBars, style ? Math.floor(110 / wallBar / 4) * 4 : Math.min(zMax, swCap), style ? r4(style.pre) : Infinity);
       why.introBars = introBars;
       Rmax = style ? clamp(r4(style.post), 4, 32) : clamp(TB - sw, 4, r4(8 * LF));
     }
@@ -391,24 +397,28 @@ function planBase(env, A, B) {
     // bass must be there at that moment, otherwise nobody plays the bass for a few bars. So the blend starts sw bars before the outro (B comes in
     // quietly and filtered under the end of A's main part, which is untouched) and A's outro plays out under B.
     const swapAtOut = type === 'blend' && ((a.ob ?? 1) < 0.5 || recWanted) && (a.tk || 'o') === 'o';
-    Object.assign(why, { recWanted, swapAtOut, lateBass, cold });
+    Object.assign(why, { recWanted, swapAtOut, lateBass, late });
     // One layout of the mix: where it starts (a phrase line of A), where the bass swaps, how long A's outro plays out under B. shift moves the start by whole phrases.
     const solve = (swI, RmaxI, shift = 0) => {
       let sw = swI, startN, R;
       const Rmax = RmaxI;
       let atEnd = false;
-      if (cold != null && type !== 'smooth') {                                            // the swap on A's last bar line: B has built up under it
-        let s = swI;
-        while (s > 4 && gA.o + (nOut - s * U) * gA.P < tmin) s -= 4;
-        if (gA.o + (nOut - s * U) * gA.P >= tmin) { sw = s; startN = nOut - s * U; R = clamp(Math.floor((dur - 0.3 - (gA.o + nOut * gA.P)) / barA), 1, 2); atEnd = true; }
+      if (type !== 'smooth') {
+        // the swap sits where A is left (the end of its last loud part, or its outro); A is gone about a bar later
+        const at = (n) => gA.o + n * gA.P;
+        let s = swI, nSw = nOut + shift * U;
+        while (at(nSw + U) > dur - 0.3) nSw -= U;
+        while (s > 4 && at(nSw - s * U) < tmin) s -= 4;
+        while (at(nSw - s * U) < tmin) nSw += U;                                          // too late for the ideal start: a later swap
+        if (at(nSw + U) > dur - 0.3) return null;
+        sw = s; startN = nSw - s * U; R = clamp(Math.floor((dur - 0.3 - at(nSw)) / barA), 1, 2); atEnd = true;
       }
       while (!atEnd) {
         // WHERE the mix starts depends on what kind of mix it is:
         //   drop   B's drop must land exactly on the end of A's last main part: the build-up of B overlaps that part, so the mix starts sw bars before it
         //   blend / smooth   the mix ends with the song (A plays its outro to the end), but it may start only a few bars before the outro, and always
         //                    on a phrase line of A (a multiple of 4 bars from where the outro starts)
-        if (type === 'drop' || swapAtOut) startN = nOut - sw * U;
-        else {
+        {
           const lead = Math.min(r4(12 * LF), Math.round(sw / 2 / 4) * 4);
           startN = Math.max(nOut - lead * U, nEnd - (sw + Rmax) * U);
           startN = nOut + Math.round((startN - nOut) / (4 * U)) * 4 * U + shift * U;
@@ -431,7 +441,8 @@ function planBase(env, A, B) {
       const tpl = style && (type === 'blend' || type === 'drop') ? style : null;
       const rec = !tpl && type === 'blend' && full && !clash && !mism && sw >= 8 ? recipeFor(b, sw, { gB, nB0, U, f2 }) : null;
       const secTrim = Number.isFinite(a.lvo) && Number.isFinite(b.lvi) ? Math.round(clamp(0.5 * (a.lvo - b.lvi), -3, 4) * 10) / 10 : 0;
-      const made = { ...base, ...common, type, atEnd, L, sw, startA, nA0: startN, nB0, cueB, lead: clamp(cueB / (tempoA / be), 0, 1.5), D: L * barA, U, melodic: bIk === 'm' && type === 'blend', pre: preFor(startA, 6), ge: 0.5 * sw,
+      const pre = preFor(startA, 8);
+      const made = { ...base, ...common, type, atEnd: atEnd && late != null, L, sw, startA, nA0: startN, nB0, cueB, lead: clamp(cueB / (tempoA / be), 0, 1.5), D: L * barA, U, melodic: bIk === 'm' && type === 'blend', pre, ge: geFor(pre, sw),
         rec, secTrim, jerk: !rec && U === 4 && !mism && wantsJerk(Prefs.get('autoStyle') || 'varied', type, sw, clash || bIk === 'm', env.energyOf(B) - env.energyOf(A)), pat: Math.floor(Math.random() * 3), echo: type === 'blend' && (Prefs.get('autoStyle') || 'varied') !== 'smooth' && Math.random() < 0.4 ? 'end' : 0 };
       // your style decides every knob, the echo too; the planner still decides where the mix starts and where the swap falls
       return tpl ? { ...made, tpl, secTrim: 0, jerk: false, melodic: false, echo: tpl.lanes.echoA.some((p) => p.v > 0.5) ? 'edit' : 0 } : made;
@@ -449,7 +460,7 @@ function planBase(env, A, B) {
       let best = pl, bestOv = score(pl);
       if (bestOv > thr) {
         const sh = Math.max(4, Math.floor(sw / 2 / 4) * 4), tries = [];
-        for (const sw2 of new Set([sw, sh])) for (const R2 of [Math.min(Rmax, 8), 4]) for (const shift of [0, 4, -4, -8]) tries.push([sw2, R2, shift]);
+        for (const sw2 of new Set([sw, sh])) for (const shift of [0, -4, 4, -8]) tries.push([sw2, Math.min(Rmax, 8), shift]);
         for (const [sw2, R2, shift] of tries) {
           const c = solve(sw2, R2, shift);
           if (!c) continue;
@@ -482,12 +493,13 @@ function planBase(env, A, B) {
       ed = fitSaved(ed, a, b);
       const l = ed?.layout;
       if (!l) return null;
-      const T0 = a.bpm * rA, barA = l.U * l.gA.P;
+      if ((l.loopA || l.loopB) && !env.savedLoops) return null;                          // (only the player's Auto-DJ plays your loops)
+      const T0 = a.bpm * rA, barA = l.U * l.gA.P, endA = dur + shiftOf(l.loopA);
       // (A may run out while its fader is still on the way down, as long as it lasts to the swap: after that only B is needed)
-      if (Math.abs(T0 / l.T1 - 1) > MAX_RATE_GAP || l.startA < now + 1.5 || l.startA + Math.min(l.L - 0.5, l.sw + 0.25) * barA > dur) return null;
+      if (Math.abs(T0 / l.T1 - 1) > MAX_RATE_GAP || l.startA < now + 1.5 || l.startA + Math.min(l.L - 0.5, l.sw + 0.25) * barA > endA) return null;
       const tempo = ed.lanes.tempo || [], pre = tempo.length ? Math.max(0, -tempo[0].x) : 0;
       return { ...base, synced: true, type: l.type || 'blend', edit: ed, L: l.L, sw: l.sw, startA: l.startA, nA0: l.nA0, nB0: l.nB0, cueB: l.cueB, U: l.U, f2: l.f2, k: l.k, gA: l.gA, gB: l.gB,
-        T0, T1: l.T1, rB: T0 / l.T1, glide: true, pre, ge: 0, barA, D: l.L * barA, lead: clamp(l.cueB / (T0 / l.T1), 0, 1.5), trimB: l.trimB, echo: 'edit', harm: harmonyRel(a, b), note: 'your mix' };
+        T0, T1: l.T1, rB: T0 / l.T1, glide: true, pre, ge: 0, barA, D: l.L * barA, myA: l.loopA || null, myB: l.loopB || null, lead: clamp(l.cueB / (T0 / l.T1), 0, 1.5), trimB: l.trimB, echo: 'edit', harm: harmonyRel(a, b), note: 'your mix' };
     }
 
     /**
@@ -499,7 +511,7 @@ function planBase(env, A, B) {
       if (Math.min(gridTrust(a), gridTrust(b)) < 0.6 || !a.out) return null;
       const hm = harmonyRel(a, b);
       const Ua = a.mt || 4, Ub = b.mt || 4, P = gA.P, barW = (Ua * P) / rA, lastBar = clamp(barW, 1.2, 3.2);
-      const quiet = full && cuesOf(A)?.out == null ? coldEnd(a, dur) : null;           // (a song that just stops is cut at its end)
+      const quiet = full && cuesOf(A)?.out == null ? loudEnd(a, dur) : null;           // (cut where the last loud part ends)
       let nCut = Math.round(((quiet ?? a.out) - gA.o) / P / Ua) * Ua;
       const cutAt = (n) => gA.o + n * P;
       while (cutAt(nCut) - lastBar * rA < now + 3.5) nCut += 4 * Ua;
@@ -521,7 +533,7 @@ function planBase(env, A, B) {
       const nSw = Math.round(pos(gB, (b.drops || []).find((d) => d > 12 * ((UB * 60) / be)) ?? b.intro ?? gB.o) / UB) * UB;
       swL = Math.min(swL, Math.floor(((nSw - firstB) * f2) / (4 * U)) * 4);
       if (swL < 8) return null;
-      let sN = nOut - swL * U - (cold == null ? 0 : 2 * U);                              // the bass swap lands where A's outro would start (or just before A ends)
+      let sN = nOut - swL * U - (late == null ? 0 : 2 * U);                              // the bass swap lands where A is left (or just before A ends)
       while (gA.o + sN * gA.P < tmin) sN += 4 * U;
       if (gA.o + (sN + swL * U + 2 * U) * gA.P > endT) return null;
       const kindAt = (t) => { let k = 'i'; for (const [ts, kd] of a.secs) if (ts <= t + 0.01) k = kd; return k; };
@@ -535,7 +547,7 @@ function planBase(env, A, B) {
       }
       if (!ls) return null;
       const nB0 = nSw - (swL * U) / f2, cueB = gB.o + nB0 * gB.P, startA = gA.o + sN * gA.P, L = swL + 2;
-      return { ...base, ...common, type: 'loop', loop: ls, L, sw: swL, startA, nA0: sN, nB0, cueB, lead: clamp(cueB / (tempoA / be), 0, 1.5), D: L * barA, U, melodic: false, pre: preFor(startA, 6), ge: 0.5 * swL, jerk: false, pat: 0, echo: (Prefs.get('autoStyle') || 'varied') === 'smooth' ? 0 : 'cut', note: 'loop' + (common.note ? ' · ' + common.note : '') };
+      return { ...base, ...common, type: 'loop', loop: ls, L, sw: swL, startA, nA0: sN, nB0, cueB, lead: clamp(cueB / (tempoA / be), 0, 1.5), D: L * barA, U, melodic: false, pre: preFor(startA, 8), ge: geFor(preFor(startA, 8), swL), jerk: false, pat: 0, echo: (Prefs.get('autoStyle') || 'varied') === 'smooth' ? 0 : 'cut', note: 'loop' + (common.note ? ' · ' + common.note : '') };
     }
 }
 
@@ -574,11 +586,11 @@ export function mixCurves(pl, x, pr) {
     } else {
       const L = pl.L, sw = pl.sw, e = 0.14;
       // crossfader: B comes up until the swap (full at the half way point of the fader), then A is faded out
-      let u = x < sw ? 0.5 * ramp(x, 0, sw) : 0.5 + 0.5 * ramp(x, sw, pl.type === 'loop' ? sw + 0.6 : L);   // (a loop is dropped right at the swap)
+      let u = x < sw ? 0.5 * ramp(x, 0, sw) : 0.5 + 0.5 * ramp(x, sw, goneAt(pl));   // (a loop is dropped right at the swap)
       const jk = pl.jerk ? jerkState(x * 4, sw * 4, L * 4, pl.pat) : null;                // bass swap with jerks (js/jerks.js)
       if (jk) u = clamp(u + (jk.stab ? 0.12 : 0) - (jk.back ? 0.1 : 0), 0, 1);
       // B is heard from the first bar (a fifth of its level, without bass); A steps down early: a little, then faster, nearly gone at the swap
-      set(o, 'cf', jk ? Math.min(1, 2 * (1 - u)) : 1 - ramp(x, sw, pl.type === 'loop' ? sw + 0.6 : L));
+      set(o, 'cf', jk ? Math.min(1, 2 * (1 - u)) : 1 - ramp(x, sw, goneAt(pl)));
       set(n, 'cf', Math.max(Math.min(1, 2 * u), 0.2 * ramp(x, 0, 0.25)));
       set(o, 'vol', jk ? 1 - 0.18 * ramp(x, 0, sw) : fadeA(x, sw));    // (with jerks A stays up: it takes the bass back)
       const s = jk ? ramp(x, sw - 0.02, sw + 0.02) : ramp(x, sw - e, sw + e);            // the bass swap (sudden when it comes with jerks)

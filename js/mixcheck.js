@@ -14,7 +14,7 @@ function changed(pl, c, { env, b, durB, recipeFor }) {
     p.nA0 += c.dA * U; p.startA += c.dA * pl.barA;
     p.pre = Math.min(pl.pre || 0, Math.max(0, (p.startA - env.now - 1) / pl.barA));
   }
-  if (c.ds) { p.sw += c.ds; p.L += c.ds; p.D = p.L * pl.barA; if (p.ge) p.ge += 0.5 * c.ds; }
+  if (c.ds) { p.sw += c.ds; p.L += c.ds; p.D = p.L * pl.barA; if (p.ge > 0) p.ge += 0.5 * c.ds; }
   if (c.dB) {
     p.nB0 += (c.dB * U) / pl.f2; p.cueB = pl.gB.o + p.nB0 * pl.gB.P;
     p.lead = clamp(p.cueB / (pl.rB || 1), 0, 1.5);

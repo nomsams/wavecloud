@@ -4,11 +4,16 @@ import { CONFIG } from './config.js';
 // ---------- preferences ----------
 const PREF_KEY = 'wavecloud.prefs.v1';
 const defaults = {
-  theme: 'auto', volume: 0.9, shuffle: false, repeat: 'off', bass: false,
+  theme: 'red', themeV: 1, volume: 0.9, shuffle: false, repeat: 'off', bass: false,
   likes: [], recent: [], saveData: false, viz: 'art', stage: 'wave', last: null, sort: 'time', tag: '', playlists: [], wake: 'off', logo: 'cloud', eq: null, haptic: true, alerts: false, seenVersion: '', djStyle: 'wave', djLength: 'normal', djEndless: true, taste: {},
 };
 let prefs = { ...defaults };
-try { prefs = { ...defaults, ...JSON.parse(localStorage.getItem(PREF_KEY) || '{}') }; } catch { /* ignore */ }
+try {
+  const had = JSON.parse(localStorage.getItem(PREF_KEY) || '{}');
+  // red, black and white became the default look: settings saved before that carry the old default ("Match device") without anyone having picked it
+  if (had.theme === 'auto' && !had.themeV) delete had.theme;
+  prefs = { ...defaults, ...had };
+} catch { /* ignore */ }
 let saveTimer, touched = false;
 export const Prefs = {
   get: (k) => prefs[k],

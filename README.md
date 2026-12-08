@@ -33,7 +33,8 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
     normal. *Settings → Auto-DJ mix style* chooses Varied / Always / Smooth only. Not used for clashing keys or when the next song starts with a melody.
   - **Voice**: a rudimentary voiced / unvoiced detector (`voicePass` in `js/dsp.js`: 8 kHz, high-passed, autocorrelation of 80 ms frames, steady synthesizer notes rejected) gives the share of every second that is sung or spoken (`vx`) and the typical pitch of the voice (low / high / unsure, `vc`). The planner (`voiceOverlap` in `js/automix.js`) keeps voices from meeting in a mix and is stricter for a low voice over a high one; it tries other lengths and phrases, a clean cut, and the **loop transition** (the player loops a voice-free piece of the old song from a decoded snippet and drops it on the bass swap; the controller loops by jumping back in the song with its own beat loop, `autoLoopOn` in `js/ctl-engine.js`).
   - **The recipe** (`recCurves` in `js/automix.js`): a blend from A's outro into B's intro is a staged bass hand-over: B comes in without bass and rises in dB, A's bass goes to 30 % while B's goes to ~55 %, A sinks slowly, then B gets 100 % bass and A 0 on a phrase line. `lvi` / `lvo` (level of the first bars / the outro next to the loud parts) set a small level lift for B's intro; the swap avoids sung phrases of A (`vx`).
-  - **Songs that just stop** (`coldEnd` in `js/automix.js`): when everything after the marked outro is still loud and the song then ends within about two bars, the mark is ignored. The song plays out, the swap sits on its last bar line and A leaves within a bar or two. In a plain blend B is audible from the first bar (a fifth of its level, no bass) and A steps down before the swap (`fadeA`). Both come from an example mix made in the Mix lab.
+  - **Where the mix goes** (`loudEnd` in `js/automix.js`): unless you cued an outro, the bass swap sits at the end of A's last loud bar, B is taken from near its start, the tempo has arrived before B is heard and A is gone about a bar after the swap (`goneAt`). These rules come from example mixes made in the Mix lab.
+  - **Pitch lock** (`js/keylock-worklet.js`): a deck plays like a record and an AudioWorklet turns the pitch back, with about one splice a second at a matching spot, because the browser's own time stretch makes chords and bass sound out of tune. Player Auto-DJ and Mix lab only; the DJ controller still uses the browser's.
   - **Spectral carving and slam**: the mix info keeps bass / mid / high levels of every bar (`bl`, `bm`, `bh`). `overlapStats` in `js/automix.js` measures how much two songs share the mids and highs over the planned mix; `mixCurves` carves the old song's mids / highs (and thins the new one) by that amount. For tempos beyond +-10 % the player's Auto-DJ does a **slam** (the 'brake' type with `slam`: echo-out on A's phrase line, B hits at its own tempo from its intro).
   - **Song structure**: the build analyses every song into intro / drop / melodic part / break / outro, whether it starts with a melody or
     with bass and drums, and what follows the last drop. Mixing out starts after the last big drop. If that drop falls into a melodic part
@@ -296,6 +297,8 @@ To stream from a different repo, set `songsDir` in `js/config.js` to its absolut
 - **Draw and zoom**: a bar at the bottom holds Play, Draw, Undo and zoom. In Draw mode a finger or the mouse draws a lane's curve.
   Pinch, drag the ruler up or down, or turn the wheel over it to zoom.
 - **Move one song** against the other by beats or bars (audio and knobs together, or only one of them).
+- **Loops**: put the cursor on a spot, choose the song, length and number of passes, press **Loop from the cursor**. The waveform
+  repeats and the lanes run on across the passes (`js/mixloop.js`). A saved loop is played by the player's Auto-DJ, not by the DJ controller.
 - **Learn this mix**: your example is kept as a shape counted from its bass swap. The pair it was made on plays exactly like it;
   other outro-into-intro mixes take the shape and, where the songs have room, the lengths. One example at a time, in this browser.
 - **Better options**: variations of the mix that the estimate finds fewer faults in.
@@ -317,7 +320,7 @@ To stream from a different repo, set `songsDir` in `js/config.js` to its absolut
 - **Feedback**: a verdict, tags, a comment and notes pinned to a moment. With `node tools/serve.mjs` it is appended to
   `feedback/mix-feedback.jsonl` (not committed); on the published site use **Export all feedback**.
 
-Saved mixes, cue points, grids and feedback live in the browser's local storage. Loop transitions are not offered here.
+Saved mixes, cue points, grids and feedback live in the browser's local storage.
 
 ## Keyboard (desktop)
 
@@ -337,7 +340,7 @@ artwork/waveform/spectrogram · `M` mute · `/` search
 ```
 index.html, embed.html   app + embeddable player
 js/                      app, player (queue, Bass Boost, equalizer, sleep timer, Media Session), loader (cache/preload/decode),
-                         viz + waveform (artwork/waveform/spectrogram), disco, eq, ctl-engine + ctl-ui (DJ controller), local (files from the device), mix*.js (the Mix lab: lab, edit, view, story, sim, ops, say, controls, draw, learn), pwa
+                         viz + waveform (artwork/waveform/spectrogram), disco, eq, ctl-engine + ctl-ui (DJ controller), local (files from the device), mix*.js (the Mix lab: lab, edit, view, story, sim, ops, say, controls, draw, learn, loop), keylock-worklet, pwa
                          (install, offline, new-track alerts), spectro-worker, library, store
 css/style.css            mobile first, desktop ≥ 900px
 sw.js, manifest.webmanifest, assets/   PWA

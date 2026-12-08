@@ -42,7 +42,7 @@ export function createView(lab) {
       for (const t of m.drops || []) { const x = barOf(t); if (x > from - 0.05 && x < hi + 0.05) events.push({ x, deck, found: PARTS.d.color, text: `${name}: drop` }); }
     }
     events.sort((p, q) => p.x - q.x || (q.key ? 1 : 0) - (p.key ? 1 : 0));
-    const detA = S.detail.get(S.A.id), detB = S.detail.get(S.B.id);
+    const detA = S.det('A'), detB = S.det('B');
     const sim = detA && detB && l.type !== 'brake'
       ? simulate({ detA, detB, timeA: lab.timeA, timeB: lab.timeB, curves: lab.curves, from: lo, to: hi, sw: l.sw, trimB, vxA: S.a.vx, vxB: S.b.vx })
       : null;
@@ -142,7 +142,7 @@ export function createView(lab) {
   function map(side, x) {
     const cv = $('#map' + side), A = side === 'A', { g, w, h } = lab.fit(cv);
     const track = A ? S.A : S.B, m = A ? S.a : S.b, time = A ? lab.timeA : lab.timeB, dur = track.duration, at = (t) => (t / dur) * w;
-    const det = S.detail.get(track.id), parts = partsOf(m, dur), top = 11, base = h - 6, mid = (top + base) / 2, half = (base - top) / 2;
+    const det = S.det(A ? 'A' : 'B'), parts = partsOf(m, dur), top = 11, base = h - 6, mid = (top + base) / 2, half = (base - top) / 2;
     for (const p of parts) { g.fillStyle = p.color + '33'; g.fillRect(at(p.from), top, at(p.to) - at(p.from), base - top); }
     if (det) {
       let k = 0;

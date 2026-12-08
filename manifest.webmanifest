@@ -11,8 +11,8 @@
     "minimal-ui"
   ],
   "orientation": "any",
-  "background_color": "#16161a",
-  "theme_color": "#ff5500",
+  "background_color": "#0a0a0a",
+  "theme_color": "#0a0a0a",
   "categories": [
     "music",
     "entertainment"

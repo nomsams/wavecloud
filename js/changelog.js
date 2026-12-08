@@ -2,6 +2,17 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.17.0', date: '2026-12-08', title: 'Loops in the Mix lab, cleaner tempo changes, and an Auto-DJ taught by your mixes',
+    items: [
+      'Fixed: a loop ignored the volume and mute buttons and came in at full volume. This also hit the loop transitions of the Auto-DJ.',
+      'Mix lab loops: pick a place, a length and a number of passes. The waveform repeats, the automation lanes run across the passes, and you can draw in them. The Auto-DJ of the player plays saved loops.',
+      'Tempo changes no longer sound out of tune in the player Auto-DJ and the Mix lab: WaveCloud now keeps the pitch itself instead of leaving it to the browser. The DJ controller still uses the browser.',
+      'The Auto-DJ plans more like the example mixes it was given: the bass swap at the end of the last loud part, the new song from near its start, the old one gone about a bar after the swap, and the tempo settled before the new song is heard.',
+      'The Mix lab shows the tempo of both songs.',
+      'Red, black and white is now the standard look. Light, Dark and Match device are still under Settings.',
+    ],
+  },
+  {
     v: '3.16.0', date: '2026-12-08', title: 'Auto-DJ learns from an example mix: songs that just stop are played to their end',
     items: [
       'Many songs have no real outro: they stay loud and then stop. The Auto-DJ now leaves these at their end, with the bass swap on their last bar, instead of 12 to 50 seconds early at a spot where nothing happens.',

@@ -152,7 +152,7 @@ export function createControls(lab) {
   // ---------------------------------------------------------------- better options
   let found = [];
   function options() {
-    const box = $('#options'), detA = S.detail.get(S.A.id), detB = S.detail.get(S.B.id);
+    const box = $('#options'), detA = S.det('A'), detB = S.det('B');
     found = detA && detB && S.layout.type !== 'brake' ? op.betterOptions(lab.edit(), { ...lab.info(), detA, detB }) : [];
     $('#optCount').textContent = found.length ? String(found.length) : '';
     if (!detA || !detB) { box.innerHTML = '<p class="muted">Looking&hellip;</p>'; return; }

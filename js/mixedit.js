@@ -268,6 +268,7 @@ export function regrid(edit, gA, bpmA, gB, bpmB) {
   });
   l.nA0 = place(l.nA0, l.startA, gA, U); l.nB0 = place(l.nB0, l.cueB, gB, UB);
   l.gA = { P: gA.P, o: gA.o }; l.gB = { P: gB.P, o: gB.o };
+  for (const [k, g] of [['loopA', gA], ['loopB', gB]]) if (l[k]) l[k] = { ...l[k], from: g.o + Math.round((l[k].from - g.o) / g.P) * g.P, len: l[k].beats * g.P };   // loops stay on beats
   l.startA = gA.o + l.nA0 * gA.P; l.cueB = gB.o + l.nB0 * gB.P;
   l.T0 = T0 + d0; l.T1 = T1 + d1; l.bpmA = bpmA; l.bpmB = bpmB;
   return { ...edit, layout: l, lanes: { ...edit.lanes, tempo } };
