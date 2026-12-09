@@ -27,7 +27,7 @@ export const REV_SEC = 1.8;                                                  // 
 /** knob 0..1 -> dB: 0 kills, 0.5 is flat, 1 is +6 dB */
 export const eqDb = (v) => (v >= 0.5 ? (v - 0.5) * 12 : -40 * Math.pow(1 - v / 0.5, 1.6));
 export const dbToV = (d) => (d >= 0 ? 0.5 + d / 12 : 0.5 * (1 - Math.pow(Math.min(1, -d / 40), 1 / 1.6)));
-const volGain = (v) => Math.pow(v, 1.8);
+export const volGain = (v) => Math.pow(v, 1.8);
 const DEFAULTS = () => ({ gain: 0.5, hi: 0.5, mi: 0.5, lo: 0.5, filt: 0.5, vol: 1, tempo: 0 });
 
 const gridAt = (m, t, dur) => gridAtMap(m, t, dur);
@@ -203,7 +203,7 @@ export class Controller extends EventTarget {
       d.apply(key);
     }
     if (!quiet) this.emit('param', { i, key, v });
-    if (src !== 'sync') this.record(i, key, key === 'xf' ? this.xf : key === 'master' ? this.master : this.decks[i].p[key]);
+    if (src !== 'sync') this.record(i, key, key === 'xf' ? this.xf : key === 'master' ? this.master : this.decks[i].p[key], src === 'user');
   }
   get(i, key) { return key === 'xf' ? this.xf : key === 'master' ? this.master : key === 'hp' ? this.hp : this.decks[i].p[key]; }
   applyXf() {
@@ -554,6 +554,10 @@ export class Controller extends EventTarget {
     const now = performance.now(), dt = clamp((now - this.lastTick) / 1000, 0, 0.2);
     this.lastTick = now;
     if (this.seq.playing) this.seqTick(now);
+    if (this.rec.on && now - (this.rec.beat || 0) > 1000) {                                  // where the songs are, once a second: SYNC and loops move them without a knob
+      this.rec.beat = now;
+      for (const d of this.decks) if (d.playing) this.record(d.i, 'pos', 0);
+    }
     this.updateCue();
     for (const d of this.decks) {
       if (d.glide) { const g = d.glide, x = clamp((now - g.t0) / g.dur, 0, 1); this.set(d.i, 'tempo', lerp(g.from, g.to, ease(x)), { src: 'auto' }); if (x >= 1) d.glide = null; }
@@ -591,7 +595,7 @@ export class Controller extends EventTarget {
   // ---------------------------------------------------------------- recorder
   snapshot() {
     return {
-      xf: this.xf, master: this.master,
+      xf: this.xf, master: this.master, auto: this.auto.on,
       decks: this.decks.map((d) => ({ tid: d.track?.id || null, pos: d.pos, playing: d.playing, p: { ...d.p }, sync: d.sync, range: d.range, cue: d.cue, loop: d.loop ? d.loop.beats : 0 })),
     };
   }
@@ -620,8 +624,8 @@ export class Controller extends EventTarget {
   loadSessions() { try { const s = JSON.parse(localStorage.getItem('wavecloud.ctlrecs') || '[]'); if (Array.isArray(s)) this.sessions = s; } catch { /* ignore */ } return this.sessions; }
   deleteSession(id) { this.sessions = this.sessions.filter((s) => s.id !== id); if (this.seq.session?.id === id) this.stopSeq(); this.saveSessions(); this.emit('sessions'); }
   renameSession(id, name) { const s = this.sessions.find((x) => x.id === id); if (s) { s.name = name; this.saveSessions(); this.emit('sessions'); } }
-  /** one event: [ms, deck, key, value, song position, speed, playing] */
-  record(i, key, v) {
+  /** one event: [ms, deck, key, value, song position, speed, playing, 1 if a knob was moved by hand] */
+  record(i, key, v, hand = false) {
     const r = this.rec;
     if (!r.on || this.seq.playing && this._replaying) return;
     const t = Math.round(performance.now() - r.t0), d = i >= 0 ? this.decks[i] : null, id = i + key;
@@ -630,8 +634,8 @@ export class Controller extends EventTarget {
     if (stream && last && last.v === v) return;
     if (stream && last && t - last.t < 40 && Math.abs(v - last.v) < 0.01) return;                    // thin out knob streams
     r.last.set(id, { t, v });
-    r.ev.push([t, i, key, typeof v === 'number' ? Math.round(v * 10000) / 10000 : v, d ? Math.round(d.pos * 100) / 100 : 0, d ? Math.round(d.el.playbackRate * 10000) / 10000 : 1, d?.playing ? 1 : 0]);
-    this.emit('recev');
+    r.ev.push([t, i, key, typeof v === 'number' ? Math.round(v * 10000) / 10000 : v, d ? Math.round(d.pos * 100) / 100 : 0, d ? Math.round(d.el.playbackRate * 10000) / 10000 : 1, d?.playing ? 1 : 0, ...(hand ? [1] : [])]);
+    if (key !== 'pos') this.emit('recev');
   }
 
   // ---------------------------------------------------------------- sequencer: play a recording back on the controller
@@ -661,6 +665,7 @@ export class Controller extends EventTarget {
   }
   applyEvent(e) {
     const [, i, key, v, pos] = e, d = i >= 0 ? this.decks[i] : null, o = { src: 'replay' };
+    if (key === 'pos' || key === 'auto') return;                                              // notes for the mix examples (js/recmix.js)
     if (key === 'load') { const tr = this.library().find((x) => x.id === v); if (tr && d.track?.id !== v) this.load(i, tr, o); }
     else if (key === 'play') { if (d.track && !d.playing) { if (Math.abs(d.el.currentTime - pos) > 0.1) this.seek(i, pos, { quiet: true }); this.play(i, o); } }
     else if (key === 'pause') { if (d.track) { d.el.pause(); this.emit('state'); } }
@@ -716,6 +721,7 @@ export class Controller extends EventTarget {
     const a = this.auto;
     a.on = !!on && this.ready;
     if (!a.on) { a.state = 'idle'; a.plan = null; for (const d of this.decks || []) { d.holdBend = false; if (d.braking) d.brakeOn(false); d.echoSend?.(0); } }
+    this.record(-1, 'auto', a.on ? 1 : 0);
     this.emit('auto');
     return a.on;
   }

@@ -129,6 +129,8 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
   - **REC / SEQ**: every action (knob, fader, tempo, play, cue, loop, load) is recorded with the time, the position in the song, the tempo
     and the level. The sequencer shows a lane per control plus a song lane (where in the song was something done), plays a recorded set
     back on the controller (the controls move by themselves), can start from any point, and has a log. Sets are stored on the device (last 12).
+    **Send** (in SEQ) turns a recording into mix examples (`js/recmix.js`: the hand-overs between the decks, where the bass changed over and
+    every knob once per beat) to learn from; with the local server they go to `feedback/mix-feedback.jsonl`, elsewhere into a file.
   - **AUTO**: the Auto-DJ drives the controller (next song, tempo glide, bass swap, crossfade); touching a control takes it over.
   - Limits: scratching uses seeks on an `<audio>` element, so it is stuttery by design; not tested on every phone.
 - **Sleep timer**: *Settings → Sleep timer* stops the music after 10-60 minutes, fading out over the last

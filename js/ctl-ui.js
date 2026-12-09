@@ -4,6 +4,7 @@ import { $, $$, esc, toast, camelotOf, clamp } from './util.js';
 import { harmonyRel } from './dj.js';
 import { Prefs } from './store.js';
 import { Controller, RANGES, REV_SEC, KEYS } from './ctl-engine.js';
+import { sendRecording } from './recsend.js';
 
 const COLORS = ['#29b6ff', '#ff4d94'];
 const HOT = ['#ff5252', '#ffb020', '#3ddc84', '#a778ff'];
@@ -605,7 +606,7 @@ export function initController({ player, loader, library, dj }) {
     seqEl.innerHTML = `<div class="cs-head"><button class="c-x" data-q="back">◀ Controller</button>
       <button class="c-x" data-q="start" title="To the start">⏮</button><button class="c-x go" data-q="play">▶</button><span class="cs-time">0:00 / 0:00</span>
       <select class="cs-sel">${opts || '<option>No recordings yet: press REC on the controller</option>'}</select>
-      <button class="c-x" data-q="zout">−</button><button class="c-x" data-q="zin">+</button><button class="c-x" data-q="log">Log</button><button class="c-x" data-q="name">Rename</button><button class="c-x" data-q="del">Delete</button></div>
+      <button class="c-x" data-q="zout">−</button><button class="c-x" data-q="zin">+</button><button class="c-x" data-q="log">Log</button><button class="c-x" data-q="send" title="Send the mixes in this recording to learn from">Send</button><button class="c-x" data-q="name">Rename</button><button class="c-x" data-q="del">Delete</button></div>
       <div class="cs-body"><canvas class="cs-cv"></canvas><div class="cs-log" hidden></div></div>`;
     $('.cs-sel', seqEl).onchange = (e) => { seqSel = eng.sessions.find((s) => s.id === e.target.value) || null; eng.stopSeq(); zoom = 0; fillLog(); };
     seqEl.onclick = async (e) => {
@@ -617,6 +618,7 @@ export function initController({ player, loader, library, dj }) {
       else if (q === 'zin') zoom = Math.min(3, zoom + 1);
       else if (q === 'zout') zoom = Math.max(-1, zoom - 1);
       else if (q === 'log') { seqLog = !seqLog; $('.cs-log', seqEl).hidden = !seqLog; $('.cs-cv', seqEl).hidden = seqLog; fillLog(); }
+      else if (q === 'send') { if (seqSel) await sendRecording(seqSel, library()); else toast('Nothing recorded yet: press REC on the controller'); }
       else if (q === 'name' && seqSel) { const n = prompt('Name of this recording', seqSel.name); if (n) eng.renameSession(seqSel.id, n.slice(0, 40)); }
       else if (q === 'del' && seqSel) { if (confirm('Delete this recording?')) { eng.deleteSession(seqSel.id); } }
     };
@@ -692,7 +694,7 @@ export function initController({ player, loader, library, dj }) {
     const box = $('.cs-log', seqEl);
     if (!box || !seqSel) return;
     const lib = library();
-    const lines = seqSel.ev.filter((e) => !KEYS.includes(e[2]) && e[2] !== 'xf' && e[2] !== 'master' && e[2] !== 'bend').slice(0, 600).map((e) => {
+    const lines = seqSel.ev.filter((e) => !KEYS.includes(e[2]) && !['xf', 'master', 'bend', 'pos', 'auto'].includes(e[2])).slice(0, 600).map((e) => {
       const [t, i, k, v, p, rate] = e, nm = k === 'load' ? (lib.find((x) => x.id === v)?.title || v) : '';
       return `<div><i>${mmss(t / 1000)}.${String(t % 1000).padStart(3, '0').slice(0, 1)}</i><b style="color:${COLORS[i] || '#ccc'}">Deck ${'AB'[i]}</b> ${k}${nm ? ' ' + esc(nm) : ''}${k === 'seek' || k === 'cue' ? ' → ' + mmss(v) : ''}${k === 'hot' || k === 'hotset' ? ' ' + (v + 1) : ''}${k === 'sync' ? (v ? ' on' : ' off') : ''}${k === 'loop' ? ' ' + (v || 'off') : ''} <small>at ${mmss(p)} in the song · ${(rate * 100 - 100).toFixed(1)}% speed</small></div>`;
     });

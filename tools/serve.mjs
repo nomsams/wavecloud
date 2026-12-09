@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Tiny static server with HTTP Range support, for local testing (GitHub Pages behaves the same way).
 // Usage: node tools/serve.mjs [port]
-// It also takes the feedback of the Mix lab (POST /__feedback, from this computer only) into feedback/mix-feedback.jsonl.
+// It also takes the feedback of the Mix lab and the recordings of the DJ controller (POST /__feedback, from this computer only) into
+// feedback/mix-feedback.jsonl.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -23,7 +24,7 @@ function takeFeedback(req, res, url) {
   const origin = req.headers.origin || '', host = req.headers.host || '';
   if (url.pathname !== '/__feedback' || !local || origin !== 'http://' + host || !['localhost', '127.0.0.1'].includes(host.split(':')[0])) { res.writeHead(403).end(); return; }
   let body = '';
-  req.on('data', (c) => { body += c; if (body.length > 2e6) req.destroy(); });
+  req.on('data', (c) => { body += c; if (body.length > 2e7) req.destroy(); });
   req.on('end', () => {
     try {
       const line = JSON.stringify(JSON.parse(body));

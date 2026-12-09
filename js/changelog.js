@@ -2,6 +2,14 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.20.0', date: '2026-12-09', title: 'DJ controller: send your own mixes to learn from',
+    items: [
+      'Mix a song into the next with REC on, then open SEQ and press Send. The mixes are picked out of the recording: where the new song came in, where the bass changed over, when the old one was gone and what every knob did.',
+      'On a computer running the local server the recording is saved for Claude. On the published site it is saved as a file you can attach in the chat.',
+      'Recordings now also note where the songs are every second and whether a knob was moved by you or by AUTO.',
+    ],
+  },
+  {
     v: '3.19.0', date: '2026-12-08', title: 'Tighter kicks, tempo changes under the melody, and practice pairs',
     items: [
       'The beats of two mixed songs land closer together: the beat grid of every song was measured again on its kicks, and keeping the pitch no longer moves a drum hit early or late.',
