@@ -4,7 +4,7 @@
 //   disco  live FFT lights: kick blinks on the beat, melodies in colour (see disco.js)
 // Drag the waveform to scrub; the thin bar underneath jumps anywhere in the track.
 import { Prefs } from './store.js';
-import { drawBackdrop, drawWindowWave, drawWindowSpectro, getAccent } from './waveform.js';
+import { artReady, drawBackdrop, drawWindowWave, drawWindowSpectro, getAccent } from './waveform.js';
 import { DiscoEngine, drawDisco } from './disco.js';
 import { Dancer } from './dancer.js';
 import { clamp, toast } from './util.js';
@@ -123,10 +123,29 @@ export class SheetStage {
 
   setTrack(track) {
     if (this.track && track && this.track.id === track.id) return;
+    if (this.track && track) this.holdArt();
     this.track = track; this.failed = false; this.spec = null; this.scrubTime = null; this.lastBg = 0;
     this.disco.reset();
     if (this.mode === 'disco' && this.disco.analyser) this.applyGrid();
     this.refresh();
+  }
+
+  /** a copy of the old picture stays on top and fades away as soon as the new artwork is there */
+  holdArt() {
+    const bg = this.bg;
+    this.fadeEl?.remove();
+    if (!bg.width || !this.sheetEl.classList.contains('open')) return;           // the player is not on screen
+    const old = this.fadeEl = document.createElement('canvas'), since = performance.now();
+    old.width = bg.width; old.height = bg.height; old.className = 'sheet-bg sheet-fade'; old.setAttribute('aria-hidden', 'true');
+    old.getContext('2d').drawImage(bg, 0, 0);
+    old.style.transform = bg.style.transform;
+    bg.after(old);
+    const go = () => {
+      if (!artReady(this.track) && performance.now() - since < 1200) { setTimeout(go, 60); return; }
+      this.lastBg = 0; this.onChange();
+      setTimeout(() => { old.classList.add('out'); setTimeout(() => old.remove(), 800); }, 90);
+    };
+    setTimeout(go, 30);
   }
 
   refresh() {
@@ -217,7 +236,6 @@ export class SheetStage {
       this.lastBg = now;
       drawBackdrop(this.bg, t, prog, { top: 0.32, bottom: 0.92, onReady: () => { this.lastBg = 0; this.onChange(); } });
     }
-    this.bg.style.transform = disco ? `scale(${(1 + 0.018 * this.disco.kickSharp).toFixed(4)})` : '';   // a small, kick-synced pulse
 
     if (this.mode === 'dj') {                                 // the DJ console draws its own waveform lanes
       this.onDjFrame?.(now);
@@ -227,11 +245,12 @@ export class SheetStage {
       const [ar, ag, ab] = getAccent();
       drawWindowWave(this.wave, this.loader.peaks(t), time, dur, { windowSec: SPEC_WINDOW_SEC, overlay: true, barW: 1.4, gap: 2.2, scale: 0.28, played: `rgba(${Math.min(255, ar + 70)},${Math.min(255, ag + 70)},${Math.min(255, ab + 70)},.62)`, unplayed: 'rgba(255,255,255,.16)' });
     } else {
-      drawWindowWave(this.wave, this.loader.peaks(t), time, dur, { windowSec: WINDOW_SEC });
+      const big = this.sheetEl.classList.contains('immersive') ? { barW: 5, gap: 4, scale: 0.3, played: `rgb(${getAccent().map(Math.round).join()})`, unplayed: 'rgba(255,255,255,.55)' } : {};
+      drawWindowWave(this.wave, this.loader.peaks(t), time, dur, { windowSec: WINDOW_SEC, ...big });
     }
 
     if (disco) {
-      this.disco.update(now, this.player.playing, this.isCurrent ? this.player.smoothTime : null);
+      this.disco.update(now, this.player.playing, this.isCurrent ? this.player.heardTime : null);
       if (this.linked) this.player.bassPulse(this.disco.kickSharp);
       if (this.disco.lastOnset !== this._onset) {                // a new kick: a short buzz (Android)
         this._onset = this.disco.lastOnset;
@@ -242,6 +261,10 @@ export class SheetStage {
       const txt = this.disco.bpm ? `${Math.round(this.disco.bpm)} BPM` : '';
       if (txt !== this.bpmText) { this.bpmText = txt; this.bpmEl.textContent = txt; }
     }
+    // a small pulse on the kick; with the party stage up, the whole backdrop bounces with the dancer
+    const bounce = disco ? this.dancer?.bounce || 0 : 0;
+    this.bg.style.transform = disco ? `translateY(${(-10 * bounce).toFixed(1)}px) scale(${(1 + 0.018 * this.disco.kickSharp + 0.08 * bounce).toFixed(4)})` : '';
+    this.discoCanvas.style.transform = bounce ? `scale(${(1 + 0.07 * bounce).toFixed(4)})` : '';
     this.fill.style.transform = `scaleX(${prog})`;
   }
 }

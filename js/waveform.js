@@ -127,6 +127,9 @@ function paintArt(g, w, h, track, progress, onReady, cover) {
   return { srcs, k };
 }
 
+/** whether the picture a track opens with is decoded (or it has none) */
+export function artReady(track) { const urls = track ? artSources(track) : []; return !urls.length || !!getArt(urls[0]); }
+
 /** Full-bleed artwork behind a player surface (sheet or mini bar). It drifts with the track's progress. */
 export function drawBackdrop(canvas, track, progress, { onReady, top = 0.3, bottom = 0.9, flat = 0 } = {}) {
   const f = fit(canvas);
@@ -396,7 +399,8 @@ export function drawWindowSpectro(canvas, spec, time, duration, windowSec = 20) 
   const cx = w / 2, cy = h / 2;
   if (spec && duration) {
     ensureLevelColors(); ensureLevelOf();
-    const cell = Math.max(3, Math.round(4 * dpr)), pps = w / windowSec, dt = cell / pps;
+    const cell = Math.max(3, Math.round(4 * dpr), Math.round(h / 90)), pps = w / windowSec, dt = cell / pps;     // bigger dots in full screen
+    const big = cell > Math.round(4 * dpr);                           // there, quiet and loud differ more, so a loud part is not one flat wall
     const half = Math.max(4, Math.floor(cy / cell)), R = spec.rows, C = spec.cols, perSec = C / duration, data = spec.data;
     const k0 = Math.floor((time - cx / pps) / dt) - 1, k1 = Math.ceil((time + (w - cx) / pps) / dt) + 1;
     const buckets = Array.from({ length: LEVELS }, () => []);
@@ -418,13 +422,13 @@ export function drawWindowSpectro(canvas, spec, time, duration, windowSec = 20) 
     // faint dark halo behind every lit dot, then the dots (radius grows with brightness: halftone)
     g.fillStyle = 'rgba(0,0,0,.14)';
     g.beginPath();
-    for (let l = 0; l < LEVELS; l++) { const p = buckets[l]; for (let i = 0; i < p.length; i += 2) { const dy = (p[i + 1] + 0.5) * cell; g.moveTo(p[i] + cell * 0.5, cy - dy); g.arc(p[i], cy - dy, cell * 0.5, 0, 6.2832); g.moveTo(p[i] + cell * 0.5, cy + dy); g.arc(p[i], cy + dy, cell * 0.5, 0, 6.2832); } }
+    for (let l = 0; !big && l < LEVELS; l++) { const p = buckets[l]; for (let i = 0; i < p.length; i += 2) { const dy = (p[i + 1] + 0.5) * cell; g.moveTo(p[i] + cell * 0.5, cy - dy); g.arc(p[i], cy - dy, cell * 0.5, 0, 6.2832); g.moveTo(p[i] + cell * 0.5, cy + dy); g.arc(p[i], cy + dy, cell * 0.5, 0, 6.2832); } }
     g.fill();
     g.globalAlpha = 0.88;
     for (let l = 0; l < LEVELS; l++) {
       const p = buckets[l];
       if (!p.length) continue;
-      const r = cell * (0.2 + 0.3 * (l / (LEVELS - 1)));
+      const q = l / (LEVELS - 1), r = cell * (big ? 0.05 + 0.47 * q ** 2.4 : 0.2 + 0.3 * q);
       g.fillStyle = levelColors[l];
       g.beginPath();
       for (let i = 0; i < p.length; i += 2) { const dy = (p[i + 1] + 0.5) * cell; g.moveTo(p[i] + r, cy - dy); g.arc(p[i], cy - dy, r, 0, 6.2832); g.moveTo(p[i] + r, cy + dy); g.arc(p[i], cy + dy, r, 0, 6.2832); }

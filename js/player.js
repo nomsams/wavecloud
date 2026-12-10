@@ -138,6 +138,12 @@ export class Player extends EventTarget {
     if (ct !== this._ct) { this._ct = ct; this._ctAt = now; }
     return this.playing ? ct + Math.min(0.25, ((now - (this._ctAt || now)) / 1000) * a.playbackRate) : ct;
   }
+  /** the position coming out of the speaker now: through Web Audio the sound trails the element by the output latency, and
+   *  `beatNudge` (ms) is the listener's own correction, for example for wireless headphones that do not report theirs */
+  get heardTime() {
+    const lag = Math.min(0.4, this.ctx?.outputLatency || this.ctx?.baseLatency || 0);
+    return this.smoothTime + (this.playing ? (Prefs.get('beatNudge') || 0) / 1000 - lag * this.audio.playbackRate : 0);
+  }
   get upcoming() { return this.order.map((i) => this.queue[i]); }
 
   // ---------- queue ----------

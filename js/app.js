@@ -5,6 +5,7 @@ import { Loader } from './loader.js';
 import { Player } from './player.js';
 import { Viz } from './viz.js';
 import { SheetStage } from './stage.js';
+import { Immersive } from './immersive.js';
 import { coverHTML } from './art.js';
 import { drawWave, drawBackdrop, readColors, makeSeekable } from './waveform.js';
 import { installState, install, onInstallChange, standalone, saveOffline, storageInfo, trackNewOnes, clearBadge, enableAlerts, disableAlerts, alertsState, alertsAvailable, periodicSupported, checkForUpdate } from './pwa.js';
@@ -331,6 +332,7 @@ function renderSettings() {
       <label class="set-row"><span>DJ mode<small>Mixes each song into the next on the beat: <b>Smooth</b> = tempo-matched crossfade, <b>Full DJ</b> = bass swaps, drop swaps and key-aware ordering. Open the DJ tab in the player for the decks.</small></span><select id="set-dj"><option value="off"${dj.mode === 'off' ? ' selected' : ''}>Off</option><option value="smooth"${dj.mode === 'smooth' ? ' selected' : ''}>Smooth</option><option value="full"${dj.mode === 'full' ? ' selected' : ''}>Full DJ</option></select></label>
       <a class="set-row" href="#/eq"><span>Equalizer<small>${eqActive(player.eq) ? 'On: ' + (EQ_PRESETS.find((p) => p[0] === presetOf(player.eq.gains))?.[1] || 'Custom') : 'Off'}</small></span><em class="set-go">Open</em></a>
       <label class="set-row"><span>Dancer look<small>The character in Disco mode. Turn her on with the Dancer button at the top of the full player.</small></span><select id="set-dancer">${(stage.dancer?.lookOptions() || []).map(([v, label]) => `<option value="${v}"${stage.dancer.look === v ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
+      <label class="set-row"><span>Full screen when idle<small>Disco and Spectrogram fade the controls away after 10 seconds without a touch</small></span><input type="checkbox" id="set-idlefull" ${Prefs.get('idleFull') !== false ? 'checked' : ''}></label>
       ${navigator.vibrate ? `<label class="set-row"><span>Vibrate on the beat<small>Disco mode makes the phone buzz on every kick</small></span><input type="checkbox" id="set-haptic" ${Prefs.get('haptic') !== false ? 'checked' : ''}></label>` : ''}
       <div class="set-row"><span>New-track alerts<small id="alerts-info">Checking…</small></span><button class="btn" id="alerts-btn" data-act="alerts-toggle" hidden>Turn on</button></div>
       <label class="set-row"><span>Data saver<small>No background downloads or preloading</small></span><input type="checkbox" id="set-save" ${Prefs.get('saveData') ? 'checked' : ''}></label>
@@ -544,6 +546,7 @@ makeSeekable(els.barCanvas, { onScrub: (f) => { barScrub = f; schedule(); }, onS
 
 let raf = 0;
 const stage = new SheetStage({ loader, player, onChange: () => schedule() });
+const immersive = new Immersive({ sheet, stage, player, button: $('#fullBtn'), onChange: () => schedule(), onFull: () => syncWake() });
 const dj = new DJ(player, loader);
 dj.library = () => lib.tracks;
 initDjUi({ dj, player, loader, stage, getTrack: (id) => T(id) });
@@ -652,6 +655,7 @@ function closeSheet(fromPop = false) {
   if (!sheet.classList.contains('open')) return;
   sheet.classList.remove('open', 'show-queue'); sheet.setAttribute('aria-hidden', 'true');
   stage.suspend();
+  immersive.leave();
   document.body.classList.remove('noscroll');
   if (!fromPop && history.state?.sheet) history.back();
 }
@@ -893,6 +897,7 @@ document.addEventListener('change', (e) => {
   if (e.target.id === 'set-autostyle') { Prefs.set('autoStyle', e.target.value); toast('Auto-DJ style saved', 1400); }
   if (e.target.id === 'set-ctlloops') { Prefs.set('ctlLoops', e.target.checked); toast(e.target.checked ? 'Loop buttons are on in the DJ controller' : 'Loop buttons are off', 1600); }
   if (e.target.id === 'set-dancer') stage.dancer?.setLook(e.target.value);
+  if (e.target.id === 'set-idlefull') { Prefs.set('idleFull', e.target.checked); toast(e.target.checked ? 'The controls will fade away in Disco and Spectrogram' : 'The controls stay put', 1800); }
   if (e.target.id === 'set-haptic') { Prefs.set('haptic', e.target.checked); if (e.target.checked) navigator.vibrate?.(40); toast(e.target.checked ? 'Disco will buzz on the beat' : 'Haptics off', 1600); }
   if (e.target.id === 'eq-on') { player.setEq({ on: e.target.checked, gains: player.eq.gains }); renderEq(); }
   if (e.target.id === 'localFile') { openLocal(e.target.files); e.target.value = ''; }
@@ -911,7 +916,8 @@ document.addEventListener('keydown', (e) => {
   const tag = (e.target.tagName || '').toLowerCase();
   if (['input', 'textarea', 'select'].includes(tag) && !(tag === 'input' && e.target.type === 'range')) { if (e.key === 'Escape') e.target.blur(); return; }
   switch (e.key) {
-    case 'Escape': if ($('#modal').classList.contains('open')) closeModal(); else closeSheet(); break;
+    case 'Escape': if ($('#modal').classList.contains('open')) closeModal(); else if (immersive.full) immersive.setFull(false); else closeSheet(); break;
+    case 'f': case 'F': if (sheet.classList.contains('open') && stage.mode !== 'dj') immersive.setFull(!immersive.full); break;
     case ' ': e.preventDefault(); player.toggle(); break;
     case 'ArrowRight': player.skip(5); break;
     case 'ArrowLeft': player.skip(-5); break;
@@ -971,7 +977,7 @@ const wakeMode = () => { const w = Prefs.get('wake'); return w === true || w ===
 navigator.getBattery?.().then((b) => { battery = b; b.addEventListener('chargingchange', () => syncWake()); syncWake(); }).catch(() => {});
 async function syncWake() {
   if (!navigator.wakeLock) return;
-  const want = player.playing && !document.hidden && (wakeMode() === 'always' || (wakeMode() === 'charging' && !!battery?.charging) || (sheet.classList.contains('open') && stage.mode === 'disco'));
+  const want = player.playing && !document.hidden && (wakeMode() === 'always' || (wakeMode() === 'charging' && !!battery?.charging) || (sheet.classList.contains('open') && (stage.mode === 'disco' || immersive.full)));
   if (want && !wakeLock) {
     try { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } catch { /* refused (low battery etc.) */ }
   } else if (!want && wakeLock) { try { await wakeLock.release(); } catch { /* ignore */ } wakeLock = null; }

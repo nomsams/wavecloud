@@ -159,13 +159,17 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
   them, so a new one is one file with its proportions and drawing, listed in `CHARACTERS` in `js/dancer.js`. Built in: the anime look
   (`js/dancechan.js`, the standard) and the classic one (`js/dancefig.js`); *Settings → Dancer look* picks. *Auto* chooses by the part of
   the song: ombrinho, passinho, the Caramell moves, fist pumps and other club moves in drops, head tilts and grooves in melodic parts, quieter ones in intros,
-  breaks and outros; the showpieces (Gangnam style, C-walk, moonwalk, Trump dance, hopak) come twice a song at most. Up to 32 beats before a drop
+  breaks and outros; the showpieces (the Mr. Bean train, Gangnam style, C-walk, moonwalk, Trump dance, hopak) come twice a song at most. Up to 32 beats before a drop
   it builds up (hand fan, air piano, then hands rising or small fist pumps) and celebrates the drop with one of five landings. In drops a code-drawn party
-  stage (`js/dancestage.js`) bounces behind her and the view punches in on the beat. Drag her; the gear button sets move, party stage, speed, size and floor reflection, and loads
+  stage (`js/dancestage.js`) bounces behind her, and the view, artwork and lights move with it. The dance follows the sound as it is heard (the browser output delay is
+  subtracted; *Timing* under the gear button corrects the rest). Drag her; the gear button sets move, party stage, timing, speed, size and floor reflection, and loads
   your own sprite sheet (8 frames per row, one move per row, optional `.txt` with the names, e.g. FL-Chan from your FL Studio). Your sheet
   is kept in this browser only and can be recoloured to the theme, skin tones excepted (`js/dancesheet.js`). A picture of 3 × 2 poses
   on a plain background (for example from an image generator) works too: the background is cut away, the poses are lined up on their
   feet and she changes pose on every beat.
+- **Full screen** (the button beside the view tabs, or `F`, `js/immersive.js`): the controls fade away after 3 seconds and the first tap only
+  brings them back. Disco and Spectrogram also fade into it after 10 seconds without a touch while a song plays (*Settings → Full screen
+  when idle*). On iPhone, which has no browser full screen, the page does it alone.
 - **Disco mode** (the *Disco* tab, or `D`): a live FFT of the output drives the lights. The kick blinks (screen flash,
   burst, ring) on the song's precomputed beat grid, segmented LED bars (40-70, scaled to the screen) stand on a glowing floor with a reflection, fall with gravity, keep
   floating peak caps and bounce on the kick; bass bars use the theme colour, everything higher is full colour,

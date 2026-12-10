@@ -2,6 +2,18 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.27.0', date: '2026-12-10', title: 'Full screen, Caramell take two and Mr. Bean',
+    items: [
+      'Caramell moves redone against the video beat by beat: the hips are thrown across just before the beat and rest there, she dips right after it, and the ears fold as she lands. The clap and the skip follow its counting.',
+      'The dance and the Disco lights now allow for the delay before sound leaves your device. If she still looks early or late, for example on wireless headphones, set Timing under the gear button.',
+      'With the party stage up the whole picture moves: floor and ceiling close in, and the stars, artwork and lights bounce with her.',
+      'New: the Mr. Bean train from his holiday film, with a leg strut and airplane wings. The train is also one of the special moments in Auto.',
+      'Full screen: the button beside the view tabs (or F). The controls fade away after a few seconds, and any tap brings them back.',
+      'Disco and Spectrogram also fade into it after 10 seconds without a touch while a song plays. Settings turns that off.',
+      'The artwork now fades from one track to the next.',
+    ],
+  },
+  {
     v: '3.26.0', date: '2026-12-10', title: 'The Caramell dance, a party stage and bigger drops',
     items: [
       'New moves: bunny ears with the palms opening and closing, clap and fling, skip and flail, a peek and hands on hips. Caramell dance runs the first three in turn.',

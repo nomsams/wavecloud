@@ -97,6 +97,6 @@ function draw(c, rig, p, accent, { ponytail = 0, blink = false } = {}) {
 
 export const CLASSIC = {
   name: 'Classic',
-  body: { stand: 104, torso: 62, head: 44, hipHalf: 13, thigh: 48, shin: 48, ankle: 8, footSpread: 1, shoulderAt: 50, shoulderHalf: 19, upper: 35, fore: 33, reach: 1, ear: [55, 8], crown: [26, 42] },
+  body: { stand: 104, torso: 62, head: 44, hipHalf: 13, thigh: 48, shin: 48, ankle: 8, footSpread: 1, shoulderAt: 50, shoulderHalf: 19, upper: 35, fore: 33, reach: 1, ear: [55, 8], crown: [22, 44] },
   draw,
 };

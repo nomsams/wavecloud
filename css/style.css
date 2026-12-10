@@ -322,7 +322,9 @@ body.is-playing .bass-btn.on .ic { animation: thump .45s ease-in-out infinite al
 .disco-link { pointer-events: auto; border: 1px solid rgba(255, 255, 255, .35); background: rgba(0, 0, 0, .35); color: rgba(255, 255, 255, .85); font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; padding: 4px 12px; border-radius: 999px; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 .disco-link.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); box-shadow: 0 0 14px var(--accent-glow); }
 /* the dancer (js/dancer.js) */
-.dancer-stage { position: absolute; left: 0; top: 0; width: 100%; z-index: 0; transform-origin: 50% 56%; pointer-events: none; -webkit-mask-image: linear-gradient(transparent, #000 8%, #000 82%, transparent); mask-image: linear-gradient(transparent, #000 8%, #000 82%, transparent); }
+.dancer-stage { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; -webkit-mask-image: linear-gradient(transparent, #000 6%, #000 52%, rgba(0, 0, 0, .4) 70%, rgba(0, 0, 0, .25)); mask-image: linear-gradient(transparent, #000 6%, #000 52%, rgba(0, 0, 0, .4) 70%, rgba(0, 0, 0, .25)); }
+.sheet.immersive .dancer-stage { -webkit-mask-image: none; mask-image: none; }
+.sheet-disco { transform-origin: 50% 45%; }
 .dancer-stage[hidden] { display: none; }
 .dancer { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; }
 .dancer[hidden], .dancer-panel[hidden], .dancer-panel [hidden] { display: none !important; }
@@ -359,6 +361,23 @@ body.is-playing .bass-btn.on .ic { animation: thump .45s ease-in-out infinite al
 .s-tabs button { border: 0; background: transparent; color: rgba(255, 255, 255, .7); font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; }
 .s-tabs button.on { background: rgba(255, 255, 255, .22); color: #fff; }
 .s-wave { position: relative; height: 84px; }
+.full-btn { margin-right: auto; display: grid; place-items: center; }
+.full-btn .ic { width: 18px; height: 18px; }
+.sheet.dj .full-btn { visibility: hidden; }
+/* full screen (js/immersive.js): the controls fade away and the visuals take the whole screen */
+.sheet .sheet-head, .sheet .sheet-add, .sheet .grab, .sheet .disco-top, .sheet-main > * { transition: opacity .7s ease; }
+.sheet.immersive { cursor: none; z-index: 70; }       /* over the top bar of wide screens */
+.sheet.immersive .sheet-queue { opacity: 0; pointer-events: none; }
+.sheet-queue { transition: opacity .7s ease; }
+.sheet.immersive :is(.sheet-head, .sheet-add, .grab, .disco-top), .sheet.immersive .sheet-main > * { opacity: 0; }
+.sheet.immersive :is(.sheet-add, .sheet-head *, .disco-top *, .sheet-main *, .dancer .grip) { pointer-events: none !important; }
+.sheet.immersive:not(.disco) .s-wave { position: fixed; z-index: 2; left: 0; right: 0; top: 12%; width: 100%; height: 76%; margin: 0; opacity: 1; animation: art-in .7s ease; -webkit-mask-image: linear-gradient(transparent, #000 22%, #000 78%, transparent); mask-image: linear-gradient(transparent, #000 22%, #000 78%, transparent); }
+.sheet.immersive:not(.disco) .s-axis { display: none; }
+/* one artwork fades into the next */
+.sheet-fade { transition: opacity .7s ease; pointer-events: none; }
+.sheet-fade.out { opacity: 0; }
+.bar-art > * { animation: art-in .6s ease; }
+@keyframes art-in { from { opacity: 0; } }
 #sheetWave { width: 100%; height: 100%; display: block; touch-action: pan-y; cursor: grab; }
 .s-wave.wide { margin-inline: -20px; width: calc(100% + 40px); height: 104px; }   /* spectrogram: edge to edge, taller */
 .s-axis { position: absolute; inset: 0 auto 0 0; width: 28px; pointer-events: none; }

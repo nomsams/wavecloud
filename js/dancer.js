@@ -4,11 +4,11 @@ import { Prefs } from './store.js';
 import { gridAt } from './gridmap.js';
 import { getAccent } from './waveform.js';
 import { clamp, toast } from './util.js';
-import { MOVES, AUTO, SPECIALS, BUILD_BEATS, HIT_BEATS, DROPS, buildUp, poseOf, idlePose, heldPose, mix } from './dancemoves.js';
+import { MOVES, AUTO, SPECIALS, BUILD_BEATS, HIT_BEATS, DROPS, buildUp, bounceOf, poseOf, idlePose, heldPose, mix } from './dancemoves.js';
 import { drawDancer } from './dancerig.js';
 import { CHAN } from './dancechan.js';
 import { CLASSIC } from './dancefig.js';
-import { drawStage, kickOf } from './dancestage.js';
+import { drawStage } from './dancestage.js';
 import { COLS, stored, store, forget, readImage, guessRows, recolour, isOpaque, keyOut, cutPoses } from './dancesheet.js';
 
 const CARAMELL = ['caramell', 'bunny', 'clapfling', 'flail'];        // these bring the party stage with them
@@ -22,7 +22,7 @@ export class Dancer {
     this.stage = stage; this.player = player; this.onChange = onChange;
     this.sheetEl = stage.sheetEl;
     this.own = null; this.held = null; this.tail = 0; this.lastDraw = 0;
-    this.move = null; this.from = null; this.since = 0; this.lastPose = null; this.party = 0; this.drop = null; this.specials = null;
+    this.move = null; this.from = null; this.since = 0; this.lastPose = null; this.party = 0; this.bounce = 0; this.drop = null; this.specials = null; this.span = null;
     this.calm = matchMedia('(prefers-reduced-motion: reduce)');
     this.button = document.getElementById('discoDance');
     this.gear = document.getElementById('discoDanceSet');
@@ -59,7 +59,7 @@ export class Dancer {
     this.gear.hidden = !this.on;
     this.box.hidden = !this.shown;
     this.stageEl.hidden = !this.shown;
-    if (!this.shown) this.party = 0;
+    if (!this.shown) { this.party = 0; this.bounce = 0; }
     if (!this.shown) this.panel.hidden = true;
   }
 
@@ -81,6 +81,7 @@ export class Dancer {
       <label>Move <select data-k="move"></select></label>
       <label>Party stage <select data-k="stage"><option value="auto">In drops and Caramell moves</option><option value="on">Always</option><option value="off">Off</option></select></label>
       <label>Speed <select data-k="speed"><option value="0.5">Half</option><option value="1">On the beat</option><option value="2">Double</option></select></label>
+      <label>Timing <input data-k="nudge" type="range" min="-250" max="250" step="10" title="Left: later. Right: earlier"></label>
       <label>Size <input data-k="size" type="range" min="0.4" max="1.6" step="0.05"></label>
       <label class="tick">Floor reflection <input data-k="reflect" type="checkbox"></label>
       <label class="own tick">Match app colours <input data-k="tint" type="checkbox"></label>
@@ -103,6 +104,7 @@ export class Dancer {
       else if (k === 'speed') Prefs.set('dancerSpeed', Number(e.target.value));
       else if (k === 'stage') Prefs.set('dancerStage', e.target.value);
       else if (k === 'size') Prefs.set('dancerSize', Number(e.target.value));
+      else if (k === 'nudge') Prefs.set('beatNudge', Number(e.target.value));
       else if (k === 'reflect') Prefs.set('dancerReflect', e.target.checked);
       else if (k === 'tint') { Prefs.set('dancerTint', e.target.checked); this.tinted = null; }
       else return;
@@ -154,6 +156,7 @@ export class Dancer {
     q('speed').value = String(Prefs.get('dancerSpeed') || 1);
     q('stage').value = Prefs.get('dancerStage') || 'auto';
     q('size').value = String(Prefs.get('dancerSize') || 1);
+    q('nudge').value = String(Prefs.get('beatNudge') || 0);
     q('reflect').checked = Prefs.get('dancerReflect') !== false;
     q('tint').checked = Prefs.get('dancerTint') !== false;
     q('rows').value = own ? String(own.rec.rows) : '';
@@ -199,7 +202,7 @@ export class Dancer {
   beat() {
     const st = this.stage, t = st.track;
     if (!t || !this.player.playing || !st.isCurrent) return null;
-    const sec = this.player.smoothTime, m = t.mix;
+    const sec = this.player.heardTime, m = t.mix;
     if (m?.bpm) { const g = gridAt(m, sec, st.duration); return { b: (sec - g.o) / g.P, sec, P: g.P }; }
     const bpm = st.disco.bpm || t.bpm;
     return bpm ? { b: ((sec - (t.beatOffset || 0)) * bpm) / 60, sec, P: 60 / bpm } : { b: sec * 2, sec, P: 0.5 };
@@ -298,30 +301,35 @@ export class Dancer {
   // ---------- drawing ----------
   /** size of her box and where it goes: between the buttons at the top and the title, unless you moved her */
   place(ratio) {
-    const s = this.sheetEl, W = s.clientWidth, H = s.clientHeight;
-    const top = (document.querySelector('#sheet .disco-btns')?.getBoundingClientRect().bottom || 120) - s.getBoundingClientRect().top;
-    const info = document.querySelector('#sheet .sheet-info'), floor = info ? info.getBoundingClientRect().top - s.getBoundingClientRect().top : H * 0.55;
+    const s = this.sheetEl, W = s.clientWidth, H = s.clientHeight, full = s.classList.contains('immersive');
+    const edge = (q, side) => { const el = document.querySelector(q); return el ? el.getBoundingClientRect()[side] - s.getBoundingClientRect().top : null; };
+    const want = full ? [H * 0.08, H * 0.9] : [edge('#sheet .disco-btns', 'bottom') || 120, edge('#sheet .sheet-info', 'top') ?? H * 0.55];
+    const k = this.span ? Math.min(1, Math.max(0.05, (performance.now() - this.lastDraw) / 220)) : 1;
+    this.span = this.span ? this.span.map((v, i) => v + (want[i] - v) * k) : want;
+    const [top, floor] = this.span;
     const reflect = Prefs.get('dancerReflect') !== false ? REFLECT : 0, size = Prefs.get('dancerSize') || 1;
-    const room = clamp((floor - top - 8) / (1 + reflect * 0.6), 140, 380);
-    const h = Math.round(room * size), w = Math.round(Math.min(W * 0.96, h * ratio));
+    const room = clamp((floor - top - 8) / (1 + reflect * 0.6), 140, full ? Math.max(140, Math.min(620, (W * 0.98) / ratio)) : 380);   // never wider than the screen
+    const h = Math.round(room * size), w = Math.round(Math.min(W * 0.98, h * ratio));
     const pos = Prefs.get('dancerPos');
-    const x = pos ? pos.x * W : W / 2, y = pos ? pos.y * H : clamp(floor - h * reflect * 0.6, top + h * 0.8, H);
+    const x = pos ? pos.x * W : W / 2, y = pos ? pos.y * H : clamp(floor - h * reflect * 0.6 - (full ? (floor - top - h * 1.2) / 2 : 0), top + h * 0.8, H);
     return { w, h, x, y, reflect, floor };
   }
-  /** the stage fades in when it is wanted; returns how far the camera pushes in on this beat */
+  /** the party stage fades in when it is wanted; returns how far the camera pushes in right now */
   drawParty(now, floor) {
     const at = this.beat(), mode = Prefs.get('dancerStage') || 'auto';
     const wanted = at && mode !== 'off' && (mode === 'on' || (!this.sheet && CARAMELL.includes(this.move)) || this.partAt(at.sec)?.kind === 'd');
     this.party = clamp(this.party + (wanted ? 1 : -1) * clamp((now - this.lastDraw) / 450, 0.02, 0.34), 0, 1);
     const el = this.stageEl;
     el.style.opacity = this.party.toFixed(2);
+    this.bounce = at && !this.calm.matches ? bounceOf(at.b) * this.party : 0;    // js/stage.js moves the artwork and the lights with it
     if (!this.party || !at) return 0;
-    const W = this.sheetEl.clientWidth, H = Math.round(floor), dpr = Math.min(1.5, devicePixelRatio || 1);
-    if (el.width !== Math.round(W * dpr) || el.height !== Math.round(H * dpr)) { el.width = Math.round(W * dpr); el.height = Math.round(H * dpr); el.style.height = `${H}px`; }
-    const g = el.getContext('2d');
+    const W = this.sheetEl.clientWidth, H = this.sheetEl.clientHeight, dpr = Math.min(1.5, devicePixelRatio || 1);
+    if (el.width !== Math.round(W * dpr) || el.height !== Math.round(H * dpr)) { el.width = Math.round(W * dpr); el.height = Math.round(H * dpr); }
+    const g = el.getContext('2d'), horizon = Math.round(floor * 0.56);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawStage(g, W, H, H * 0.56, at.b, getAccent(), this.calm.matches);
-    const zoom = this.calm.matches ? 0 : 0.075 * kickOf(at.b) * this.party;     // the camera punches in on the beat
+    drawStage(g, W, H, horizon, at.b, getAccent(), this.calm.matches);
+    const zoom = 0.06 * this.bounce;                                             // the camera pushes in with the bounce
+    el.style.transformOrigin = `50% ${horizon}px`;
     el.style.transform = `scale(${(1 + zoom).toFixed(3)})`;
     return zoom;
   }

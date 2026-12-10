@@ -37,6 +37,12 @@ const mirror = (p) => ({ ...p, hx: -p.hx, lean: -p.lean, tilt: -p.tilt, flx: -p.
 /** held poses, one every `len` beats: the body snaps into each so that it arrives exactly on its time */
 const keys = (frames, len, b, snap = 0.65) => { const t = b / len, i = Math.floor(t); return mix(frames[wrap(i, frames.length)], frames[wrap(i + 1, frames.length)], ease((frac(t) - (1 - snap)) / snap)); };
 
+/** a move that turns to face the other way every `every` beats, swinging round over half a beat */
+const turning = (move, every) => (b) => {
+  const p = move(b), side = (t) => (wrap(Math.floor(t / every), 2) ? mirror(p) : p), into = wrap(b, every);
+  return into < 0.5 ? mix(side(b - every / 2), side(b), ease(into / 0.5)) : side(b);
+};
+
 // Brazilian funk footwork, one position every half beat: heel kicks, crossed feet, knees in and out, back kicks.
 const HEEL = pose({ hx: -9, hy: -97, lean: -0.07, tilt: -0.12, flx: -12, frx: 52, fry: -9, tr: -0.8, alx: -62, aly: 14, arx: 16, ary: 30, mouth: 1 });
 const CROSS = pose({ hy: -99, flx: 13, frx: -13, tl: 0.7, alx: -16, aly: 24, arx: 16, ary: 24 });
@@ -129,23 +135,51 @@ const gangnam = (b) => {
 // ---------- the Caramell dance and friends ----------
 /** the eyes: open for a while, then squeezed shut with joy */
 const glee = (b) => (wrap(b, 16) >= 8 && wrap(b, 16) < 12 ? 1 : 0);
-/** bunny ears: both hands on top of the head, the palms opening on the beat and closing between, hips swinging from side to side on the spot */
-const bunny = (b) => {
-  const s = pop(Math.cos(Math.PI * b));
-  return pose({ hx: 14 * s, hy: -100 + 6 * hit(b), lean: -0.11 * s, tilt: 0.16 * s, flx: -15, frx: 15, tr: 0.5 * Math.max(0, s), tl: 0.5 * Math.max(0, -s),
-    cl: 1, cr: 1, long: 0.95, flick: 1 - hit(b), happy: glee(b), mouth: wrap(b, 8) < 6 ? 1 : 0.2 });
+// Measured off the Caramelldansen video, in tenths of a beat from the beat: where the hips are (the side changes every beat) and
+// how low the body is. The hips are thrown across just before the beat, rest there and drift back; the body drops as they land.
+const SWAY = [0.8, 1, 0.95, 0.8, 0.65, 0.5, 0.35, 0.2, 0.05, -0.35];
+const DIP = [0.8, 1, 0.9, 0.6, 0.3, 0.2, 0.05, 0, 0, 0.3];
+const tenths = (table, b, after) => { const u = frac(b) * 10, i = Math.min(9, Math.floor(u)), next = i < 9 ? table[i + 1] : after; return table[i] + (next - table[i]) * (u - i); };
+/** how far down the bounce is at this beat: 0 standing tall, 1 at the bottom (the party stage and the camera follow it too) */
+export const bounceOf = (b) => tenths(DIP, b, DIP[0]);
+const swayOf = (b) => (wrap(Math.floor(b), 2) ? -1 : 1) * tenths(SWAY, b, -SWAY[0]);
+/** moves one after another, each for its beats, sliding from one into the next */
+const medley = (parts) => {
+  const total = parts.reduce((n, [, beats]) => n + beats, 0);
+  return (b) => {
+    let t = wrap(b, total), i = 0;
+    while (t >= parts[i][1]) t -= parts[i++][1];
+    const here = parts[i][0](b);
+    return t < 0.5 ? mix(parts[wrap(i - 1, parts.length)][0](b), here, ease(t / 0.5)) : here;
+  };
 };
-// clap at one side, throw the arms open, clap at the other side, hips going the other way
-const CLAP = pose({ hx: -11, hy: -98, lean: 0.09, tilt: 0.1, flx: -22, frx: 22, tl: 0.5, alx: 44, aly: 16, arx: 62, ary: 8, ul: 0, ol: 1, or: 1, mouth: 1 });
-const FLING = pose({ hy: -103, flx: -22, frx: 22, alx: -80, aly: 6, arx: 80, ary: 6, ol: 1, or: 1, long: 0.1, zl: 0.6, zr: 0.6, mouth: 1 });
-const CLAPS = [CLAP, FLING, mirror(CLAP), FLING];
-const clapFling = (b) => { const p = keys(CLAPS, 0.5, b, 0.7); p.hy += 5 * hit(2 * b); p.happy = wrap(b, 8) < 4 ? 1 : 0; return p; };
-/** skipping sideways, four beats each way, the arms flailing low */
+
+/** bunny ears: elbows wide, hands on top of the head folding with every bounce, hips thrown from side to side on the spot */
+const bunny = (b) => {
+  const x = swayOf(b), d = bounceOf(b), knee = x > 0 ? -1 : 1;
+  return pose({ hx: 22 * x, hy: -108 + 17 * d, lean: -0.3 * x, tilt: 0.19 * x, flx: -11, frx: 11, kl: knee, kr: knee,
+    cl: 1, cr: 1, long: 0.95, flick: d, happy: glee(b), mouth: wrap(b, 8) < 6 ? 1 : 0.5 });
+};
+// sweep and clap: on one beat an arm is thrown out to the side while the other lies across the chest, on the next the hands
+// clap together by the other hip
+const SWEEP = pose({ flx: -17, frx: 17, alx: 12, aly: 18, arx: 82, ary: 32, ol: 1, or: 1, long: 0.12, mouth: 1 });
+const CLAP = pose({ flx: -17, frx: 17, alx: -36, aly: 44, arx: -25, ary: 43, ur: 0, ol: 1, or: 1, long: 0.15, mouth: 1 });
+const APART = pose({ flx: -17, frx: 17, alx: -42, aly: 36, arx: 42, ary: 36, ol: 1, or: 1, mouth: 1 });
+const CLAPS = [SWEEP, SWEEP, CLAP, APART];
+const clapFling = turning((b) => {
+  const x = swayOf(b), knee = x > 0 ? -1 : 1;
+  return { ...keys(CLAPS, 0.5, b, 0.6), hx: 15 * x, hy: -106 + 14 * bounceOf(b), lean: -0.2 * x, tilt: 0.14 * x, kl: knee, kr: knee, happy: wrap(b, 8) < 4 ? 1 : 0 };
+}, 8);
+// skipping: a leg is flicked out to the side, drawn in, set out again, then the other leg takes over; the arms swing out wide
+// on every other beat
+const FLICK = pose({ flx: -54, fly: -22, tl: 0.8, frx: 13 });
+const DRAW_IN = pose({ flx: -14, fly: -24, tl: 1, frx: 13 });
+const SHUT = pose({ flx: -8, frx: 8 });
+const SET_OUT = pose({ flx: -34, fly: -12, tl: 0.5, frx: 10 });
+const SKIP = [FLICK, DRAW_IN, SHUT, SET_OUT, mirror(FLICK), mirror(DRAW_IN), mirror(SHUT), mirror(SET_OUT)];
 const flail = (b) => {
-  const q = wrap(b + 2, 8), right = q < 4, step = Math.sin(Math.PI * frac(b)), left = wrap(Math.floor(b), 2) === 0;
-  const a = Math.sin(TAU * b), c = Math.sin(TAU * b - 1.4);
-  return pose({ dx: right ? -48 + 24 * q : 48 - 24 * (q - 4), hx: 6 * swing(b), hy: -100 + 7 * hit(b), tilt: 0.12 * swing(b), flx: -17, fly: left ? -17 * step : 0, tl: left ? step : 0,
-    frx: 17, fry: left ? 0 : -17 * step, tr: left ? 0 : step, alx: -70 + 14 * c, aly: 24 + 36 * a, arx: 70 + 14 * a, ary: 24 + 36 * c, ol: 1, or: 1, long: 0.1, happy: glee(b + 8), mouth: 1 });
+  const legs = keys(SKIP, 0.5, b, 0.75), x = Math.cos((Math.PI * b) / 2), wide = (1 - Math.cos(Math.PI * b)) / 2, out = 36 + 46 * wide, up = 52 - 28 * wide;
+  return { ...legs, dx: 24 * x, hx: 7 * x, hy: -105 + 12 * bounceOf(b), lean: 0.09 * x, tilt: 0.1 * x, alx: -out, aly: up, arx: out, ary: up, ol: 1, or: 1, long: 0.12, happy: glee(b + 8), mouth: 1 };
 };
 /** a hand shading the eyes, looking one way and then the other, the other hand on the hip */
 const peek = (b) => {
@@ -158,10 +192,28 @@ const hips = (b) => {
   return pose({ hx: 15 * s, hy: -102 + 4 * hit(b), lean: -0.1 * s, tilt: 0.14 * s, flx: -19, frx: 19, alx: -24, aly: 40, arx: 24, ary: 40, tr: 0.4 * Math.max(0, s), tl: 0.4 * Math.max(0, -s), happy: glee(b + 6), mouth: 0.4 });
 };
 /** the three together, the way the dance goes: ears for sixteen beats, eight of claps, eight of skipping */
-const routine = (b) => {
-  const t = wrap(b, 32), parts = [[bunny, 0], [clapFling, 16], [flail, 24]], i = t < 16 ? 0 : t < 24 ? 1 : 2, [move, from] = parts[i], into = t - from, here = move(b);
-  return into < 0.5 ? mix(parts[wrap(i - 1, 3)][0](b), here, ease(into / 0.5)) : here;
-};
+const routine = medley([[bunny, 16], [clapFling, 8], [flail, 8]]);
+
+// ---------- Mr. Bean ----------
+// "Boombastic" on the street in Mr. Bean's Holiday. The train: side on with the knees bent, both arms shoving forward like the
+// rods of a locomotive and hauling back, one push every two beats.
+const PUSH = pose({ face: -0.85, hx: 3, hy: -95, lean: -0.05, tilt: 0.04, flx: -14, frx: 14, kl: -1, kr: -1, ul: 1, ur: 1, alx: -100, aly: 12, arx: -82, ary: 34, ol: 1, or: 1, long: 0.45, mouth: 0.3 });
+const PULL = pose({ face: -0.85, hx: -9, hy: -90, lean: 0.17, tilt: -0.12, flx: -14, frx: 14, kl: -1, kr: -1, ul: 1, ur: 1, alx: -10, aly: 24, arx: 40, ary: 30, mouth: 0.9 });
+const TRAIN = [PUSH, PUSH, PULL, PULL];
+const beanTrain = turning((b) => {
+  const k = keys(TRAIN, 0.5, b, 0.7), lift = wrap(Math.floor(b), 4) === 3 ? Math.sin(Math.PI * frac(b)) : 0;
+  return { ...k, hy: k.hy + 6 * bounceOf(b), fly: -16 * lift, tl: 0.7 * lift };
+}, 8);
+// the strut: leaning back, one leg poked out in front on its heel, then drawn up with the knee high
+const POKE = pose({ face: -0.7, hx: 9, hy: -96, lean: 0.2, tilt: -0.14, flx: -64, tl: -1, frx: 12, kl: -1, kr: -1, ul: 1, ur: 1, alx: -22, aly: 50, arx: -6, ary: 54, mouth: 0.4 });
+const TUCK = pose({ face: -0.7, hx: 6, hy: -94, lean: 0.12, tilt: -0.05, flx: -34, fly: -34, tl: 0.9, frx: 12, kl: -1, kr: -1, ul: 1, ur: 1, alx: -26, aly: 46, arx: -10, ary: 50, mouth: 0.8 });
+const STRUT = [POKE, POKE, TUCK, TUCK];
+const beanStrut = turning((b) => { const p = keys(STRUT, 0.5, b, 0.7); p.hy += 6 * bounceOf(b); return p; }, 8);
+// arms out like wings, tipping from side to side over crossing feet
+const WING = pose({ hx: -6, hy: -99, lean: 0.13, tilt: -0.1, flx: 6, frx: 30, tl: 0.6, alx: -86, aly: 40, arx: 78, ary: -42, ol: 1, or: 1, long: 0.35, mouth: 0.5 });
+const WINGS = [WING, mirror(WING)];
+const beanWings = (b) => { const p = keys(WINGS, 1, b, 0.7); p.hy += 8 * bounceOf(b); p.dx = 26 * swing(b, 8); return p; };
+const beanDance = medley([[beanTrain, 16], [beanStrut, 8], [beanWings, 8]]);
 
 // ---------- baby shark ----------
 /** small jaws: one hand above the other, opening between the beats and snapping shut on them */
@@ -312,6 +364,10 @@ const BANK = {
   hopakjump: hopakJump,
   gangnam,
   caramell: routine,
+  bean: beanDance,
+  beantrain: beanTrain,
+  beanstrut: beanStrut,
+  beanwings: beanWings,
   bunny,
   clapfling: clapFling,
   flail,
@@ -321,7 +377,7 @@ const BANK = {
   buildup: (b) => { const round = BUILD_BEATS + HIT_BEATS; return buildUp(BUILD_BEATS - wrap(b, round), BUILD_BEATS, b, DROPS[wrap(Math.floor(b / round), DROPS.length)])[1]; },
 };
 
-export const MOVES = [['caramell', 'Caramell dance (all three)'], ['bunny', 'Bunny ears'], ['clapfling', 'Clap and fling'], ['flail', 'Skip and flail'], ['peek', 'Peek'], ['hips', 'Hands on hips'], ['ombrinho', 'Ombrinho'], ['ombrinho2', 'Ombrinho double'], ['ombroroll', 'Ombrinho roll'], ['ombrolow', 'Ombrinho low'], ['ombrostep', 'Ombrinho slide'], ['buildup', 'Build-up and drop'], ['passinho', 'Passinho (Brazil phonk)'], ['cwalk', 'C-walk'], ['gangnam', 'Gangnam style'], ['hopak', 'Hopak squat kicks'], ['hopakheel', 'Hopak heel taps'], ['hopakjump', 'Hopak split jump'], ['moonwalk', 'Moonwalk'], ['trump', 'Trump dance'], ['runningman', 'Running man'], ['handsup', 'Hands up'], ['pump', 'Fist pump'], ['pump2', 'Fist pump (two hands)'],
+export const MOVES = [['caramell', 'Caramell dance (all three)'], ['bunny', 'Bunny ears'], ['clapfling', 'Clap and fling'], ['flail', 'Skip and flail'], ['peek', 'Peek'], ['hips', 'Hands on hips'], ['bean', 'Mr. Bean (whole dance)'], ['beantrain', 'Mr. Bean: the train'], ['beanstrut', 'Mr. Bean: leg strut'], ['beanwings', 'Mr. Bean: wings'], ['ombrinho', 'Ombrinho'], ['ombrinho2', 'Ombrinho double'], ['ombroroll', 'Ombrinho roll'], ['ombrolow', 'Ombrinho low'], ['ombrostep', 'Ombrinho slide'], ['buildup', 'Build-up and drop'], ['passinho', 'Passinho (Brazil phonk)'], ['cwalk', 'C-walk'], ['gangnam', 'Gangnam style'], ['hopak', 'Hopak squat kicks'], ['hopakheel', 'Hopak heel taps'], ['hopakjump', 'Hopak split jump'], ['moonwalk', 'Moonwalk'], ['trump', 'Trump dance'], ['runningman', 'Running man'], ['handsup', 'Hands up'], ['pump', 'Fist pump'], ['pump2', 'Fist pump (two hands)'],
   ['pumpsmall', 'Fist pump, small'], ['pump2small', 'Two-hand pump, small'], ['point', 'Disco point'], ['bounce', 'Bounce'], ['fan', 'Hand fan'], ['piano', 'Air piano'], ['lean', 'Shoulder lean'], ['snap', 'Finger snaps'], ['step', 'Side step'], ['wave', 'Arm wave'], ['sway', 'Sway'],
   ['headnod', 'Head side to side'], ['headphones', 'Headphone vibe'], ['twirl', 'Twirl'], ['jump', 'Jump'], ['babyshark', 'Baby shark']];
 /** what Auto dances, in order, in each kind of part: d = drop, m = melodic, c = intro, break and outro */
@@ -331,7 +387,7 @@ export const AUTO = {
   c: ['headnod', 'hips', 'sway', 'peek', 'headphones', 'wave'],
 };
 /** showpieces that wear out quickly: Auto brings in two of these kinds per song, once each (one of a group's moves) */
-export const SPECIALS = [['gangnam'], ['cwalk'], ['moonwalk'], ['trump'], ['hopak', 'hopakheel', 'hopakjump']];
+export const SPECIALS = [['beantrain'], ['gangnam'], ['cwalk'], ['moonwalk'], ['trump'], ['hopak', 'hopakheel', 'hopakjump']];
 
 /** the pose of `move` at beat position b */
 export const poseOf = (move, b) => (BANK[move] || BANK.bounce)(b);
