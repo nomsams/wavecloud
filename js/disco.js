@@ -1,13 +1,14 @@
 // Disco mode: a live FFT (Web Audio AnalyserNode) drives the lights.
 //  * the low band (kick) is tracked for onsets; a tempo tracker estimates the BPM from the kick envelope and keeps a
 //    beat clock, so the kick blinks on the beat even when a hit is weak
-//  * the spectrum becomes segmented LED bars standing on a glowing floor, with a reflection: bass in the theme accent,
-//    everything above in full colour, a springy gravity fall, floating peak caps, and the whole stack bounces on the kick
+//  * the spectrum becomes bars with a springy gravity fall and floating peak caps that bounce on the kick; their look,
+//    place and colours are chosen in js/bars.js
 //  * melodic hits in the high bands throw sparkles
 import { fit, getAccent } from './waveform.js';
 import { clamp } from './util.js';
+import { drawBars } from './bars.js';
 
-const F_MIN = 38, F_MAX = 14000, ROWS = 20;
+const F_MIN = 38, F_MAX = 14000;
 
 export class DiscoEngine {
   constructor() {
@@ -179,22 +180,23 @@ export class DiscoEngine {
   }
 }
 
-/** Draw the lights onto a canvas that covers the whole player (it sits between the artwork and the controls). */
-export function drawDisco(canvas, eng, now) {
+/** Draw the lights onto a canvas that covers the whole player (it sits between the artwork and the controls).
+ *  `look`: {style, place, colours, full, top, bottom}, `top` and `bottom` bounding the free part of the screen in CSS pixels */
+export function drawDisco(canvas, eng, now, look = {}) {
   const f = fit(canvas);
   if (!f) return;
   const { w, h, dpr } = f;
   eng.setBands(clamp(Math.round(w / dpr / 10), 28, 72));
   const g = canvas.getContext('2d');
   g.clearRect(0, 0, w, h);
-  const [ar, ag, ab] = getAccent(), t = now / 1000, k = eng.kick, ks = eng.kickSharp, N = eng.N;
+  const [ar, ag, ab] = getAccent(), t = now / 1000, k = eng.kick, ks = eng.kickSharp;
   const acc = (a) => `rgba(${ar},${ag},${ab},${a})`;
 
   // kick: soft screen flash (capped, so it never strobes hard) and a burst + ring from the centre
   const flash = 0.1 * ks;
   if (flash > 0.004) { g.fillStyle = acc(flash.toFixed(3)); g.fillRect(0, 0, w, h); }
   if (eng.melodyFlash > 0.05) { g.fillStyle = `rgba(255,255,255,${(0.06 * eng.melodyFlash).toFixed(3)})`; g.fillRect(0, 0, w, h); }
-  const cx = w / 2, base = h * 0.5, maxH = h * 0.35;
+  const cx = w / 2;
   if (k > 0.02) {
     const rad = h * (0.16 + 0.34 * k), cy0 = h * 0.4, grad = g.createRadialGradient(cx, cy0, 0, cx, cy0, rad);
     grad.addColorStop(0, acc((0.4 * k).toFixed(3))); grad.addColorStop(1, acc(0));
@@ -207,56 +209,28 @@ export function drawDisco(canvas, eng, now) {
   }
 
   // ---- bars ----
-  const pitch = w / N, bw = Math.max(2, pitch * 0.74), segH = maxH / ROWS, gap = Math.max(1.5, segH * 0.16), bounce = 1 + 0.1 * ks;
-  const colors = Array.from({ length: N }, (_, i) => (i < eng.bassBands ? [ar, ag, ab] : hsl2rgb(eng.hue(i, t), 0.95, 0.58)));
   g.globalCompositeOperation = 'lighter';
+  const top = (look.top ?? h * 0.14 / dpr) * dpr, bottom = (look.bottom ?? h * 0.55 / dpr) * dpr;
+  const floorAt = !look.place || look.place === 'middle' ? h * 0.5 : look.place === 'bottom' && !look.full ? bottom - 6 * dpr : null;
+  if (floorAt != null) {                                  // a glowing horizon that flashes on the kick, and a pool of accent light
+    const line = g.createLinearGradient(0, 0, w, 0);
+    line.addColorStop(0, acc(0)); line.addColorStop(0.5, acc((0.35 + 0.55 * k).toFixed(3))); line.addColorStop(1, acc(0));
+    g.fillStyle = line; g.fillRect(0, floorAt - dpr, w, 2 * dpr);
+    const R = w * 0.6;
+    g.save(); g.translate(cx, floorAt); g.scale(1, 0.28);
+    const pool = g.createRadialGradient(0, 0, 0, 0, 0, R);
+    pool.addColorStop(0, acc((0.12 + 0.3 * ks).toFixed(3))); pool.addColorStop(1, acc(0));
+    g.fillStyle = pool; g.fillRect(-R, -R, R * 2, R * 2); g.restore();
+  }
+  const plan = drawBars(g, eng, { style: look.style, place: look.place, colours: look.colours, accent: [ar, ag, ab], t, w, h, top, bottom, full: !!look.full, dpr });
 
-  // floor: a glowing horizon that flashes on the kick, and a pool of accent light
-  const floor = g.createLinearGradient(0, 0, w, 0);
-  floor.addColorStop(0, acc(0)); floor.addColorStop(0.5, acc((0.35 + 0.55 * k).toFixed(3))); floor.addColorStop(1, acc(0));
-  g.fillStyle = floor; g.fillRect(0, base - dpr, w, 2 * dpr);
-  const R = w * 0.6;
-  g.save(); g.translate(cx, base); g.scale(1, 0.28);
-  const pool = g.createRadialGradient(0, 0, 0, 0, 0, R);
-  pool.addColorStop(0, acc((0.12 + 0.3 * ks).toFixed(3))); pool.addColorStop(1, acc(0));
-  g.fillStyle = pool; g.fillRect(-R, -R, R * 2, R * 2); g.restore();
-
-  const barsPass = (flip, alphaMul, heightMul) => {
-    g.save();
-    g.translate(0, base); g.scale(1, flip * heightMul);
-    for (let i = 0; i < N; i++) {
-      const lvl = Math.min(1, eng.bands[i] * bounce), x = i * pitch + (pitch - bw) / 2;
-      const [r, gg, b] = colors[i];
-      const lit = lvl * ROWS, full = Math.floor(lit), part = lit - full, capRow = Math.min(ROWS - 1, Math.floor(eng.cap[i] * ROWS));
-      // soft glow column behind the bar
-      if (lvl > 0.05) {
-        const gl = g.createLinearGradient(0, 0, 0, -lvl * maxH);
-        gl.addColorStop(0, `rgba(${r | 0},${gg | 0},${b | 0},${(0.0 * alphaMul).toFixed(3)})`); gl.addColorStop(1, `rgba(${r | 0},${gg | 0},${b | 0},${(0.22 * alphaMul).toFixed(3)})`);
-        g.fillStyle = gl; g.fillRect(x - pitch * 0.45, -lvl * maxH, bw + pitch * 0.9, lvl * maxH);
-      }
-      for (let row = 0; row < ROWS; row++) {
-        const y = -(row + 1) * segH + gap / 2;
-        let a, fill;
-        if (row < full) { a = 0.55 + 0.4 * (row / ROWS); fill = 0; }
-        else if (row === full && part > 0.15) { a = 0.55 * part + 0.1; fill = 0; }
-        else if (row === capRow && eng.cap[i] > lvl + 0.04) { a = 0.95; fill = 1; }
-        else { a = 0.028; fill = 0; }
-        if (a < 0.03 && alphaMul < 0.5) continue;                                  // skip the ghost grid in the reflection
-        const hot = row === full - 1 && row >= 0 && lvl > 0.1;                      // brightest tip of the bar
-        g.fillStyle = fill || hot ? `rgba(${Math.min(255, r + 120) | 0},${Math.min(255, gg + 120) | 0},${Math.min(255, b + 120) | 0},${(a * alphaMul).toFixed(3)})` : `rgba(${r | 0},${gg | 0},${b | 0},${(a * alphaMul).toFixed(3)})`;
-        g.fillRect(x, y, bw, segH - gap);
-      }
-    }
-    g.restore();
-  };
-  barsPass(1, 1, 1);
-  barsPass(-1, 0.22, 0.34);                                                         // reflection on the floor
-
-  // sparkles for melodic hits: they pop above the bar that triggered them
+  // sparkles for melodic hits: they pop beyond the end of the bar that triggered them
+  const bars = plan.runs[0].bars;
   for (const s of eng.sparkles) {
     const a = (t - s.t) / s.life;
     if (a >= 1) continue;
-    const x = (s.x + s.drift * a) * w, y = base - Math.min(1, s.level) * maxH - h * 0.03 - a * h * 0.07, r = s.size * dpr * (1 - a * 0.5);
+    const bar = bars[Math.min(bars.length - 1, Math.floor(s.x * bars.length))], far = Math.min(1, s.level) * bar.len + h * (0.03 + 0.07 * a);
+    const x = bar.x + bar.dx * far + (bar.dy ? s.drift * a * w : 0), y = bar.y + bar.dy * far + (bar.dx ? s.drift * a * w : 0), r = s.size * dpr * (1 - a * 0.5);
     g.fillStyle = `hsla(${s.hue.toFixed(0)} 100% 65% / ${(0.35 * (1 - a)).toFixed(3)})`;
     g.beginPath(); g.arc(x, y, r * 2.6, 0, Math.PI * 2); g.fill();
     g.fillStyle = `hsla(${s.hue.toFixed(0)} 100% 85% / ${(1 - a).toFixed(3)})`;
@@ -265,11 +239,4 @@ export function drawDisco(canvas, eng, now) {
     g.beginPath(); g.moveTo(x - r * 2, y); g.lineTo(x + r * 2, y); g.moveTo(x, y - r * 2); g.lineTo(x, y + r * 2); g.stroke();
   }
   g.globalCompositeOperation = 'source-over';
-}
-
-function hsl2rgb(hh, s, l) {
-  hh = ((hh % 360) + 360) % 360 / 360;
-  const q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
-  const c = (tt) => { tt = (tt + 1) % 1; return Math.round(255 * (tt < 1 / 6 ? p + (q - p) * 6 * tt : tt < 0.5 ? q : tt < 2 / 3 ? p + (q - p) * (2 / 3 - tt) * 6 : p)); };
-  return [c(hh + 1 / 3), c(hh), c(hh - 1 / 3)];
 }

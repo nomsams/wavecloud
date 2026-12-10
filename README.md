@@ -174,8 +174,9 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
   brings them back. Disco and Spectrogram also fade into it after 10 seconds without a touch while a song plays (*Settings → Full screen
   when idle*). On iPhone, which has no browser full screen, the page does it alone.
 - **Disco mode** (the *Disco* tab, or `D`): a live FFT of the output drives the lights. The kick blinks (screen flash,
-  burst, ring) on the song's precomputed beat grid, segmented LED bars (40-70, scaled to the screen) stand on a glowing floor with a reflection, fall with gravity, keep
-  floating peak caps and bounce on the kick; bass bars use the theme colour, everything higher is full colour,
+  burst, ring) on the song's precomputed beat grid, and the frequency bars fall with gravity, keep floating peak caps and bounce on the
+  kick. The *Bars* button chooses their style (LED, neon tubes, neon wave, lasers), place (middle, bottom, sides, top and bottom, ring)
+  and colours (mixed: bass in the theme colour, the rest full colour; theme; synthwave), see `js/bars.js`;
   and melodic hits throw sparkles. Flashes are capped (soft, ≤ 3 per second at 180 BPM), but skip it if you are sensitive
   to flashing light.
 - **Precomputed, so phones stay light**: `node tools/build-manifest.mjs` analyses every song once (waveform peaks,

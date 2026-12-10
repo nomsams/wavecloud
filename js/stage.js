@@ -6,6 +6,7 @@
 import { Prefs } from './store.js';
 import { artReady, drawBackdrop, drawWindowWave, drawWindowSpectro, getAccent } from './waveform.js';
 import { DiscoEngine, drawDisco } from './disco.js';
+import { BAR_STYLES, BAR_PLACES, BAR_COLOURS } from './bars.js';
 import { Dancer } from './dancer.js';
 import { clamp, toast } from './util.js';
 
@@ -54,7 +55,38 @@ export class SheetStage {
     loader.addEventListener('peaks', (e) => { if (this.track && e.detail.track.id === this.track.id) this.refresh(); });
     loader.addEventListener('progress', (e) => { if (this.track && e.detail.track.id === this.track.id && this.msg.classList.contains('on')) this.updateMsg(); });
     this.dancer = document.getElementById('discoDance') ? new Dancer({ stage: this, player, onChange: () => this.onChange() }) : null;
+    this.buildBars();
     this.syncTabs();
+  }
+
+  // ---------- the frequency bars: how they look and where they stand ----------
+  buildBars() {
+    const panel = this.barsPanel = document.getElementById('barsPanel');
+    const rows = [['barStyle', 'Style', BAR_STYLES], ['barPlace', 'Place', BAR_PLACES], ['barColor', 'Colours', BAR_COLOURS]];
+    panel.innerHTML = rows.map(([key, label, list]) => `<div class="bars-row" role="group" aria-label="${label}"><span>${label}</span>${list.map(([v, name]) => `<button data-key="${key}" data-v="${v}">${name}</button>`).join('')}</div>`).join('');
+    document.getElementById('discoBars').addEventListener('click', () => { panel.hidden = !panel.hidden; if (this.dancer) this.dancer.panel.hidden = true; });
+    document.getElementById('discoDanceSet')?.addEventListener('click', () => { panel.hidden = true; });
+    panel.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-key]');
+      if (!b) return;
+      Prefs.set(b.dataset.key, b.dataset.v);
+      this.syncBars(); this.onChange();
+    });
+    this.syncBars();
+  }
+  syncBars() {
+    for (const b of this.barsPanel.querySelectorAll('[data-key]')) { const on = Prefs.get(b.dataset.key) === b.dataset.v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
+    // anything but the original look is drawn in front of the party stage, where it can be seen
+    this.sheetEl.classList.toggle('bars-front', Prefs.get('barStyle') !== 'led' || Prefs.get('barPlace') !== 'middle');
+  }
+  /** what drawDisco needs: the choice, and which part of the screen the controls leave free */
+  barLook(now) {
+    const full = this.sheetEl.classList.contains('immersive');
+    if (!this.free || this.free.full !== full || now - this.free.at > 250) {
+      const box = this.sheetEl.getBoundingClientRect(), edge = (q, side) => this.sheetEl.querySelector(q).getBoundingClientRect()[side] - box.top;
+      this.free = { at: now, full, top: full ? 0 : edge('.disco-btns', 'bottom'), bottom: full ? box.height : edge('.sheet-info', 'top') };
+    }
+    return { ...this.free, style: Prefs.get('barStyle'), place: Prefs.get('barPlace'), colours: Prefs.get('barColor') };
   }
 
   get mode() { const m = Prefs.get('stage'); return m === 'spec' || m === 'disco' || m === 'dj' ? m : 'wave'; }
@@ -70,6 +102,7 @@ export class SheetStage {
     this.sheetEl.classList.toggle('dj', this.mode === 'dj');
     if (this.linkBtn) this.syncLink();
     this.dancer?.sync();
+    if (this.mode !== 'disco') this.barsPanel.hidden = true;
   }
 
   setMode(m) {
@@ -256,7 +289,7 @@ export class SheetStage {
         this._onset = this.disco.lastOnset;
         if (this.player.playing && Prefs.get('haptic') !== false) { try { navigator.vibrate?.(16); } catch { /* ignore */ } }
       }
-      drawDisco(this.discoCanvas, this.disco, now);
+      drawDisco(this.discoCanvas, this.disco, now, this.barLook(now));
       this.dancer?.draw(now);
       const txt = this.disco.bpm ? `${Math.round(this.disco.bpm)} BPM` : '';
       if (txt !== this.bpmText) { this.bpmText = txt; this.bpmEl.textContent = txt; }

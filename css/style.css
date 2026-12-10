@@ -336,6 +336,11 @@ body.is-playing .bass-btn.on .ic { animation: thump .45s ease-in-out infinite al
 .dancer-panel select, .dancer-panel input[type=number], .dancer-panel input[type=range] { width: 160px; accent-color: var(--accent); }
 .dancer-panel select, .dancer-panel input[type=number] { background: #1c1c20; color: #fff; border: 1px solid rgba(255, 255, 255, .25); border-radius: 8px; padding: 4px 6px; }
 .dancer-panel input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); }
+.bars-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.bars-row span { width: 100%; color: rgba(255, 255, 255, .6); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
+.bars-row button { border: 1px solid rgba(255, 255, 255, .3); background: transparent; color: #fff; border-radius: 999px; padding: 6px 11px; font-size: 12px; font-weight: 700; }
+.bars-row button.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.sheet.bars-front .sheet-disco { z-index: 1; }
 .dancer-acts { display: flex; flex-wrap: wrap; gap: 6px; }
 .dancer-acts button { border: 1px solid rgba(255, 255, 255, .3); background: transparent; color: #fff; border-radius: 999px; padding: 5px 10px; font-size: 11px; font-weight: 700; }
 .dancer-panel small { color: rgba(255, 255, 255, .65); font-weight: 500; line-height: 1.4; }

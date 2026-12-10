@@ -2,6 +2,14 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.29.0', date: '2026-12-10', title: 'Neon bars, wherever you like them',
+    items: [
+      'A Bars button in Disco: pick a style (LED, neon tubes, neon wave, lasers), a place (middle, bottom, sides, top and bottom, a ring around the dancer) and colours (mixed, theme, synthwave).',
+      'The places follow the screen: clear of the controls normally, edge to edge in full screen.',
+      'Android bars now take the colour of the page, black under the full player, instead of orange.',
+    ],
+  },
+  {
     v: '3.28.0', date: '2026-12-10', title: 'She dances to the mood of the song',
     items: [
       'The dancer now reads each song herself, bar by bar: drop, groove, melody or quiet, from the bass, the drum hits and the level. Abibas drip no longer counts as one long melody.',

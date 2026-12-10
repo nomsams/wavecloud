@@ -306,7 +306,8 @@ export class Dancer {
     this.span = this.span ? this.span.map((v, i) => v + (want[i] - v) * k) : want;
     const [top, floor] = this.span;
     const reflect = Prefs.get('dancerReflect') !== false ? REFLECT : 0, size = Prefs.get('dancerSize') || 1;
-    const room = clamp((floor - top - 8) / (1 + reflect * 0.6), 140, full ? Math.max(140, Math.min(620, (W * 0.98) / ratio)) : 380);   // never wider than the screen
+    const ringed = Prefs.get('barPlace') === 'ring' ? Math.min(W * 0.76, H * 0.58) : 620;          // inside the ring of bars, in full screen
+    const room = clamp((floor - top - 8) / (1 + reflect * 0.6), 140, full ? Math.max(140, Math.min(620, ringed, (W * 0.98) / ratio)) : 380);   // never wider than the screen
     const h = Math.round(room * size), w = Math.round(Math.min(W * 0.98, h * ratio));
     const pos = Prefs.get('dancerPos');
     const x = pos ? pos.x * W : W / 2, y = pos ? pos.y * H : clamp(floor - h * reflect * 0.6 - (full ? (floor - top - h * 1.2) / 2 : 0), top + h * 0.8, H);

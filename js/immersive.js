@@ -22,7 +22,7 @@ export class Immersive {
   /** something is being dragged or set: leave the controls where they are */
   busy() {
     const d = this.stage.dancer;
-    return this.stage.scrubTime != null || !!d?.held || (!!d && !d.panel.hidden) || !!document.activeElement?.matches('#sheet input, #sheet select');
+    return this.stage.scrubTime != null || !!d?.held || (!!d && !d.panel.hidden) || this.stage.barsPanel?.hidden === false || !!document.activeElement?.matches('#sheet input, #sheet select');
   }
   tick() {
     if (!this.allowed()) { this.leave(); this.seen = performance.now(); return; }

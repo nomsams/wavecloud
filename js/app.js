@@ -43,7 +43,12 @@ export const THEMES = [
   ['auto', 'Match device'], ['light', 'Light'], ['dark', 'Dark'],
   ['mono', 'Black & white'], ['red', 'Red, black & white'],
 ];
-const THEME_COLOR = { light: '#ff5500', dark: '#16161a', mono: '#000000', red: '#0a0a0a' };
+/** the colour Android paints its own bars with (the status bar, and the gesture bar under an installed app): whatever is there on the
+ *  page, black under the full player, so that they never stand out */
+function syncChrome() {
+  const open = document.getElementById('sheet')?.classList.contains('open');
+  $('meta[name=theme-color]')?.setAttribute('content', open ? '#000000' : getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#0a0a0a');
+}
 
 function applyTheme() {
   if (Prefs.get('theme') === 'mono-dark') Prefs.set('theme', 'mono');   // the light B&W variant was dropped
@@ -52,8 +57,7 @@ function applyTheme() {
   else document.documentElement.setAttribute('data-theme', th);
   readColors();
   applyLogo();
-  const eff = th === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : th;
-  $('meta[name=theme-color]')?.setAttribute('content', THEME_COLOR[eff] || '#ff5500');
+  syncChrome();
   redrawAll();
 }
 /** Header logo + browser-tab icon for the chosen logo, in the colours of the current theme. */
@@ -647,6 +651,7 @@ function openSheet() {
   if (!player.track || sheet.classList.contains('open')) return;
   sheet.classList.add('open'); sheet.setAttribute('aria-hidden', 'false');
   document.body.classList.add('noscroll');
+  syncChrome();
   history.pushState({ sheet: 1 }, '', location.href);
   stage.setTrack(player.track);
   renderQueue(); schedule();
@@ -657,6 +662,7 @@ function closeSheet(fromPop = false) {
   stage.suspend();
   immersive.leave();
   document.body.classList.remove('noscroll');
+  syncChrome();
   if (!fromPop && history.state?.sheet) history.back();
 }
 addEventListener('popstate', (e) => { if (sheet.classList.contains('open') && !e.state?.sheet) closeSheet(true); });
