@@ -5,7 +5,7 @@ import { gridAt } from './gridmap.js';
 import { getAccent } from './waveform.js';
 import { clamp, toast } from './util.js';
 import { MOVES, POOLS, SLOW, SPECIALS, HIT_BEATS, DROPS, buildUp, bounceOf, poseOf, idlePose, heldPose, mix } from './dancemoves.js';
-import { readMood, fromSections, dropsOf, phrases } from './dancemood.js';
+import { readMood, fromSections, dropsOf, fallsOf, phrases } from './dancemood.js';
 import { drawDancer } from './dancerig.js';
 import { CHAN } from './dancechan.js';
 import { CLASSIC } from './dancefig.js';
@@ -15,7 +15,9 @@ import { COLS, stored, store, forget, readImage, guessRows, recolour, isOpaque, 
 const CARAMELL = ['caramell', 'bunny', 'clapfling', 'flail'];        // these bring the party stage with them
 const CHARACTERS = { anime: CHAN, classic: CLASSIC };    // a new character goes here (the shape is described in js/dancerig.js)
 const BLOCK = 8;                 // your own sheet changes row every 8 beats
-const FIG_H = 330, FIG_W = 280;  // the drawing box of the built-in dancer (feet 10 units above its bottom)
+const FIG_H = 330, FIG_W = 280;  // the box the built-in dancer is sized and placed by (feet 10 units above its bottom)
+// what she is drawn on, in the same units: pigtails, flung arms and jumps reach well past that box and must not be cut off
+const ART_W = 430, ART_UP = 400, ART_H = 416;
 const REFLECT = 0.3;             // how much of her the floor shows
 
 export class Dancer {
@@ -223,7 +225,7 @@ export class Dancer {
     if (!reading) return null;
     let seed = 7;
     for (const ch of String(t.id)) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
-    plan = this.plan = { id: t.id, rough: !detail, drive: reading.drive, drops: dropsOf(reading), list: phrases(reading, { pools: POOLS, rare: SPECIALS, seed, landed: HIT_BEATS }) };
+    plan = this.plan = { id: t.id, rough: !detail, drive: reading.drive, drops: dropsOf(reading), falls: fallsOf(reading), list: phrases(reading, { pools: POOLS, rare: SPECIALS, seed, landed: HIT_BEATS }) };
     return plan;
   }
   /** the phrase at `sec` (half a beat early counts as the next one), or null when nothing is known about the song */
@@ -248,9 +250,15 @@ export class Dancer {
     for (const d of drops) {
       const left = (d.when - at.sec) / at.P;
       if (left <= -HIT_BEATS) continue;
-      return left <= d.build && d.build >= 4 ? { left, length: d.build, when: d.when } : null;
+      return left <= d.build && d.build >= 4 ? { left, length: d.build, when: d.when, hush: d.hush } : null;
     }
     return null;
+  }
+  /** she knows the beat is about to fall away: 0 to 1 through the last two beats before it does, else null */
+  fallAt(at) {
+    const falls = (this.stage.track && this.planFor(this.stage.track)?.falls) || [];
+    const next = falls.find((when) => when > at.sec);
+    return next != null && next - at.sec < 2 * at.P ? 1 - (next - at.sec) / (2 * at.P) : null;
   }
   /** how this drop will be celebrated: drawn anew each time you come up to it, never the same twice in a row */
   landingFor({ when, left }) {
@@ -271,11 +279,12 @@ export class Dancer {
     if (pick && pick !== 'auto' && MOVES.some(([v]) => v === pick)) { this.move = pick; return poseOf(pick, b); }
     const build = this.buildAt(at), auto = build ? null : this.autoOf(at);
     const calm = SLOW.includes(auto) && at.P < 0.4 ? b / 2 : b;                     // unhurried moves take two of a fast song's beats for one
-    const [name, here] = build ? buildUp(build.left, build.length, at.b, this.landingFor(build)) : [auto, poseOf(auto, calm)];
+    const [name, here] = build ? buildUp(build.left, build.length, at.b, this.landingFor(build), build.hush) : [auto, poseOf(auto, calm)];
     if (name !== this.move) { this.from = this.lastPose; this.move = name; this.since = at.b; }
     const u = (at.b - this.since) / (SLOW.includes(name) ? 1.6 : 0.6);   // slide from where she was into the new move (the hit lands at once)
     this.lastPose = this.from && name !== 'hit' && u >= 0 && u < 1 ? mix(this.from, here, u) : here;
-    return this.lastPose;
+    const turn = build ? null : this.fallAt(at);                                     // and sends the beat off with a spin
+    return turn == null ? this.lastPose : { ...this.lastPose, sx: this.lastPose.sx * Math.cos(2 * Math.PI * turn * turn * (3 - 2 * turn)) };
   }
   /** row and frame of your sheet */
   sheetFrame() {
@@ -307,7 +316,7 @@ export class Dancer {
     const [top, floor] = this.span;
     const reflect = Prefs.get('dancerReflect') !== false ? REFLECT : 0, size = Prefs.get('dancerSize') || 1;
     const ringed = Prefs.get('barPlace') === 'ring' ? Math.min(W * 0.76, H * 0.58) : 620;          // inside the ring of bars, in full screen
-    const room = clamp((floor - top - 8) / (1 + reflect * 0.6), 140, full ? Math.max(140, Math.min(620, ringed, (W * 0.98) / ratio)) : 380);   // never wider than the screen
+    const room = clamp((floor - top - 8) / (1 + reflect * 0.6), 140, full ? Math.max(140, Math.min(620, ringed, (W * FIG_H) / 350)) : 380);   // her hair stays on the screen
     const h = Math.round(room * size), w = Math.round(Math.min(W * 0.98, h * ratio));
     const pos = Prefs.get('dancerPos');
     const x = pos ? pos.x * W : W / 2, y = pos ? pos.y * H : clamp(floor - h * reflect * 0.6 - (full ? (floor - top - h * 1.2) / 2 : 0), top + h * 0.8, H);
@@ -315,8 +324,9 @@ export class Dancer {
   }
   /** the party stage fades in when it is wanted; returns how far the camera pushes in right now */
   drawParty(now, floor) {
-    const at = this.beat(), mode = Prefs.get('dancerStage') || 'auto';
-    const wanted = at && mode !== 'off' && (mode === 'on' || (!this.sheet && CARAMELL.includes(this.move)) || this.phraseAt(at)?.mood === 'high');
+    const at = this.beat(), mode = Prefs.get('dancerStage') || 'auto', build = at && this.buildAt(at);
+    // the lights go down for a build-up and slam back on with the drop
+    const wanted = at && mode !== 'off' && (mode === 'on' || (build ? build.left <= 0 : (!this.sheet && CARAMELL.includes(this.move)) || this.phraseAt(at)?.mood === 'high'));
     this.party = clamp(this.party + (wanted ? 1 : -1) * clamp((now - this.lastDraw) / 450, 0.02, 0.34), 0, 1);
     const el = this.stageEl;
     el.style.opacity = this.party.toFixed(2);
@@ -348,7 +358,8 @@ export class Dancer {
     box.transform = `translate(${Math.round(x + travel - w / 2)}px, ${Math.round(y - feet)}px) scale(${(1 + zoom).toFixed(3)})`;
 
     // her, on her own canvas first (the floor shows the same picture upside down)
-    const buf = this.buffer, bw = Math.max(1, Math.round(w * dpr)), bh = Math.max(1, Math.round(h * dpr));
+    const unit = h / FIG_H, artW = sheet ? w : ART_W * unit, artH = sheet ? h : ART_H * unit, floorAt = sheet ? h : ART_UP * unit;
+    const buf = this.buffer, bw = Math.max(1, Math.round(artW * dpr)), bh = Math.max(1, Math.round(artH * dpr));
     if (buf.width !== bw || buf.height !== bh) { buf.width = bw; buf.height = bh; }
     const b = buf.getContext('2d');
     b.setTransform(1, 0, 0, 1, 0, 0); b.clearRect(0, 0, bw, bh);
@@ -371,15 +382,16 @@ export class Dancer {
       const dt = clamp((now - this.lastDraw) / 1000, 0, 0.1);
       const want = clamp(-pose.tilt * 1.6 - pose.hx * 0.012 + (pose.hy + 104) * 0.018 + pose.lift * 0.008, -0.6, 0.7);   // her hair follows late
       this.tail += (want - this.tail) * Math.min(1, dt * 9);
-      const k = bh / FIG_H;
-      b.setTransform(k, 0, 0, k, bw / 2, (FIG_H - 10) * k);
+      const k = bh / ART_H;
+      b.setTransform(k, 0, 0, k, bw / 2, ART_UP * k);
       drawDancer(b, CHARACTERS[this.look] || CHAN, pose, getAccent(), { ponytail: this.tail, blink: now % 3600 < 120, beat: this.beatNow });
     }
     this.lastDraw = now;
 
-    const c = this.canvas, cw = bw, ch = Math.max(1, Math.round(total * dpr));
+    const c = this.canvas, tall = floorAt + h * reflect, cw = bw, ch = Math.max(1, Math.round(tall * dpr));
     if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
-    const g = c.getContext('2d'), foot = Math.round(feet * dpr);
+    Object.assign(c.style, { left: `${(w - artW) / 2}px`, top: `${feet - floorAt}px`, width: `${artW}px`, height: `${tall}px` });
+    const g = c.getContext('2d'), foot = Math.round(floorAt * dpr);
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cw, ch);
     if (reflect) {
       g.save(); g.translate(0, foot * 2); g.scale(1, -1); g.globalAlpha = 0.34; g.drawImage(buf, 0, 0); g.restore();

@@ -284,8 +284,12 @@ const landing = (pick, after) => ({ ...(LANDINGS[pick] || leap)(after), burst: M
  * `b` the beat position, `pick` one of DROPS. Fan, then air piano, then the hands climb and stay up
  * (or the small version of the pump that is coming), and the drop is celebrated.
  */
-export function buildUp(left, length, b, pick) {
+export function buildUp(left, length, b, pick, hush = 0) {
   if (left <= 0) return ['hit', landing(pick, -left)];
+  if (left <= hush) {                                                // the music holds its breath, so she does too
+    const still = pose({ hy: -86, tilt: 0.12, alx: -24, aly: 36, arx: 24, ary: 36, happy: 1 });
+    return ['hush', left < 0.4 ? mix(still, { ...landing(pick, 0), burst: 0 }, ease(1 - left / 0.4)) : still];
+  }
   const open = length >= 32 ? 16 : length >= 16 ? 8 : 0;       // beats of fan and air piano before the hands start to climb, 8 each
   const p = 1 - left / length, from = open / length, top = 0.86;
   if (length - left < open) return open === 16 && length - left < 8 ? ['fan', fan(b)] : ['piano', piano(b)];

@@ -5,13 +5,15 @@ import { CONFIG } from './config.js';
 const PREF_KEY = 'wavecloud.prefs.v1';
 const defaults = {
   theme: 'red', themeV: 1, volume: 0.9, shuffle: false, repeat: 'off', bass: false,
-  likes: [], recent: [], saveData: false, viz: 'art', stage: 'wave', last: null, sort: 'time', tag: '', playlists: [], wake: 'off', logo: 'cloud', eq: null, haptic: true, alerts: false, seenVersion: '', dancer: false, dancerLook: '', dancerStage: 'auto', barStyle: 'led', barPlace: 'middle', barColor: 'mixed', idleFull: true, beatNudge: 0, dancerMove: 'auto', dancerSpeed: 1, dancerSize: 1, dancerReflect: true, dancerTint: true, dancerPos: null, djStyle: 'wave', djLength: 'normal', djEndless: true, taste: {},
+  likes: [], recent: [], saveData: false, viz: 'art', stage: 'wave', last: null, sort: 'time', tag: '', playlists: [], wake: 'off', logo: 'cloud', eq: null, haptic: true, alerts: false, seenVersion: '', dancer: false, dancerLook: '', dancerStage: 'auto', barStyle: 'tubes', barPlace: 'ring', barColor: 'synth', barsV: 1, idleFull: true, beatNudge: 0, dancerMove: 'auto', dancerSpeed: 1, dancerSize: 1, dancerReflect: true, dancerTint: true, dancerPos: null, djStyle: 'wave', djLength: 'normal', djEndless: true, taste: {},
 };
 let prefs = { ...defaults };
 try {
   const had = JSON.parse(localStorage.getItem(PREF_KEY) || '{}');
   // red, black and white became the default look: settings saved before that carry the old default ("Match device") without anyone having picked it
   if (had.theme === 'auto' && !had.themeV) delete had.theme;
+  // neon tubes in a ring became the standard bars: the first defaults were saved along with everything else, so they do not count as a choice
+  if (!had.barsV && had.barStyle === 'led' && had.barPlace === 'middle' && had.barColor === 'mixed') { delete had.barStyle; delete had.barPlace; delete had.barColor; }
   prefs = { ...defaults, ...had };
 } catch { /* ignore */ }
 let saveTimer, touched = false;

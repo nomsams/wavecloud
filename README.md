@@ -162,9 +162,10 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
   mood, jumps in level, how hard and how often the drums hit). A move is held for 2 to 4 bars. Drops get ombrinho, passinho, the Caramell
   moves, fist pumps and other club moves (easier ones in a laid-back song), grooves get steps and snaps, melodic and quiet parts get slow
   sways with the hands on the headphones; the showpieces (the Mr. Bean train, Gangnam style, C-walk, moonwalk, Trump dance, hopak) come
-  twice a song at most. Before a drop she builds up (hand fan, air piano, then hands rising or small fist pumps) and celebrates it with one
-  of five landings. In drops a code-drawn party
-  stage (`js/dancestage.js`) bounces behind her, and the view, artwork and lights move with it. The dance follows the sound as it is heard (the browser output delay is
+  twice a song at most. She also knows what is coming, because the whole song is read beat by beat: a drop is where bass and level return after
+  a break, she builds up for it (hand fan, air piano, then hands rising or small fist pumps), holds still if the music goes silent right
+  before it, celebrates it with one of five landings, and spins when the beat is about to fall away. In drops a code-drawn party
+  stage (`js/dancestage.js`) bounces behind her (it goes dark for a build-up), and the view, artwork and lights move with it. The dance follows the sound as it is heard (the browser output delay is
   subtracted; *Timing* under the gear button corrects the rest). Drag her; the gear button sets move, party stage, timing, speed, size and floor reflection, and loads
   your own sprite sheet (8 frames per row, one move per row, optional `.txt` with the names, e.g. FL-Chan from your FL Studio). Your sheet
   is kept in this browser only and can be recoloured to the theme, skin tones excepted (`js/dancesheet.js`). A picture of 3 × 2 poses
@@ -175,8 +176,9 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
   when idle*). On iPhone, which has no browser full screen, the page does it alone.
 - **Disco mode** (the *Disco* tab, or `D`): a live FFT of the output drives the lights. The kick blinks (screen flash,
   burst, ring) on the song's precomputed beat grid, and the frequency bars fall with gravity, keep floating peak caps and bounce on the
-  kick. The *Bars* button chooses their style (LED, neon tubes, neon wave, lasers), place (middle, bottom, sides, top and bottom, ring)
-  and colours (mixed: bass in the theme colour, the rest full colour; theme; synthwave), see `js/bars.js`;
+  kick. The *Bars* button chooses their style (LED, neon tubes, neon wave, liquid blob, lasers), place (middle, bottom, sides, top and bottom,
+  ring) and colours (mixed: bass in the theme colour, the rest full colour; theme; synthwave); neon tubes in a synthwave ring are the
+  standard, see `js/bars.js`;
   and melodic hits throw sparkles. Flashes are capped (soft, ≤ 3 per second at 180 BPM), but skip it if you are sensitive
   to flashing light.
 - **Precomputed, so phones stay light**: `node tools/build-manifest.mjs` analyses every song once (waveform peaks,

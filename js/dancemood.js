@@ -10,6 +10,7 @@
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 const top = (list, share = 0.9) => [...list].sort((a, b) => a - b)[Math.floor((list.length - 1) * share)] || 1;
 const mean = (list) => (list.length ? list.reduce((a, b) => a + b, 0) / list.length : 0);
+const between = (list, a, z) => mean(list.slice(Math.max(0, a), Math.max(0, z)));
 
 /** the sudden rises in bass and highs (kicks, snares, hats): [column, size] of each, at least 90 ms apart */
 function hits({ data, cols }) {
@@ -45,7 +46,8 @@ function stretches(moods) {
 /**
  * @param detail {perSec, cols, data}
  * @param grid   {start, P}: where the first bar begins and how long a beat is, in seconds
- * @returns {{start, bar, segs: [{from, to, mood}], drive}} `drive` 0 (laid back) to 1 (restless): how the whole song wants to be danced
+ * @returns {{start, bar, segs: [{from, to, mood}], drive, beats}} `drive` 0 (laid back) to 1 (restless): how the whole song wants to be
+ *          danced; `beats` {bass, level}: every beat of the song, so that she can see what is coming
  */
 export function readMood(detail, { start, P }, duration) {
   const bar = 4 * P, ps = detail.perSec, count = Math.floor((duration - start) / bar);
@@ -72,7 +74,13 @@ export function readMood(detail, { start, P }, duration) {
     if (p >= 0.45 && (b >= 0.4 || l >= 0.8)) return 'groove';
     return 'melody';
   });
-  const segs = stretches(moods);
+  const segs = stretches(moods), beats = { bass: [], level: [] };
+  for (let k = 0; k < count * 4; k++) {
+    const a = clamp(Math.round((start + k * P) * ps), 0, detail.cols - 1), z = clamp(Math.round((start + (k + 1) * P) * ps), a + 1, detail.cols);
+    let pk = 0, lo = 0;
+    for (let c = a; c < z; c++) { pk += detail.data[c * 4]; lo += detail.data[c * 4 + 1]; }
+    beats.level.push(pk / (z - a) / L); beats.bass.push(lo / (z - a) / B);
+  }
   // how restless is it? hits a second, how hard they hit, and how often the picture changes
   const loud = moods.map((m, n) => (m === 'quiet' ? -1 : n)).filter((n) => n >= 0);
   const rate = mean(loud.map((n) => busy[n])), hard = mean(loud.map((n) => punch[n])) / 510;
@@ -80,7 +88,7 @@ export function readMood(detail, { start, P }, duration) {
   const jumps = mean(level.slice(1).map((v, i) => Math.abs(v - level[i]) / L + Math.abs(bass[i + 1] - bass[i]) / B));
   const part = (v, from, over) => clamp((v - from) / over, 0, 1);       // scaled to dance music, so that songs really come apart
   const drive = 0.35 * part(turns, 1.8, 4) + 0.25 * part(jumps, 0.14, 0.16) + 0.2 * part(hard, 0.22, 0.14) + 0.2 * part(rate, 4.7, 1.8);
-  return { start, bar, segs, drive, stats: { rate, hard, turns, jumps } };
+  return { start, bar, segs, drive, beats, stats: { rate, hard, turns, jumps } };
 }
 
 /** the same shape from the section labels, for a song without the detail (drop, melodic, intro / break / outro) */
@@ -91,17 +99,72 @@ export function fromSections(secs, { P }, duration) {
   return { start, bar, segs, drive: 0.5 };
 }
 
-/** where the music comes crashing back: [{when, bar, build}], `when` in seconds, `build` the beats of build-up before it (8 to 32; a
- *  long calm part keeps its first half for its own moves). That calm part
- *  must really let go (2 bars without a beat, or 8 bars of anything calmer), and two drops are at least 16 bars apart. */
-export function dropsOf({ start, bar, segs }) {
+/** how much comes back at beat `k` (below zero: goes away): the two bars after it against the two before */
+const change = ({ bass, level }, k) => between(bass, k, k + 8) - between(bass, k - 8, k) + 0.5 * (between(level, k, k + 8) - between(level, k - 8, k));
+
+/** the bar lines where `score` is highest, at least 8 bars apart: [{k, score}] in beats, in song order */
+function peaksAt(n, score) {
+  const found = [];
+  for (let k = 8; k + 4 <= n; k += 4) { const s = score(k); if (s != null) found.push({ k, score: s }); }
+  found.sort((a, z) => z.score - a.score);
+  const kept = [];
+  for (const d of found) if (kept.every((o) => Math.abs(o.k - d.k) >= 32)) kept.push(d);
+  return kept.sort((a, z) => a.k - z.k);
+}
+
+/**
+ * Where the music comes crashing back: [{when, bar, build, hush}], `when` in seconds, `build` the beats of build-up before it (4 to
+ * 32; a long break keeps its first half for its own moves), `hush` the beats of near silence right before it. With the beats known,
+ * it is a place where bass and level return hard after a break of at least half a bar.
+ */
+export function dropsOf(reading) {
+  const { start, bar, beats } = reading;
+  if (!beats) return dropsByMood(reading);
+  const { bass, level } = beats, seen = {};
+  const back = peaksAt(bass.length, (k) => {
+    const jump = change(beats, k), after = between(bass, k, k + 8);
+    if (jump < 0.4 || after < 0.6 || between(level, k, k + 8) < 0.75) return null;
+    const gone = (i) => i >= 0 && bass[i] < 0.65 * after;
+    let at = k, away = 0;
+    while (at > k - 4 && at > 0 && !gone(at - 1)) at--;                // the bass may come back a little ahead of the bar line
+    while (away < at && (gone(at - 1 - away) || gone(at - 2 - away))) away++;      // one stray hit does not end the break
+    while (away > 0 && !gone(at - away)) away--;
+    if (away < 2) return null;
+    seen[k] = { at: k - at >= 2 ? at : k, away };
+    return jump + between(bass, k, k + 2) - between(bass, k - 2, k);
+  });
+  const out = [];
+  let free = 0;                                     // a build-up cannot begin before the last landing is over
+  for (const { k } of back) {
+    const { at, away } = seen[k];
+    const build = Math.min(at - free, away >= 64 ? 32 : away >= 32 ? 16 : away >= 16 ? 8 : away >= 4 ? away - (away % 4) : 4);
+    if (build < 4) continue;
+    let hush = 0;
+    while (hush < 4 && level[at - 1 - hush] < 0.4) hush++;
+    out.push({ when: start + (at / 4) * bar, bar: Math.round(at / 4), build, hush });
+    free = at + 8;
+  }
+  return out;
+}
+
+/** where the beat is about to fall away (a breakdown begins): times in seconds */
+export function fallsOf({ start, bar, beats }) {
+  if (!beats) return [];
+  return peaksAt(beats.bass.length, (k) => {
+    const jump = change(beats, k);
+    return jump <= -0.45 && between(beats.level, k - 8, k) >= 0.75 ? -jump : null;
+  }).map(({ k }) => start + (k / 4) * bar);
+}
+
+/** the same from the moods alone, for a song known only by its section labels: the calm part must really let go */
+function dropsByMood({ start, bar, segs }) {
   const out = [];
   let calm = 0, soft = 0, last = -Infinity;
   for (const s of segs) {
     const n = s.to - s.from;
     if (s.mood !== 'high') { calm += n; if (s.mood !== 'groove') soft += n; continue; }
     const beats = calm * 4, build = beats >= 64 ? 32 : beats >= 32 ? 16 : beats >= 16 ? 8 : beats;
-    if ((soft >= 2 || calm >= 8) && s.from - last >= 16) { out.push({ when: start + s.from * bar, bar: s.from, build }); last = s.from; }
+    if ((soft >= 2 || calm >= 8) && s.from - last >= 16) { out.push({ when: start + s.from * bar, bar: s.from, build, hush: 0 }); last = s.from; }
     calm = 0; soft = 0;
   }
   return out;
@@ -131,10 +194,17 @@ export function phrases(reading, { pools, rare = [], seed = 1, landed = 8 }) {
     recent.push(move); if (recent.length > 2) recent.shift();
     return move;
   };
-  for (const s of segs) {
+  const cut = segs.flatMap((s) => {
+    const edges = [s.from, ...drops.map((d) => d.bar).filter((b) => b > s.from && b < s.to), s.to];
+    return edges.slice(1).map((to, i) => ({ from: edges[i], to, mood: s.mood }));
+  });
+  for (const s of cut) {
     const hit = drops.some((d) => d.bar === s.from), skip = hit ? Math.min(s.to - s.from, Math.round(landed / 4)) : 0;
     let to = s.to;
-    for (const d of drops) { const lead = d.bar - d.build / 4; if (lead < to && d.bar > s.from) to = Math.max(s.from, lead); }     // the build-up has these bars
+    for (const d of drops) {
+      const lead = Math.floor((d.when - start) / bar - d.build / 4 + 1e-6);       // the first bar the build-up touches
+      if (lead < to && d.bar > s.from) to = Math.max(s.from, lead);              // the build-up has these bars
+    }
     const n = to - s.from - skip;
     if (n <= 0) continue;
     const prev = out[out.length - 1];

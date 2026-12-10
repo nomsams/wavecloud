@@ -2,6 +2,15 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.30.0', date: '2026-12-10', title: 'She sees the drop coming',
+    items: [
+      'The dancer reads the whole song beat by beat: she lands on the beat where the bass returns, holds still in a silent gap before it, and spins when the beat is about to fall away.',
+      'The party lights go down for a build-up and come back on with the drop.',
+      'Her hair, raised hands and jumps are no longer cut off.',
+      'Neon tubes in a ring are now the standard bars, and there is a new style: liquid blob.',
+    ],
+  },
+  {
     v: '3.29.0', date: '2026-12-10', title: 'Neon bars, wherever you like them',
     items: [
       'A Bars button in Disco: pick a style (LED, neon tubes, neon wave, lasers), a place (middle, bottom, sides, top and bottom, a ring around the dancer) and colours (mixed, theme, synthwave).',
