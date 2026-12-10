@@ -5,7 +5,8 @@ import { gridAt } from './gridmap.js';
 import { getAccent } from './waveform.js';
 import { clamp, toast } from './util.js';
 import { MOVES, HIGH, CALM, poseOf, idlePose, heldPose, mix, drawFigure } from './dancefig.js';
-import { COLS, stored, store, forget, readImage, guessRows, recolour } from './dancesheet.js';
+import { drawChan } from './dancechan.js';
+import { COLS, stored, store, forget, readImage, guessRows, recolour, isOpaque, keyOut, cutPoses } from './dancesheet.js';
 
 const BLOCK = 8;                 // Auto picks a new move every 8 beats
 const FIG_H = 330, FIG_W = 280;  // the drawing box of the built-in dancer (feet 10 units above its bottom)
@@ -26,6 +27,17 @@ export class Dancer {
   }
 
   get on() { return Prefs.get('dancer') === true; }
+  /** 'anime' (the standard), 'classic', or 'own' once you loaded a sheet */
+  get look() { const p = Prefs.get('dancerLook'); return p === 'anime' || p === 'classic' ? p : this.own ? 'own' : 'anime'; }
+  /** your sheet, when it is the one she wears */
+  get sheet() { return this.look === 'own' ? this.own : null; }
+  lookOptions() { return [['anime', 'Kawaii anime'], ['classic', 'Classic'], ...(this.own ? [['own', 'My sprite sheet']] : [])]; }
+  setLook(v) {
+    Prefs.set('dancerLook', v);
+    Prefs.set('dancerMove', 'auto');
+    this.fillPanel();
+    this.onChange();
+  }
   get shown() { return this.on && this.stage.mode === 'disco'; }
   setOn(on) {
     Prefs.set('dancer', on);
@@ -54,18 +66,20 @@ export class Dancer {
     const panel = this.panel = document.createElement('div');
     panel.className = 'dancer-panel'; panel.hidden = true;
     panel.innerHTML = `
+      <label>Look <select data-k="look"></select></label>
       <label>Move <select data-k="move"></select></label>
       <label>Speed <select data-k="speed"><option value="0.5">Half</option><option value="1">On the beat</option><option value="2">Double</option></select></label>
       <label>Size <input data-k="size" type="range" min="0.4" max="1.6" step="0.05"></label>
       <label class="tick">Floor reflection <input data-k="reflect" type="checkbox"></label>
       <label class="own tick">Match app colours <input data-k="tint" type="checkbox"></label>
-      <label class="own">Rows <input data-k="rows" type="number" min="1" max="60"></label>
+      <label class="own">Layout <select data-k="layout"><option value="fl">8 per row (FL Studio)</option><option value="poses">3 × 2 poses</option></select></label>
+      <label class="own fl">Rows <input data-k="rows" type="number" min="1" max="60"></label>
       <div class="dancer-acts">
         <button data-act2="pick">Use my sprite sheet…</button>
-        <button data-act2="builtin" class="own">Built-in dancer</button>
+        <button data-act2="remove">Remove my sheet</button>
         <button data-act2="home">Reset place</button>
       </div>
-      <small>A sheet has 8 frames in each row, one move per row (the FL Studio and FAOSDance layout). Add its .txt too if it has one. It stays on this device.</small>
+      <small>A sheet is either 3 × 2 poses on a plain background (green is best), or 8 frames in each row like FL Studio’s, with its .txt if it has one. It stays on this device.</small>
       <input data-k="files" type="file" accept="image/png,image/webp,image/gif,.txt" multiple hidden>`;
     const top = document.querySelector('#sheet .disco-top');
     top.append(panel);
@@ -78,17 +92,20 @@ export class Dancer {
       else if (k === 'size') Prefs.set('dancerSize', Number(e.target.value));
       else if (k === 'reflect') Prefs.set('dancerReflect', e.target.checked);
       else if (k === 'tint') { Prefs.set('dancerTint', e.target.checked); this.tinted = null; }
+      else return;
       this.onChange();
     });
     panel.addEventListener('change', (e) => {
       const k = e.target.dataset.k;
       if (k === 'files') { this.load([...e.target.files]); e.target.value = ''; }
-      if (k === 'rows' && this.own) { this.own.rec.rows = clamp(Math.round(Number(e.target.value)) || 1, 1, 60); store(this.own.rec).catch(() => {}); this.fillPanel(); this.onChange(); }
+      if (k === 'look') this.setLook(e.target.value);
+      if (k === 'layout' && this.own) { const rec = { ...this.own.rec, layout: e.target.value }; this.use(rec, this.own.source).then(() => store(rec)).catch(() => toast('That layout does not fit this picture')); }
+      if (k === 'rows' && this.own) { this.own.rec.rows = this.own.rows = clamp(Math.round(Number(e.target.value)) || 1, 1, 60); store(this.own.rec).catch(() => {}); this.fillPanel(); this.onChange(); }
     });
     panel.addEventListener('click', (e) => {
       const a = e.target.dataset.act2;
       if (a === 'pick') panel.querySelector('[data-k=files]').click();
-      if (a === 'builtin') { forget(); this.own = null; this.tinted = null; Prefs.set('dancerMove', 'auto'); this.fillPanel(); this.onChange(); }
+      if (a === 'remove') { forget(); this.own = null; this.tinted = null; this.setLook('anime'); }
       if (a === 'home') { Prefs.set('dancerPos', null); Prefs.set('dancerSize', 1); this.fillPanel(); this.onChange(); }
     });
     this.fillPanel();
@@ -113,17 +130,22 @@ export class Dancer {
     box.addEventListener('drop', (e) => { e.preventDefault(); this.load([...e.dataTransfer.files]); });
   }
   fillPanel() {
-    const q = (k) => this.panel.querySelector(`[data-k=${k}]`), own = this.own;
-    const list = own ? Array.from({ length: own.rec.rows }, (_, i) => [String(i), own.rec.names[i] || `Row ${i + 1}`]) : MOVES;
+    const q = (k) => this.panel.querySelector(`[data-k=${k}]`), own = this.sheet, poses = own?.rec.layout === 'poses';
+    const list = !own ? MOVES : poses ? Array.from({ length: own.count }, (_, i) => [String(i), `Pose ${i + 1}`]) : Array.from({ length: own.rec.rows }, (_, i) => [String(i), own.rec.names[i] || `Row ${i + 1}`]);
+    const options = (el, pairs) => el.replaceChildren(...pairs.map(([v, t]) => Object.assign(document.createElement('option'), { value: v, textContent: t })));
+    options(q('look'), this.lookOptions());
+    q('look').value = this.look;
     const move = q('move');
-    move.replaceChildren(...[['auto', 'Auto'], ...list].map(([v, t]) => Object.assign(document.createElement('option'), { value: v, textContent: t })));
+    options(move, [['auto', 'Auto'], ...list]);
     move.value = list.some(([v]) => v === Prefs.get('dancerMove')) ? Prefs.get('dancerMove') : 'auto';
     q('speed').value = String(Prefs.get('dancerSpeed') || 1);
     q('size').value = String(Prefs.get('dancerSize') || 1);
     q('reflect').checked = Prefs.get('dancerReflect') !== false;
     q('tint').checked = Prefs.get('dancerTint') !== false;
     q('rows').value = own ? String(own.rec.rows) : '';
-    for (const el of this.panel.querySelectorAll('.own')) el.hidden = !own;
+    q('layout').value = poses ? 'poses' : 'fl';
+    for (const el of this.panel.querySelectorAll('.own')) el.hidden = !own || (el.classList.contains('fl') && poses);
+    this.panel.querySelector('[data-act2=remove]').hidden = !this.own;
   }
 
   // ---------- your own sheet ----------
@@ -134,17 +156,25 @@ export class Dancer {
       const names = text ? (await text.text()).split(/\r?\n/).map((s) => s.trim()).filter(Boolean).slice(0, 60) : [];
       const img = await readImage(picture);
       if (img.naturalWidth < COLS * 8) throw new Error('too small');
-      const rec = { blob: picture, names, rows: names.length || guessRows(img) };
+      const layout = !names.length && isOpaque(img) ? 'poses' : 'fl';       // a picture with a background is a set of poses
+      const rec = { blob: picture, names, layout, rows: names.length || (layout === 'fl' ? guessRows(img) : 1) };
       await this.use(rec, img);
-      Prefs.set('dancerMove', 'auto');
-      this.fillPanel();
+      Prefs.set('dancerTint', layout === 'fl');                             // generated art already has its colours
+      this.setLook('own');
       await store(rec).catch(() => toast('It could not be saved: it is gone after a reload'));
-      toast(`Loaded: ${rec.rows} moves of ${COLS} frames`);
+      toast(layout === 'poses' ? `Loaded: ${this.own.count} poses, one per beat` : `Loaded: ${rec.rows} moves of ${COLS} frames`);
       this.onChange();
     } catch { toast('That picture could not be read as a sprite sheet'); }
   }
   async use(rec, img) {
-    this.own = { rec, img: img || await readImage(rec.blob) };
+    const source = img || await readImage(rec.blob);
+    if (rec.layout === 'poses') {
+      const cut = cutPoses(isOpaque(source) ? keyOut(source) : source);
+      this.own = { rec, source, img: cut.img, count: cut.count, cols: cut.count, rows: 1 };
+    } else {
+      if (!(rec.rows > 1) && !rec.names.length) rec.rows = guessRows(source);
+      this.own = { rec, source, img: source, cols: COLS, rows: rec.rows };
+    }
     this.tinted = null;
     this.fillPanel();
     this.onChange();
@@ -173,9 +203,11 @@ export class Dancer {
     return set[((block % set.length) + set.length) % set.length];
   }
   figurePose(now) {
+    this.beatNow = null;
     if (this.held) return heldPose();
     const at = this.beat();
     if (!at) return idlePose(now / 1000);
+    this.beatNow = at.b;
     const speed = Prefs.get('dancerSpeed') || 1, b = at.b * speed, pick = Prefs.get('dancerMove');
     if (pick && pick !== 'auto' && MOVES.some(([v]) => v === pick)) return poseOf(pick, b);
     const block = Math.floor(at.b / BLOCK), into = at.b - block * BLOCK, move = this.autoOf(block, at.sec);
@@ -184,7 +216,14 @@ export class Dancer {
   }
   /** row and frame of your sheet */
   sheetFrame() {
-    const { rec } = this.own, named = (re) => rec.names.findIndex((n) => re.test(n));
+    const own = this.own;
+    if (own.rec.layout === 'poses') {                                      // one pose per beat, then the same six mirrored
+      const at = this.beat(), pick = Prefs.get('dancerMove'), fixed = pick && pick !== 'auto' && Number(pick) < own.count ? Number(pick) : -1;
+      if (!at || this.held) return [0, Math.max(0, fixed), null];
+      const b = at.b * (Prefs.get('dancerSpeed') || 1), n = Math.floor(b), i = ((n % own.count) + own.count) % own.count;
+      return [0, fixed >= 0 ? fixed : i, { hit: (Math.cos(2 * Math.PI * b) + 1) / 2, tilt: Math.sin(Math.PI * b), flip: Math.floor(n / own.count) % 2 !== 0 }];
+    }
+    const { rec } = own, named = (re) => rec.names.findIndex((n) => re.test(n));
     if (this.held) { const r = named(/held|drag/i); if (r >= 0 && r < rec.rows) return [r, Math.floor(performance.now() / 120) % COLS]; }
     const at = this.beat(), pick = Prefs.get('dancerMove'), fixed = pick && pick !== 'auto' && Number(pick) < rec.rows ? Number(pick) : -1;
     if (!at) return [fixed >= 0 ? fixed : Math.max(0, named(/idle|stand/i)), 0];
@@ -209,9 +248,9 @@ export class Dancer {
   }
   draw(now = performance.now()) {
     if (!this.shown) return;
-    const sheet = this.own;
-    let fw, fh, row = 0, col = 0;
-    if (sheet) { fw = sheet.img.naturalWidth / COLS; fh = sheet.img.naturalHeight / sheet.rec.rows; [row, col] = this.sheetFrame(); }
+    const sheet = this.sheet;
+    let fw, fh, row = 0, col = 0, motion = null;
+    if (sheet) { fw = (sheet.img.naturalWidth || sheet.img.width) / sheet.cols; fh = (sheet.img.naturalHeight || sheet.img.height) / sheet.rows; [row, col, motion] = this.sheetFrame(); }
     const ratio = sheet ? fw / fh : FIG_W / FIG_H;
     const { w, h, x, y, reflect } = this.place(ratio);
     const dpr = Math.min(2, devicePixelRatio || 1), feet = sheet ? h : (h * (FIG_H - 10)) / FIG_H, total = Math.round(feet + h * reflect);
@@ -233,6 +272,12 @@ export class Dancer {
         img = this.tinted.img;
       }
       b.imageSmoothingQuality = 'high';
+      if (motion) {                                                          // still poses get a bounce on the beat
+        b.translate(bw / 2, bh);
+        b.rotate(0.022 * motion.tilt);
+        b.scale((motion.flip ? -1 : 1) * (0.95 + 0.025 * motion.hit), 0.97 - 0.045 * motion.hit);
+        b.translate(-bw / 2, -bh);
+      }
       b.drawImage(img, col * fw, row * fh, fw, fh, 0, 0, bw, bh);
     } else {
       const pose = this.figurePose(now), dt = clamp((now - this.lastDraw) / 1000, 0, 0.1);
@@ -240,7 +285,8 @@ export class Dancer {
       this.tail += (want - this.tail) * Math.min(1, dt * 9);
       const k = bh / FIG_H;
       b.setTransform(k, 0, 0, k, bw / 2, (FIG_H - 10) * k);
-      drawFigure(b, pose, getAccent(), { ponytail: this.tail, blink: now % 3600 < 120 });
+      const draw = this.look === 'classic' ? drawFigure : drawChan;
+      draw(b, pose, getAccent(), { ponytail: this.tail, blink: now % 3600 < 120, beat: this.beatNow });
     }
     this.lastDraw = now;
 

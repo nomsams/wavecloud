@@ -2,6 +2,14 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.22.0', date: '2026-12-10', title: 'A cuter dancer, and your own character sheets',
+    items: [
+      'New standard look in an anime style: twin tails, big shiny eyes, cat-ear headphones and a frilly dress in the app colour. She winks now and then.',
+      'The first look is still there: choose under Settings, Dancer look, or with the gear button in Disco.',
+      'Your own character: load a picture with 3 by 2 poses on a plain background (green works best). The background is cut away and she changes pose on every beat.',
+    ],
+  },
+  {
     v: '3.21.0', date: '2026-12-10', title: 'A dancer for Disco',
     items: [
       'Open the full player, pick Disco and press Dancer at the top. She dances on the beat of the song, calmer in quiet parts, and wears the colours of the app.',

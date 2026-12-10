@@ -330,6 +330,7 @@ function renderSettings() {
       <div class="set-row"><span>Sleep timer<small id="sleep-info">Stop the music after a while, or at the end of the song</small></span><button class="btn" data-act="sleep">Set…</button></div>
       <label class="set-row"><span>DJ mode<small>Mixes each song into the next on the beat: <b>Smooth</b> = tempo-matched crossfade, <b>Full DJ</b> = bass swaps, drop swaps and key-aware ordering. Open the DJ tab in the player for the decks.</small></span><select id="set-dj"><option value="off"${dj.mode === 'off' ? ' selected' : ''}>Off</option><option value="smooth"${dj.mode === 'smooth' ? ' selected' : ''}>Smooth</option><option value="full"${dj.mode === 'full' ? ' selected' : ''}>Full DJ</option></select></label>
       <a class="set-row" href="#/eq"><span>Equalizer<small>${eqActive(player.eq) ? 'On: ' + (EQ_PRESETS.find((p) => p[0] === presetOf(player.eq.gains))?.[1] || 'Custom') : 'Off'}</small></span><em class="set-go">Open</em></a>
+      <label class="set-row"><span>Dancer look<small>The character in Disco mode. Turn her on with the Dancer button at the top of the full player.</small></span><select id="set-dancer">${(stage.dancer?.lookOptions() || []).map(([v, label]) => `<option value="${v}"${stage.dancer.look === v ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
       ${navigator.vibrate ? `<label class="set-row"><span>Vibrate on the beat<small>Disco mode makes the phone buzz on every kick</small></span><input type="checkbox" id="set-haptic" ${Prefs.get('haptic') !== false ? 'checked' : ''}></label>` : ''}
       <div class="set-row"><span>New-track alerts<small id="alerts-info">Checking…</small></span><button class="btn" id="alerts-btn" data-act="alerts-toggle" hidden>Turn on</button></div>
       <label class="set-row"><span>Data saver<small>No background downloads or preloading</small></span><input type="checkbox" id="set-save" ${Prefs.get('saveData') ? 'checked' : ''}></label>
@@ -891,6 +892,7 @@ document.addEventListener('change', (e) => {
   if (e.target.id === 'set-dj') { dj.setMode(e.target.value); toast({ off: 'DJ mode off', smooth: 'Smooth mixing on', full: 'Full DJ mode on' }[e.target.value], 2000); }
   if (e.target.id === 'set-autostyle') { Prefs.set('autoStyle', e.target.value); toast('Auto-DJ style saved', 1400); }
   if (e.target.id === 'set-ctlloops') { Prefs.set('ctlLoops', e.target.checked); toast(e.target.checked ? 'Loop buttons are on in the DJ controller' : 'Loop buttons are off', 1600); }
+  if (e.target.id === 'set-dancer') stage.dancer?.setLook(e.target.value);
   if (e.target.id === 'set-haptic') { Prefs.set('haptic', e.target.checked); if (e.target.checked) navigator.vibrate?.(40); toast(e.target.checked ? 'Disco will buzz on the beat' : 'Haptics off', 1600); }
   if (e.target.id === 'eq-on') { player.setEq({ on: e.target.checked, gains: player.eq.gains }); renderEq(); }
   if (e.target.id === 'localFile') { openLocal(e.target.files); e.target.value = ''; }

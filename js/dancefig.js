@@ -41,7 +41,7 @@ export const heldPose = () => pose({ hy: -112, alx: -58, aly: -40, arx: 58, ary:
 export const mix = (a, b, u) => { const o = {}; for (const k in a) o[k] = a[k] + (b[k] - a[k]) * u; return o; };
 
 /** two bones from a towards t: the middle joint on the side `pick` prefers, and where the end lands */
-function reach(a, t, l1, l2, pick) {
+export function reach(a, t, l1, l2, pick) {
   const dx = t.x - a.x, dy = t.y - a.y, d = Math.min(l1 + l2 - 0.01, Math.max(Math.abs(l1 - l2) + 0.01, Math.hypot(dx, dy)));
   const th = Math.atan2(dy, dx), al = Math.acos((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d));
   const j = [1, -1].map((s) => ({ x: a.x + l1 * Math.cos(th + s * al), y: a.y + l1 * Math.sin(th + s * al) }));
