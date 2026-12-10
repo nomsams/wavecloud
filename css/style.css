@@ -322,6 +322,8 @@ body.is-playing .bass-btn.on .ic { animation: thump .45s ease-in-out infinite al
 .disco-link { pointer-events: auto; border: 1px solid rgba(255, 255, 255, .35); background: rgba(0, 0, 0, .35); color: rgba(255, 255, 255, .85); font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; padding: 4px 12px; border-radius: 999px; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 .disco-link.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); box-shadow: 0 0 14px var(--accent-glow); }
 /* the dancer (js/dancer.js) */
+.dancer-stage { position: absolute; left: 0; top: 0; width: 100%; z-index: 0; transform-origin: 50% 56%; pointer-events: none; -webkit-mask-image: linear-gradient(transparent, #000 8%, #000 82%, transparent); mask-image: linear-gradient(transparent, #000 8%, #000 82%, transparent); }
+.dancer-stage[hidden] { display: none; }
 .dancer { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; }
 .dancer[hidden], .dancer-panel[hidden], .dancer-panel [hidden] { display: none !important; }
 .dancer canvas { display: block; width: 100%; height: 100%; filter: drop-shadow(0 0 10px var(--accent-glow)); }

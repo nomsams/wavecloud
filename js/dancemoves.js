@@ -19,8 +19,10 @@ const REST = { hx: 0, hy: -104, lean: 0, tilt: 0, flx: -20, fly: 0, frx: 20, fry
   bl: 0, br: 0,       // the breeze of a fanning hand
   sl: 0, sr: 0,       // shoulder lifted (negative: dropped)
   ptl: 0, ptr: 0,     // the shoe pivots (left foot: positive turns the toes in; right foot: negative)
-  burst: 0,           // the flash when the hands hit
-  rope: 0, spin: 0 }; // a lasso swung over the raised right hand (spin: how far round it is, in turns)
+  burst: 0,           // confetti as the drop lands
+  rope: 0, spin: 0,   // a lasso swung over the raised right hand (spin: how far round it is, in turns)
+  cl: 0, cr: 0,       // the hand sits on top of the head as a bunny ear (1)
+  flick: 0 };         // the bunny-ear palms closing (0 open, 1 folded)
 const pose = (p) => ({ ...REST, ...p });
 
 const hit = (b) => (Math.cos(TAU * b) + 1) / 2;              // 1 on the beat, 0 half-way to the next
@@ -31,7 +33,7 @@ const ease = (u) => { const v = Math.max(0, Math.min(1, u)); return v * v * (3 -
 export const mix = (a, b, u) => { const o = {}; for (const k in a) o[k] = a[k] + (b[k] - a[k]) * u; return o; };
 /** the same pose, left and right swapped */
 const mirror = (p) => ({ ...p, hx: -p.hx, lean: -p.lean, tilt: -p.tilt, flx: -p.frx, fly: p.fry, frx: -p.flx, fry: p.fly, alx: -p.arx, aly: p.ary, arx: -p.alx, ary: p.aly, kl: -p.kr, kr: -p.kl, ul: -p.ur, ur: -p.ul, tl: p.tr, tr: p.tl,
-  face: -p.face, dx: -p.dx, el: p.er, er: p.el, ol: p.or, or: p.ol, zl: p.zr, zr: p.zl, bl: p.br, br: p.bl, sl: p.sr, sr: p.sl, ptl: -p.ptr, ptr: -p.ptl });
+  face: -p.face, dx: -p.dx, el: p.er, er: p.el, ol: p.or, or: p.ol, zl: p.zr, zr: p.zl, bl: p.br, br: p.bl, sl: p.sr, sr: p.sl, ptl: -p.ptr, ptr: -p.ptl, cl: p.cr, cr: p.cl });
 /** held poses, one every `len` beats: the body snaps into each so that it arrives exactly on its time */
 const keys = (frames, len, b, snap = 0.65) => { const t = b / len, i = Math.floor(t); return mix(frames[wrap(i, frames.length)], frames[wrap(i + 1, frames.length)], ease((frac(t) - (1 - snap)) / snap)); };
 
@@ -124,6 +126,43 @@ const gangnam = (b) => {
   return mix(p, { ...p, arx: 70 + 15 * Math.cos(TAU * b), ary: -70 + 7 * Math.sin(TAU * b), long: 0.55, zr: 0, rope: 1, spin: b, happy: 1, mouth: 1 }, w);
 };
 
+// ---------- the Caramell dance and friends ----------
+/** the eyes: open for a while, then squeezed shut with joy */
+const glee = (b) => (wrap(b, 16) >= 8 && wrap(b, 16) < 12 ? 1 : 0);
+/** bunny ears: both hands on top of the head, the palms opening on the beat and closing between, hips swinging from side to side on the spot */
+const bunny = (b) => {
+  const s = pop(Math.cos(Math.PI * b));
+  return pose({ hx: 14 * s, hy: -100 + 6 * hit(b), lean: -0.11 * s, tilt: 0.16 * s, flx: -15, frx: 15, tr: 0.5 * Math.max(0, s), tl: 0.5 * Math.max(0, -s),
+    cl: 1, cr: 1, long: 0.95, flick: 1 - hit(b), happy: glee(b), mouth: wrap(b, 8) < 6 ? 1 : 0.2 });
+};
+// clap at one side, throw the arms open, clap at the other side, hips going the other way
+const CLAP = pose({ hx: -11, hy: -98, lean: 0.09, tilt: 0.1, flx: -22, frx: 22, tl: 0.5, alx: 44, aly: 16, arx: 62, ary: 8, ul: 0, ol: 1, or: 1, mouth: 1 });
+const FLING = pose({ hy: -103, flx: -22, frx: 22, alx: -80, aly: 6, arx: 80, ary: 6, ol: 1, or: 1, long: 0.1, zl: 0.6, zr: 0.6, mouth: 1 });
+const CLAPS = [CLAP, FLING, mirror(CLAP), FLING];
+const clapFling = (b) => { const p = keys(CLAPS, 0.5, b, 0.7); p.hy += 5 * hit(2 * b); p.happy = wrap(b, 8) < 4 ? 1 : 0; return p; };
+/** skipping sideways, four beats each way, the arms flailing low */
+const flail = (b) => {
+  const q = wrap(b + 2, 8), right = q < 4, step = Math.sin(Math.PI * frac(b)), left = wrap(Math.floor(b), 2) === 0;
+  const a = Math.sin(TAU * b), c = Math.sin(TAU * b - 1.4);
+  return pose({ dx: right ? -48 + 24 * q : 48 - 24 * (q - 4), hx: 6 * swing(b), hy: -100 + 7 * hit(b), tilt: 0.12 * swing(b), flx: -17, fly: left ? -17 * step : 0, tl: left ? step : 0,
+    frx: 17, fry: left ? 0 : -17 * step, tr: left ? 0 : step, alx: -70 + 14 * c, aly: 24 + 36 * a, arx: 70 + 14 * a, ary: 24 + 36 * c, ol: 1, or: 1, long: 0.1, happy: glee(b + 8), mouth: 1 });
+};
+/** a hand shading the eyes, looking one way and then the other, the other hand on the hip */
+const peek = (b) => {
+  const look = Math.tanh(2 * Math.cos((Math.PI * b) / 4));
+  return pose({ hx: -6 * look, hy: -103 + 4 * hit(b), lean: 0.06 * look, tilt: 0.1 * look, face: 0.6 * look, flx: -22, frx: 22, alx: -24, aly: 40, arx: 30, ary: -70, long: 0.45, or: 1, mouth: 0.8 });
+};
+/** hands on the hips, swaying */
+const hips = (b) => {
+  const s = swing(b, 4);
+  return pose({ hx: 15 * s, hy: -102 + 4 * hit(b), lean: -0.1 * s, tilt: 0.14 * s, flx: -19, frx: 19, alx: -24, aly: 40, arx: 24, ary: 40, tr: 0.4 * Math.max(0, s), tl: 0.4 * Math.max(0, -s), happy: glee(b + 6), mouth: 0.4 });
+};
+/** the three together, the way the dance goes: ears for sixteen beats, eight of claps, eight of skipping */
+const routine = (b) => {
+  const t = wrap(b, 32), parts = [[bunny, 0], [clapFling, 16], [flail, 24]], i = t < 16 ? 0 : t < 24 ? 1 : 2, [move, from] = parts[i], into = t - from, here = move(b);
+  return into < 0.5 ? mix(parts[wrap(i - 1, 3)][0](b), here, ease(into / 0.5)) : here;
+};
+
 // ---------- baby shark ----------
 /** small jaws: one hand above the other, opening between the beats and snapping shut on them */
 const jaws = (b, gap, middle, more) => {
@@ -163,33 +202,53 @@ const holdUp = (b) => {
   const shake = Math.sin(TAU * 4 * b);
   return pose({ hy: -98 + 3 * hit(2 * b), flx: -30, frx: 30, alx: -100 + 2 * shake, aly: -70 + 2.5 * shake, arx: 100 + 2 * shake, ary: -70 - 2.5 * shake, ol: 1, or: 1, long: 0.4, mouth: 1 });
 };
-/** the hit itself, `after` beats past the drop */
-const slam = (after) => {
-  const r = ease(after / 1.4);
-  return pose({ hy: -80 - 14 * r, flx: -40, frx: 40, alx: -40 - 8 * r, aly: 54 - 14 * r, arx: 40 + 8 * r, ary: 54 - 14 * r, ol: 1, or: 1, zl: 1 - 0.6 * r, zr: 1 - 0.6 * r, mouth: 1, happy: 1, burst: Math.max(0, 1 - after / 1.6) });
+/** the fist pumps, one hand or two: `size` 0 is a small bounce of the fist by the shoulder, 1 the full swing overhead */
+const onePump = (b, size) => {
+  const up = hit(b);
+  return pose({ hy: -102 + (4 + 7 * size) * up, lean: 0.03 + 0.03 * size, tilt: -0.04 - 0.04 * size, alx: -34, aly: 48, flx: -28, frx: 28,
+    arx: 48 + (2 + 46 * size) * up, ary: 28 - 12 * size - (12 + 92 * size) * up, long: 0.65 * size * up, mouth: 0.2 + 0.8 * size });
 };
+const twoPump = (b, size) => {
+  const up = hit(b), out = 40 + (4 + 52 * size) * up, high = 26 - 12 * size - (10 + 90 * size) * up;
+  return pose({ hy: -101 + (4 + 6 * size) * up, tilt: 0.07 * swing(b, 4), flx: -29, frx: 29, alx: -out, aly: high, arx: out, ary: high, long: 0.6 * size * up, zl: 0.4 * size * up, zr: 0.4 * size * up,
+    mouth: 0.2 + 0.8 * size, happy: size > 0.5 && frac(b / 8) > 0.5 ? 1 : 0 });
+};
+const PUMPED = { fist: onePump, pumps: twoPump };     // these drops are led in by their own small version
+
 export const BUILD_BEATS = 32;     // how long before a drop the build-up starts, at most
-export const HIT_BEATS = 2;        // how long the hit lasts
+export const HIT_BEATS = 8;        // how long the celebration lasts once it lands
+/** jumping with the arms thrown up, once a beat */
+const leap = (a) => {
+  const up = Math.abs(Math.sin(Math.PI * a)), high = -64 + 18 * (1 - up);
+  return pose({ lift: 38 * up, hy: -92 - 12 * up, flx: -24 - 12 * up, fly: -16 * up, frx: 24 + 12 * up, fry: -16 * up, tl: up, tr: up, alx: -94, aly: high, arx: 94, ary: high, long: 0.38, mouth: 1, happy: up > 0.5 ? 1 : 0 });
+};
+/** what the drop can bring (one is drawn at random for each drop), each a function of the beats since it landed */
+const LANDINGS = { leap, pumps: (a) => twoPump(a, 1), fist: (a) => onePump(a, 1), roof: (a) => BANK.handsup(a), spin: (a) => BANK.twirl(a + 2) };
+export const DROPS = Object.keys(LANDINGS);
+const landing = (pick, after) => ({ ...(LANDINGS[pick] || leap)(after), burst: Math.max(0, 1 - after / 1.8) });
 
 /**
  * The stage of a build-up and its pose: `left` beats until the drop (zero or less: it has landed), `length` the whole build-up,
- * `b` the beat position. Fan, then air piano, then the hands climb and stay up, and come down exactly on the drop.
+ * `b` the beat position, `pick` one of DROPS. Fan, then air piano, then the hands climb and stay up
+ * (or the small version of the pump that is coming), and the drop is celebrated.
  */
-export function buildUp(left, length, b) {
-  if (left <= 0) return ['hit', slam(-left)];
+export function buildUp(left, length, b, pick) {
+  if (left <= 0) return ['hit', landing(pick, -left)];
   const p = 1 - left / length, long = length >= 8;
   if (long && p < 0.25) return ['fan', fan(b)];
   if (long && p < 0.5) return ['piano', piano(b)];
+  if (PUMPED[pick]) return ['pumpup', PUMPED[pick](-left, long ? 0.3 * Math.max(0, p - 0.5) : 0)];     // small, on the beat of the drop to come
   const from = long ? 0.5 : 0, top = 0.86;
   if (p < top && left > 1.5) return ['raise', raise((p - from) / (top - from), b)];
   const up = holdUp(b);
-  return ['hold', left < 0.4 ? mix(up, slam(0), ease(1 - left / 0.4)) : up];
+  return ['hold', left < 0.4 ? mix(up, { ...landing(pick, 0), burst: 0 }, ease(1 - left / 0.4)) : up];
 }
 
 // Every move is a function of the beat position (0 = the first beat of a bar).
 const BANK = {
   bounce: (b) => pose({ hy: -104 + 8 * hit(b), tilt: 0.1 * swing(b), alx: -52, aly: 30 + 28 * swing(b), arx: 52, ary: 30 - 28 * swing(b), mouth: hit(b) }),
-  pump: (b) => pose({ hy: -102 + 11 * hit(b), lean: 0.06, tilt: -0.08, alx: -34, aly: 48, arx: 52, ary: -18 - 46 * hit(b), flx: -28, frx: 28, mouth: 1 }),
+  pump: (b) => onePump(b, 1),
+  pumpsmall: (b) => onePump(b, 0),
   jump: (b) => { const up = Math.abs(Math.sin(Math.PI * b)); return pose({ lift: 20 * up, hy: -104 + 11 * hit(b), alx: -62, aly: -34 - 22 * up, arx: 62, ary: -34 - 22 * up, flx: -22 - 8 * up, fly: -10 * up, frx: 22 + 8 * up, fry: -10 * up, mouth: up, happy: 1 }); },
   point: (b) => { const up = Math.floor(b) % 2 === 0; return pose({ hx: up ? 9 : -9, hy: -102 + 8 * hit(b), lean: up ? 0.09 : -0.09, tilt: up ? 0.13 : -0.1, alx: -32, aly: 44, arx: up ? 66 : -30, ary: up ? -50 : 46, flx: -30, frx: 30, mouth: hit(b) }); },
   sway: (b) => { const s = swing(b, 4); return pose({ hx: 18 * s, hy: -105 + 5 * hit(b), lean: -0.1 * s, tilt: 0.16 * s, alx: -66 + 18 * s, aly: -48, arx: 66 + 18 * s, ary: -48, happy: 1 }); },
@@ -226,10 +285,8 @@ const BANK = {
     });
   },
   /** both fists punch up and out on the beat */
-  pump2: (b) => {
-    const up = hit(b), out = 40 + 48 * up, high = 14 - 68 * up;
-    return pose({ hy: -101 + 10 * up, tilt: 0.07 * swing(b, 4), flx: -29, frx: 29, alx: -out, aly: high, arx: out, ary: high, long: 0.35 * up, zl: 0.4 * up, zr: 0.4 * up, mouth: 1, happy: frac(b / 8) > 0.5 ? 1 : 0 });
-  },
+  pump2: (b) => twoPump(b, 1),
+  pump2small: (b) => twoPump(b, 0),
   cwalk: (b) => { const p = keys(CWALK, 0.5, b, 0.7); p.hy += 4 * hit(2 * b); p.dx = 28 * swing(b, 8); return p; },
   ombrinho,
   ombrinho2: ombrinhoDouble,
@@ -254,19 +311,27 @@ const BANK = {
   hopakheel: hopakHeel,
   hopakjump: hopakJump,
   gangnam,
-  // the whole way into a drop, over and over, to look at it without waiting for one
-  buildup: (b) => { const t = wrap(b, BUILD_BEATS + 4); return t < BUILD_BEATS + HIT_BEATS ? buildUp(BUILD_BEATS - t, BUILD_BEATS, b)[1] : BANK.passinho(b); },
+  caramell: routine,
+  bunny,
+  clapfling: clapFling,
+  flail,
+  peek,
+  hips,
+  // the whole way into a drop, over and over, to look at it without waiting for one (the landings take turns)
+  buildup: (b) => { const round = BUILD_BEATS + HIT_BEATS; return buildUp(BUILD_BEATS - wrap(b, round), BUILD_BEATS, b, DROPS[wrap(Math.floor(b / round), DROPS.length)])[1]; },
 };
 
-export const MOVES = [['ombrinho', 'Ombrinho'], ['ombrinho2', 'Ombrinho double'], ['ombroroll', 'Ombrinho roll'], ['ombrolow', 'Ombrinho low'], ['ombrostep', 'Ombrinho slide'], ['buildup', 'Build-up and drop'], ['passinho', 'Passinho (Brazil phonk)'], ['cwalk', 'C-walk'], ['gangnam', 'Gangnam style'], ['hopak', 'Hopak squat kicks'], ['hopakheel', 'Hopak heel taps'], ['hopakjump', 'Hopak split jump'], ['moonwalk', 'Moonwalk'], ['trump', 'Trump dance'], ['runningman', 'Running man'], ['handsup', 'Hands up'], ['pump', 'Fist pump'], ['pump2', 'Fist pump (two hands)'],
-  ['point', 'Disco point'], ['bounce', 'Bounce'], ['fan', 'Hand fan'], ['piano', 'Air piano'], ['lean', 'Shoulder lean'], ['snap', 'Finger snaps'], ['step', 'Side step'], ['wave', 'Arm wave'], ['sway', 'Sway'],
+export const MOVES = [['caramell', 'Caramell dance (all three)'], ['bunny', 'Bunny ears'], ['clapfling', 'Clap and fling'], ['flail', 'Skip and flail'], ['peek', 'Peek'], ['hips', 'Hands on hips'], ['ombrinho', 'Ombrinho'], ['ombrinho2', 'Ombrinho double'], ['ombroroll', 'Ombrinho roll'], ['ombrolow', 'Ombrinho low'], ['ombrostep', 'Ombrinho slide'], ['buildup', 'Build-up and drop'], ['passinho', 'Passinho (Brazil phonk)'], ['cwalk', 'C-walk'], ['gangnam', 'Gangnam style'], ['hopak', 'Hopak squat kicks'], ['hopakheel', 'Hopak heel taps'], ['hopakjump', 'Hopak split jump'], ['moonwalk', 'Moonwalk'], ['trump', 'Trump dance'], ['runningman', 'Running man'], ['handsup', 'Hands up'], ['pump', 'Fist pump'], ['pump2', 'Fist pump (two hands)'],
+  ['pumpsmall', 'Fist pump, small'], ['pump2small', 'Two-hand pump, small'], ['point', 'Disco point'], ['bounce', 'Bounce'], ['fan', 'Hand fan'], ['piano', 'Air piano'], ['lean', 'Shoulder lean'], ['snap', 'Finger snaps'], ['step', 'Side step'], ['wave', 'Arm wave'], ['sway', 'Sway'],
   ['headnod', 'Head side to side'], ['headphones', 'Headphone vibe'], ['twirl', 'Twirl'], ['jump', 'Jump'], ['babyshark', 'Baby shark']];
 /** what Auto dances, in order, in each kind of part: d = drop, m = melodic, c = intro, break and outro */
 export const AUTO = {
-  d: ['ombrinho', 'passinho', 'ombrinho2', 'cwalk', 'gangnam', 'pump', 'trump', 'pump2', 'hopakheel', 'hopak', 'ombrolow', 'runningman', 'ombrostep', 'point', 'handsup', 'moonwalk', 'ombroroll', 'bounce', 'twirl', 'hopakjump', 'jump'],
-  m: ['headnod', 'ombroroll', 'lean', 'moonwalk', 'snap', 'ombrinho', 'trump', 'headphones', 'step', 'wave'],
-  c: ['headnod', 'sway', 'headphones', 'wave'],
+  d: ['ombrinho', 'bunny', 'passinho', 'clapfling', 'pump', 'ombrinho2', 'flail', 'pump2', 'runningman', 'ombrolow', 'point', 'handsup', 'ombrostep', 'bounce', 'ombroroll', 'twirl', 'jump'],
+  m: ['headnod', 'bunny', 'ombroroll', 'peek', 'lean', 'snap', 'ombrinho', 'headphones', 'step', 'wave'],
+  c: ['headnod', 'hips', 'sway', 'peek', 'headphones', 'wave'],
 };
+/** showpieces that wear out quickly: Auto brings in two of these kinds per song, once each (one of a group's moves) */
+export const SPECIALS = [['gangnam'], ['cwalk'], ['moonwalk'], ['trump'], ['hopak', 'hopakheel', 'hopakjump']];
 
 /** the pose of `move` at beat position b */
 export const poseOf = (move, b) => (BANK[move] || BANK.bounce)(b);

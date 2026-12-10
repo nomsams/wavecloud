@@ -1,8 +1,9 @@
 // The body between the moves and a character. `skeleton` turns a pose (js/dancemoves.js) into joints using the character's proportions;
-// the character only draws over them. Hands and the effects (air piano, breeze, the flash of a hit) are drawn here, so every character
+// the character only draws over them. Hands and the effects (air piano, breeze, confetti) are drawn here, so every character
 // has them. A character is { name, body, draw(c, rig, pose, accent, options), behind?(c, pose, accent, options) } with
 //   body: { stand: hip height at rest, torso: hip to neck, head: neck to the middle of the head, hipHalf, thigh, shin, ankle,
-//           footSpread, shoulderAt: up the torso, shoulderHalf, upper, fore, reach: how far hand positions scale, ear: [out, down] }
+//           footSpread, shoulderAt: up the torso, shoulderHalf, upper, fore, reach: how far hand positions scale, ear: [out, down],
+//           crown: [out, up] where a hand rests on top of the head }
 // Add one to CHARACTERS in js/dancer.js and it knows every move.
 
 const TAU = Math.PI * 2;
@@ -33,8 +34,10 @@ export function skeleton(p, body) {
     const to = { x: neck.x + (left ? p.alx : p.arx) * body.reach, y: neck.y + (left ? p.aly : p.ary) * body.reach };
     const [out, down] = body.ear, ear = { x: head.x + side * out * Math.cos(tilt) - down * Math.sin(tilt), y: head.y + side * out * Math.sin(tilt) + down * Math.cos(tilt) };
     to.x += (ear.x - to.x) * toEar; to.y += (ear.y - to.y) * toEar;
+    const onTop = left ? p.cl : p.cr, [wide, up] = body.crown, crown = { x: head.x + side * wide * Math.cos(tilt) + up * Math.sin(tilt), y: head.y + side * wide * Math.sin(tilt) - up * Math.cos(tilt) };
+    to.x += (crown.x - to.x) * onTop; to.y += (crown.y - to.y) * onTop;
     const arm = reach(shoulder, to, body.upper * long, body.fore * long, (j) => (left ? p.ul : p.ur) * j.x + 0.4 * j.y);
-    return { side, shoulder, elbow: arm.joint, hand: arm.end, open: left ? p.ol : p.or, near: left ? p.zl : p.zr, breeze: left ? p.bl : p.br, piano: p.piano, play: p.play };
+    return { side, shoulder, elbow: arm.joint, hand: arm.end, open: left ? p.ol : p.or, near: left ? p.zl : p.zr, breeze: left ? p.bl : p.br, piano: p.piano, play: p.play, ears: onTop, flick: p.flick };
   });
   return { hip, neck, head, tilt, at, legs, arms, face: p.face, shrug: [p.sl, p.sr] };   // shrug: for the top of the torso
 }
@@ -44,6 +47,14 @@ export function drawHand(c, arm, r, skin, ink) {
   const { x, y } = arm.hand, s = r * (1 + 0.45 * arm.near);
   const disc = (px, py, rad, fill) => { c.beginPath(); c.arc(px, py, rad, 0, TAU); c.fillStyle = fill; c.fill(); };
   c.lineCap = 'round';
+  if (arm.ears > 0.5) {                                          // a palm standing up like a rabbit ear, opening and closing
+    const open = 1 - arm.flick, big = s * 1.2, fingers = [];
+    for (let i = 0; i < 4; i++) { const off = (i - 1.5) * big * 0.5; fingers.push([x + off, y, x + off * (1 + 0.5 * open) + arm.side * big * 0.25 * arm.flick, y - big * (0.7 + 1.9 * open)]); }
+    fingers.push([x, y, x - arm.side * big * (1 + 0.55 * open), y - big * (0.2 + 0.6 * open)]);
+    const strokes = (width, colour) => { c.lineWidth = width; c.strokeStyle = colour; for (const [x0, y0, x1, y1] of fingers) { c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke(); } };
+    strokes(big * 0.52 + 3.6, ink); disc(x, y, big + 2.2, ink); strokes(big * 0.52, skin); disc(x, y, big, skin);
+    return;
+  }
   if (arm.open < 0.5) {
     disc(x, y, s + 2.2, ink); disc(x, y, s, skin);
     disc(x - arm.side * s * 0.75, y - s * 0.5, s * 0.42 + 1.6, ink); disc(x - arm.side * s * 0.75, y - s * 0.5, s * 0.42, skin);
@@ -103,15 +114,15 @@ export function drawEffects(c, rig, p, accent) {
     c.globalAlpha = 1;
   }
   if (p.burst > 0.02) {
-    const spread = 1 - p.burst;
+    const spread = 1 - p.burst, tint = `rgb(${accent.map(Math.round).join()})`;
     c.globalAlpha = p.burst;
-    c.strokeStyle = '#fff'; c.lineWidth = 4;
-    for (const a of rig.arms) for (let i = 0; i < 8; i++) {
-      const dir = (i / 8) * TAU + 0.3, from = 17 + 18 * spread, to = from + 8 + 14 * p.burst;
-      c.beginPath(); c.moveTo(a.hand.x + Math.cos(dir) * from, a.hand.y + Math.sin(dir) * from); c.lineTo(a.hand.x + Math.cos(dir) * to, a.hand.y + Math.sin(dir) * to); c.stroke();
+    for (let i = 0; i < 16; i++) {
+      const dir = (i / 16) * TAU + 0.2, far = 98 + (42 + (i % 3) * 18) * spread, r = 4 + 5 * p.burst + (i % 2) * 2;
+      const x = rig.neck.x + Math.cos(dir) * far, y = rig.neck.y - 20 + Math.sin(dir) * far * 1.15;
+      c.beginPath(); c.moveTo(x, y - r);
+      for (const [px, py] of [[r, 0], [0, r], [-r, 0], [0, -r]]) c.quadraticCurveTo(x, y, x + px, y + py);
+      c.fillStyle = i % 2 ? tint : '#fff'; c.fill();
     }
-    c.strokeStyle = `rgb(${accent.map(Math.round).join()})`; c.lineWidth = 7;
-    c.beginPath(); c.ellipse(0, -3, 50 + 85 * spread, 7 + 9 * spread, 0, 0, TAU); c.stroke();
   }
   c.restore();
 }

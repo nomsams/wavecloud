@@ -2,6 +2,16 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.26.0', date: '2026-12-10', title: 'The Caramell dance, a party stage and bigger drops',
+    items: [
+      'New moves: bunny ears with the palms opening and closing, clap and fling, skip and flail, a peek and hands on hips. Caramell dance runs the first three in turn.',
+      'A party stage behind her in drops: floor and ceiling lights that close in on the beat, a camera punch, stars and sunbursts. The gear button sets it to Always or Off.',
+      'The hit on the drop is replaced: each drop now draws a leap, a fist pump with one hand or two, raise the roof or a spin, with confetti.',
+      'Before a fist pump drop she pumps small, then full size when it lands.',
+      'Gangnam style, C-walk, moonwalk, Trump dance and hopak are kept for special moments: two of them in a song, once each.',
+    ],
+  },
+  {
     v: '3.25.0', date: '2026-12-10', title: 'Gangnam style, hopak, baby shark and better footwork',
     items: [
       'New: Gangnam style with the horse ride and the lasso, three hopak moves (squat kicks, heel taps, split jump), baby shark and a fist pump with both hands.',

@@ -4,12 +4,14 @@ import { Prefs } from './store.js';
 import { gridAt } from './gridmap.js';
 import { getAccent } from './waveform.js';
 import { clamp, toast } from './util.js';
-import { MOVES, AUTO, BUILD_BEATS, HIT_BEATS, buildUp, poseOf, idlePose, heldPose, mix } from './dancemoves.js';
+import { MOVES, AUTO, SPECIALS, BUILD_BEATS, HIT_BEATS, DROPS, buildUp, poseOf, idlePose, heldPose, mix } from './dancemoves.js';
 import { drawDancer } from './dancerig.js';
 import { CHAN } from './dancechan.js';
 import { CLASSIC } from './dancefig.js';
+import { drawStage, kickOf } from './dancestage.js';
 import { COLS, stored, store, forget, readImage, guessRows, recolour, isOpaque, keyOut, cutPoses } from './dancesheet.js';
 
+const CARAMELL = ['caramell', 'bunny', 'clapfling', 'flail'];        // these bring the party stage with them
 const CHARACTERS = { anime: CHAN, classic: CLASSIC };    // a new character goes here (the shape is described in js/dancerig.js)
 const BLOCK = 8;                 // Auto picks a new move every 8 beats
 const FIG_H = 330, FIG_W = 280;  // the drawing box of the built-in dancer (feet 10 units above its bottom)
@@ -20,7 +22,8 @@ export class Dancer {
     this.stage = stage; this.player = player; this.onChange = onChange;
     this.sheetEl = stage.sheetEl;
     this.own = null; this.held = null; this.tail = 0; this.lastDraw = 0;
-    this.move = null; this.from = null; this.since = 0; this.lastPose = null;
+    this.move = null; this.from = null; this.since = 0; this.lastPose = null; this.party = 0; this.drop = null; this.specials = null;
+    this.calm = matchMedia('(prefers-reduced-motion: reduce)');
     this.button = document.getElementById('discoDance');
     this.gear = document.getElementById('discoDanceSet');
     this.build();
@@ -55,6 +58,8 @@ export class Dancer {
     this.button.textContent = this.on ? 'Dancer · on' : 'Dancer · off';
     this.gear.hidden = !this.on;
     this.box.hidden = !this.shown;
+    this.stageEl.hidden = !this.shown;
+    if (!this.shown) this.party = 0;
     if (!this.shown) this.panel.hidden = true;
   }
 
@@ -66,12 +71,15 @@ export class Dancer {
     const grip = document.createElement('div');                      // only her body takes the finger, not the reflection or the air beside her
     grip.className = 'grip';
     box.append(this.canvas, grip);
+    this.stageEl = document.createElement('canvas');                // the party stage, behind her
+    this.stageEl.className = 'dancer-stage'; this.stageEl.hidden = true;
     this.buffer = document.createElement('canvas');
     const panel = this.panel = document.createElement('div');
     panel.className = 'dancer-panel'; panel.hidden = true;
     panel.innerHTML = `
       <label>Look <select data-k="look"></select></label>
       <label>Move <select data-k="move"></select></label>
+      <label>Party stage <select data-k="stage"><option value="auto">In drops and Caramell moves</option><option value="on">Always</option><option value="off">Off</option></select></label>
       <label>Speed <select data-k="speed"><option value="0.5">Half</option><option value="1">On the beat</option><option value="2">Double</option></select></label>
       <label>Size <input data-k="size" type="range" min="0.4" max="1.6" step="0.05"></label>
       <label class="tick">Floor reflection <input data-k="reflect" type="checkbox"></label>
@@ -87,12 +95,13 @@ export class Dancer {
       <input data-k="files" type="file" accept="image/png,image/webp,image/gif,.txt" multiple hidden>`;
     const top = document.querySelector('#sheet .disco-top');
     top.append(panel);
-    this.sheetEl.append(box);
+    this.sheetEl.append(this.stageEl, box);
 
     panel.addEventListener('input', (e) => {
       const k = e.target.dataset.k;
       if (k === 'move') Prefs.set('dancerMove', e.target.value);
       else if (k === 'speed') Prefs.set('dancerSpeed', Number(e.target.value));
+      else if (k === 'stage') Prefs.set('dancerStage', e.target.value);
       else if (k === 'size') Prefs.set('dancerSize', Number(e.target.value));
       else if (k === 'reflect') Prefs.set('dancerReflect', e.target.checked);
       else if (k === 'tint') { Prefs.set('dancerTint', e.target.checked); this.tinted = null; }
@@ -143,6 +152,7 @@ export class Dancer {
     options(move, [['auto', 'Auto'], ...list]);
     move.value = list.some(([v]) => v === Prefs.get('dancerMove')) ? Prefs.get('dancerMove') : 'auto';
     q('speed').value = String(Prefs.get('dancerSpeed') || 1);
+    q('stage').value = Prefs.get('dancerStage') || 'auto';
     q('size').value = String(Prefs.get('dancerSize') || 1);
     q('reflect').checked = Prefs.get('dancerReflect') !== false;
     q('tint').checked = Prefs.get('dancerTint') !== false;
@@ -204,10 +214,29 @@ export class Dancer {
     const kind = kindOf(secs[i][1]);
     return { start: secs[i][0], kind, before: secs.slice(0, i).filter(([, k]) => kindOf(k) === kind).length };
   }
+  /** where this song's two showpieces go: in the first drop and in the last, a few moves in (which two depends on the song) */
+  specialsFor(track, P) {
+    if (this.specials?.id === track.id) return this.specials.list;
+    let seed = 7;
+    for (const ch of String(track.id)) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
+    const secs = track.mix?.secs || [], beats = (i) => Math.floor(((secs[i + 1]?.[0] ?? this.stage.duration) - secs[i][0]) / P);
+    const drops = secs.map((_, i) => i).filter((i) => secs[i][1] === 'd' && beats(i) >= 2 * BLOCK);
+    const first = seed % SPECIALS.length, second = (first + 1 + ((seed >>> 8) % (SPECIALS.length - 1))) % SPECIALS.length;
+    const slot = (i, block, group) => ({ start: secs[i][0], block: Math.min(block, Math.floor(beats(i) / BLOCK) - 1), move: SPECIALS[group][(seed >>> 4) % SPECIALS[group].length] });
+    const list = !drops.length ? [] : [slot(drops[0], 3, first), drops.length > 1 ? slot(drops[drops.length - 1], 3, second) : slot(drops[0], 7, second)];
+    this.specials = { id: track.id, list };
+    return list;
+  }
   /** a new move every 8 beats, counted from where the part began, from the list that suits it (an unknown song counts as loud) */
   autoOf(at) {
     const part = this.partAt(at.sec);
-    const n = part ? Math.max(0, Math.floor(((at.sec - part.start) / at.P + 0.5) / BLOCK)) + 4 * part.before : Math.floor(at.b / BLOCK);
+    if (part?.kind === 'd') {
+      const block = Math.floor(((at.sec - part.start) / at.P + 0.5) / BLOCK);
+      const special = this.specialsFor(this.stage.track, at.P).find((s) => s.start === part.start && s.block === block);
+      if (special) return special.move;
+    }
+    const taken = part?.kind === 'd' && part.start > (this.stage.track?.mix?.secs[0]?.[0] ?? 0) ? 1 : 0;     // the celebration had the first block
+    const n = part ? Math.max(0, Math.floor(((at.sec - part.start) / at.P + 0.5) / BLOCK) - taken) + 4 * part.before : Math.floor(at.b / BLOCK);
     const set = AUTO[part ? part.kind : 'd'];
     return set[((n % set.length) + set.length) % set.length];
   }
@@ -219,9 +248,18 @@ export class Dancer {
       const left = (secs[i][0] - at.sec) / at.P;
       if (left <= -HIT_BEATS) continue;
       const length = Math.min(BUILD_BEATS, Math.round((secs[i][0] - secs[i - 1][0]) / at.P));
-      return left <= length && length >= 4 ? { left, length } : null;
+      return left <= length && length >= 4 ? { left, length, when: secs[i][0] } : null;
     }
     return null;
+  }
+  /** how this drop will be celebrated: drawn anew each time you come up to it, never the same twice in a row */
+  landingFor({ when, left }) {
+    const d = this.drop;
+    if (!d || d.when !== when || left > d.left + 1) {
+      const others = DROPS.filter((p) => p !== d?.pick);
+      this.drop = { when, left, pick: others[Math.floor(Math.random() * others.length)] };
+    } else d.left = left;
+    return this.drop.pick;
   }
   figurePose(now) {
     this.beatNow = null;
@@ -230,9 +268,9 @@ export class Dancer {
     if (!at) return idlePose(now / 1000);
     this.beatNow = at.b;
     const speed = Prefs.get('dancerSpeed') || 1, b = at.b * speed, pick = Prefs.get('dancerMove');
-    if (pick && pick !== 'auto' && MOVES.some(([v]) => v === pick)) return poseOf(pick, b);
+    if (pick && pick !== 'auto' && MOVES.some(([v]) => v === pick)) { this.move = pick; return poseOf(pick, b); }
     const build = this.buildAt(at), auto = build ? null : this.autoOf(at);
-    const [name, here] = build ? buildUp(build.left, build.length, at.b) : [auto, poseOf(auto, b)];
+    const [name, here] = build ? buildUp(build.left, build.length, at.b, this.landingFor(build)) : [auto, poseOf(auto, b)];
     if (name !== this.move) { this.from = this.lastPose; this.move = name; this.since = at.b; }
     const u = (at.b - this.since) / 0.6;       // slide from where she was into the new move (the hit lands at once)
     this.lastPose = this.from && name !== 'hit' && u >= 0 && u < 1 ? mix(this.from, here, u) : here;
@@ -268,7 +306,24 @@ export class Dancer {
     const h = Math.round(room * size), w = Math.round(Math.min(W * 0.96, h * ratio));
     const pos = Prefs.get('dancerPos');
     const x = pos ? pos.x * W : W / 2, y = pos ? pos.y * H : clamp(floor - h * reflect * 0.6, top + h * 0.8, H);
-    return { w, h, x, y, reflect };
+    return { w, h, x, y, reflect, floor };
+  }
+  /** the stage fades in when it is wanted; returns how far the camera pushes in on this beat */
+  drawParty(now, floor) {
+    const at = this.beat(), mode = Prefs.get('dancerStage') || 'auto';
+    const wanted = at && mode !== 'off' && (mode === 'on' || (!this.sheet && CARAMELL.includes(this.move)) || this.partAt(at.sec)?.kind === 'd');
+    this.party = clamp(this.party + (wanted ? 1 : -1) * clamp((now - this.lastDraw) / 450, 0.02, 0.34), 0, 1);
+    const el = this.stageEl;
+    el.style.opacity = this.party.toFixed(2);
+    if (!this.party || !at) return 0;
+    const W = this.sheetEl.clientWidth, H = Math.round(floor), dpr = Math.min(1.5, devicePixelRatio || 1);
+    if (el.width !== Math.round(W * dpr) || el.height !== Math.round(H * dpr)) { el.width = Math.round(W * dpr); el.height = Math.round(H * dpr); el.style.height = `${H}px`; }
+    const g = el.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawStage(g, W, H, H * 0.56, at.b, getAccent(), this.calm.matches);
+    const zoom = this.calm.matches ? 0 : 0.075 * kickOf(at.b) * this.party;     // the camera punches in on the beat
+    el.style.transform = `scale(${(1 + zoom).toFixed(3)})`;
+    return zoom;
   }
   draw(now = performance.now()) {
     if (!this.shown) return;
@@ -276,13 +331,14 @@ export class Dancer {
     let fw, fh, row = 0, col = 0, motion = null;
     if (sheet) { fw = (sheet.img.naturalWidth || sheet.img.width) / sheet.cols; fh = (sheet.img.naturalHeight || sheet.img.height) / sheet.rows; [row, col, motion] = this.sheetFrame(); }
     const ratio = sheet ? fw / fh : FIG_W / FIG_H;
-    const { w, h, x, y, reflect } = this.place(ratio);
-    const pose = sheet ? null : this.figurePose(now), travel = pose ? (pose.dx * h) / FIG_H : 0;     // the moonwalk moves all of her
+    const { w, h, x, y, reflect, floor } = this.place(ratio);
+    const pose = sheet ? null : this.figurePose(now), zoom = this.drawParty(now, floor), travel = pose ? (pose.dx * h) / FIG_H : 0;     // the moonwalk moves all of her
     const dpr = Math.min(2, devicePixelRatio || 1), feet = sheet ? h : (h * (FIG_H - 10)) / FIG_H, total = Math.round(feet + h * reflect);
     this.feet = feet;
     this.box.style.setProperty('--feet', `${Math.round(feet)}px`);
     const box = this.box.style;
-    box.width = `${w}px`; box.height = `${total}px`; box.transform = `translate(${Math.round(x + travel - w / 2)}px, ${Math.round(y - feet)}px)`;
+    box.width = `${w}px`; box.height = `${total}px`; box.transformOrigin = `50% ${Math.round(feet)}px`;
+    box.transform = `translate(${Math.round(x + travel - w / 2)}px, ${Math.round(y - feet)}px) scale(${(1 + zoom).toFixed(3)})`;
 
     // her, on her own canvas first (the floor shows the same picture upside down)
     const buf = this.buffer, bw = Math.max(1, Math.round(w * dpr)), bh = Math.max(1, Math.round(h * dpr));

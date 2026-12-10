@@ -192,7 +192,7 @@ function draw(c, rig, p, accent, { ponytail = 0, blink = false, beat = null } = 
 
 export const CHAN = {
   name: 'Kawaii anime',
-  body: { stand: 96, torso: 54, head: 50, hipHalf: 11, thigh: 44, shin: 44, ankle: 9, footSpread: 0.9, shoulderAt: 43, shoulderHalf: 16, upper: 33, fore: 31, reach: 1, ear: [55, 14] },
+  body: { stand: 96, torso: 54, head: 50, hipHalf: 11, thigh: 44, shin: 44, ankle: 9, footSpread: 0.9, shoulderAt: 43, shoulderHalf: 16, upper: 33, fore: 31, reach: 1, ear: [55, 14], crown: [31, 50] },
   behind,
   draw,
 };
