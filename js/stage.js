@@ -6,6 +6,7 @@
 import { Prefs } from './store.js';
 import { drawBackdrop, drawWindowWave, drawWindowSpectro, getAccent } from './waveform.js';
 import { DiscoEngine, drawDisco } from './disco.js';
+import { Dancer } from './dancer.js';
 import { clamp, toast } from './util.js';
 
 const WINDOW_SEC = 18;       // waveform: seconds visible
@@ -52,6 +53,7 @@ export class SheetStage {
     }
     loader.addEventListener('peaks', (e) => { if (this.track && e.detail.track.id === this.track.id) this.refresh(); });
     loader.addEventListener('progress', (e) => { if (this.track && e.detail.track.id === this.track.id && this.msg.classList.contains('on')) this.updateMsg(); });
+    this.dancer = document.getElementById('discoDance') ? new Dancer({ stage: this, player, onChange: () => this.onChange() }) : null;
     this.syncTabs();
   }
 
@@ -67,6 +69,7 @@ export class SheetStage {
     this.sheetEl.classList.toggle('disco', this.mode === 'disco');
     this.sheetEl.classList.toggle('dj', this.mode === 'dj');
     if (this.linkBtn) this.syncLink();
+    this.dancer?.sync();
   }
 
   setMode(m) {
@@ -235,6 +238,7 @@ export class SheetStage {
         if (this.player.playing && Prefs.get('haptic') !== false) { try { navigator.vibrate?.(16); } catch { /* ignore */ } }
       }
       drawDisco(this.discoCanvas, this.disco, now);
+      this.dancer?.draw(now);
       const txt = this.disco.bpm ? `${Math.round(this.disco.bpm)} BPM` : '';
       if (txt !== this.bpmText) { this.bpmText = txt; this.bpmEl.textContent = txt; }
     }

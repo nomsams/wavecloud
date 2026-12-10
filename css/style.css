@@ -316,11 +316,25 @@ body.is-playing .bass-btn.on .ic { animation: thump .45s ease-in-out infinite al
 .sheet-bg { will-change: transform; transform-origin: 50% 40%; }
 .sheet-disco { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; display: none; }
 .sheet.disco .sheet-disco { display: block; }
-.disco-top { position: absolute; z-index: 2; left: 0; right: 0; top: calc(54px + env(safe-area-inset-top)); display: none; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
+.disco-top { position: absolute; z-index: 4; left: 0; right: 0; top: calc(54px + env(safe-area-inset-top)); display: none; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
 .sheet.disco .disco-top { display: flex; }
 .disco-bpm { font-weight: 800; font-size: 13px; letter-spacing: .16em; color: #fff; text-shadow: 0 1px 10px rgba(0, 0, 0, .8); }
 .disco-link { pointer-events: auto; border: 1px solid rgba(255, 255, 255, .35); background: rgba(0, 0, 0, .35); color: rgba(255, 255, 255, .85); font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; padding: 4px 12px; border-radius: 999px; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 .disco-link.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); box-shadow: 0 0 14px var(--accent-glow); }
+/* the dancer (js/dancer.js) */
+.dancer { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; }
+.dancer[hidden], .dancer-panel[hidden], .dancer-panel [hidden] { display: none !important; }
+.dancer canvas { display: block; width: 100%; height: 100%; filter: drop-shadow(0 0 10px var(--accent-glow)); }
+.dancer .grip { position: absolute; left: 22%; right: 22%; top: 6%; height: calc(var(--feet, 200px) * .94); pointer-events: auto; touch-action: none; cursor: grab; }
+.dancer .grip:active { cursor: grabbing; }
+.dancer-panel { pointer-events: auto; width: min(300px, calc(100vw - 32px)); max-height: 48vh; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid rgba(255, 255, 255, .2); border-radius: 14px; background: rgba(10, 10, 12, .92); color: #fff; font-size: 12px; font-weight: 600; }
+.dancer-panel label { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.dancer-panel select, .dancer-panel input[type=number], .dancer-panel input[type=range] { width: 160px; accent-color: var(--accent); }
+.dancer-panel select, .dancer-panel input[type=number] { background: #1c1c20; color: #fff; border: 1px solid rgba(255, 255, 255, .25); border-radius: 8px; padding: 4px 6px; }
+.dancer-panel input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); }
+.dancer-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.dancer-acts button { border: 1px solid rgba(255, 255, 255, .3); background: transparent; color: #fff; border-radius: 999px; padding: 5px 10px; font-size: 11px; font-weight: 700; }
+.dancer-panel small { color: rgba(255, 255, 255, .65); font-weight: 500; line-height: 1.4; }
 /* spectrogram: dots blend additively into the artwork (they glow instead of sitting on top) */
 .s-wave.wide #sheetWave { mix-blend-mode: screen; filter: drop-shadow(0 0 5px var(--accent-glow)); }
 .sheet-head, .sheet-body { position: relative; z-index: 1; }
@@ -533,7 +547,7 @@ body.embed { background: var(--bg); overflow: hidden; }
 .install-card span { color: var(--muted); font-size: 12px; line-height: 1.35; }
 
 /* ====================== sleep timer, equalizer, new tracks, device files ====================== */
-.disco-btns { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.disco-btns { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; max-width: calc(100% - 96px); }   /* clear of the + button; on phones the dancer buttons take a second row */
 .disco-link[hidden], .btn[hidden] { display: none; }
 .sheet .chip.sleep-chip { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
 .sheet .chip.sleep-chip.on { width: auto; padding: 0 10px; color: var(--accent); border-color: var(--accent); }

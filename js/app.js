@@ -613,7 +613,7 @@ loader.addEventListener('peaks', (e) => {
   const body = $('.sheet-body', sheet);
   sheet.addEventListener('touchstart', (e) => {
     const tg = e.target;
-    mode = e.touches.length !== 1 || tg.closest('#sheetSeek, #sheetWave, input, select, .modal') || (tg.closest('.sheet-body') && body.scrollTop > 0) ? 'ignore' : null;
+    mode = e.touches.length !== 1 || tg.closest('#sheetSeek, #sheetWave, input, select, .modal, .dancer, .dancer-panel') || (tg.closest('.sheet-body') && body.scrollTop > 0) ? 'ignore' : null;
     sy = e.touches[0].clientY; sx = e.touches[0].clientX; dy = 0; t0 = performance.now();
   }, { passive: true });
   sheet.addEventListener('touchmove', (e) => {

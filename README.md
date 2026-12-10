@@ -153,6 +153,11 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
 - **Spectrogram** as an "LED ribbon": theme-tinted halftone dots mirrored around the bass line, transparent over the
   artwork, edge to edge, showing 36 s at a time (`SPEC_WINDOW_SEC` in `js/stage.js`) with the waveform drawn on top; both are drawn from the same
   clock on a fixed time grid, so they scroll in lockstep
+- **Dancer** (*Dancer* button at the top of Disco mode, `js/dancer.js`): a desktop-mascot style dancer after
+  [FAOSDance](https://github.com/DeflatedPickle/FAOSDance). The built-in character is drawn in code (`js/dancefig.js`) and moves on the
+  song's beat grid, with calmer moves outside the drops. Drag her; the gear button sets move, speed, size and floor reflection, and loads
+  your own sprite sheet (8 frames per row, one move per row, optional `.txt` with the names, e.g. FL-Chan from your FL Studio). Your sheet
+  is kept in this browser only and can be recoloured to the theme, skin tones excepted (`js/dancesheet.js`).
 - **Disco mode** (the *Disco* tab, or `D`): a live FFT of the output drives the lights. The kick blinks (screen flash,
   burst, ring) on the song's precomputed beat grid, segmented LED bars (40-70, scaled to the screen) stand on a glowing floor with a reflection, fall with gravity, keep
   floating peak caps and bounce on the kick; bass bars use the theme colour, everything higher is full colour,

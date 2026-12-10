@@ -26,3 +26,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## FAOSDance
+
+The dancer in Disco mode follows the idea and the sprite sheet layout of [FAOSDance](https://github.com/DeflatedPickle/FAOSDance)
+(MIT License, Copyright (c) 2018 DeflatedPickle). No code or pictures were copied from it. The built-in character is WaveCloud's own;
+FL-Chan belongs to Image-Line and is not included.

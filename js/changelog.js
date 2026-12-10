@@ -2,6 +2,14 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.21.0', date: '2026-12-10', title: 'A dancer for Disco',
+    items: [
+      'Open the full player, pick Disco and press Dancer at the top. She dances on the beat of the song, calmer in quiet parts, and wears the colours of the app.',
+      'Drag her anywhere. The gear button has the moves, the speed, the size and the floor reflection.',
+      'You can use your own sprite sheet in the FL Studio layout (8 frames in a row). It can be recoloured to match the app, leaving skin tones alone, and it stays on your device.',
+    ],
+  },
+  {
     v: '3.20.0', date: '2026-12-09', title: 'DJ controller: send your own mixes to learn from',
     items: [
       'Mix a song into the next with REC on, then open SEQ and press Send. The mixes are picked out of the recording: where the new song came in, where the bass changed over, when the old one was gone and what every knob did.',
