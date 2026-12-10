@@ -33,7 +33,7 @@ export function skeleton(p, body) {
     const to = { x: neck.x + (left ? p.alx : p.arx) * body.reach, y: neck.y + (left ? p.aly : p.ary) * body.reach };
     const [out, down] = body.ear, ear = { x: head.x + side * out * Math.cos(tilt) - down * Math.sin(tilt), y: head.y + side * out * Math.sin(tilt) + down * Math.cos(tilt) };
     to.x += (ear.x - to.x) * toEar; to.y += (ear.y - to.y) * toEar;
-    const arm = reach(shoulder, to, body.upper * long, body.fore * long, (j) => side * j.x + 0.4 * j.y);
+    const arm = reach(shoulder, to, body.upper * long, body.fore * long, (j) => (left ? p.ul : p.ur) * j.x + 0.4 * j.y);
     return { side, shoulder, elbow: arm.joint, hand: arm.end, open: left ? p.ol : p.or, near: left ? p.zl : p.zr, breeze: left ? p.bl : p.br, piano: p.piano, play: p.play };
   });
   return { hip, neck, head, tilt, at, legs, arms, face: p.face, shrug: [p.sl, p.sr] };   // shrug: for the top of the torso
@@ -91,6 +91,16 @@ export function drawEffects(c, rig, p, accent) {
       c.beginPath(); c.arc(a.hand.x, a.hand.y, 18 + i * 8, towards - 0.55, towards + 0.55);
       c.lineWidth = 3; c.strokeStyle = '#fff'; c.stroke();
     }
+  }
+  if (p.rope > 0.05) {
+    const { hand } = rig.arms[1], turn = TAU * p.spin, cx = hand.x + 8 * Math.cos(turn), cy = hand.y - 30 + 4 * Math.sin(turn);
+    c.globalAlpha = p.rope;
+    for (const [width, colour] of [[6.5, '#4b2438'], [3, '#ffe9a8']]) {
+      c.lineWidth = width; c.strokeStyle = colour;
+      c.beginPath(); c.moveTo(hand.x, hand.y); c.quadraticCurveTo(hand.x + 12, hand.y - 12, cx + 30 * Math.cos(turn), cy + 11 * Math.sin(turn)); c.stroke();
+      c.beginPath(); c.ellipse(cx, cy, 34, 11 + 2 * Math.sin(turn), 0.12 * Math.cos(turn), 0, TAU); c.stroke();
+    }
+    c.globalAlpha = 1;
   }
   if (p.burst > 0.02) {
     const spread = 1 - p.burst;

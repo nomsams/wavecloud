@@ -7,6 +7,7 @@ const TAU = Math.PI * 2;
 const REST = { hx: 0, hy: -104, lean: 0, tilt: 0, flx: -20, fly: 0, frx: 20, fry: 0, alx: -46, aly: 58, arx: 46, ary: 58, sx: 1, lift: 0, mouth: 0, happy: 0,
   face: 0,            // head and shoes turned to the left (-1) or right (1)
   kl: -1, kr: 1,      // which way each knee bends (the default is outwards)
+  ul: -1, ur: 1,      // which way each elbow bends (the default is outwards)
   tl: 0, tr: 0,       // heel raised, standing on the toe (negative: only the heel touches)
   dx: 0,              // how far the whole body has travelled sideways
   el: 0, er: 0,       // the hand goes to the ear (1), wherever this character has its ears
@@ -18,7 +19,8 @@ const REST = { hx: 0, hy: -104, lean: 0, tilt: 0, flx: -20, fly: 0, frx: 20, fry
   bl: 0, br: 0,       // the breeze of a fanning hand
   sl: 0, sr: 0,       // shoulder lifted (negative: dropped)
   ptl: 0, ptr: 0,     // the shoe pivots (left foot: positive turns the toes in; right foot: negative)
-  burst: 0 };         // the flash when the hands hit
+  burst: 0,           // the flash when the hands hit
+  rope: 0, spin: 0 }; // a lasso swung over the raised right hand (spin: how far round it is, in turns)
 const pose = (p) => ({ ...REST, ...p });
 
 const hit = (b) => (Math.cos(TAU * b) + 1) / 2;              // 1 on the beat, 0 half-way to the next
@@ -28,7 +30,7 @@ const wrap = (v, m) => ((v % m) + m) % m;
 const ease = (u) => { const v = Math.max(0, Math.min(1, u)); return v * v * (3 - 2 * v); };
 export const mix = (a, b, u) => { const o = {}; for (const k in a) o[k] = a[k] + (b[k] - a[k]) * u; return o; };
 /** the same pose, left and right swapped */
-const mirror = (p) => ({ ...p, hx: -p.hx, lean: -p.lean, tilt: -p.tilt, flx: -p.frx, fly: p.fry, frx: -p.flx, fry: p.fly, alx: -p.arx, aly: p.ary, arx: -p.alx, ary: p.aly, kl: -p.kr, kr: -p.kl, tl: p.tr, tr: p.tl,
+const mirror = (p) => ({ ...p, hx: -p.hx, lean: -p.lean, tilt: -p.tilt, flx: -p.frx, fly: p.fry, frx: -p.flx, fry: p.fly, alx: -p.arx, aly: p.ary, arx: -p.alx, ary: p.aly, kl: -p.kr, kr: -p.kl, ul: -p.ur, ur: -p.ul, tl: p.tr, tr: p.tl,
   face: -p.face, dx: -p.dx, el: p.er, er: p.el, ol: p.or, or: p.ol, zl: p.zr, zr: p.zl, bl: p.br, br: p.bl, sl: p.sr, sr: p.sl, ptl: -p.ptr, ptr: -p.ptl });
 /** held poses, one every `len` beats: the body snaps into each so that it arrives exactly on its time */
 const keys = (frames, len, b, snap = 0.65) => { const t = b / len, i = Math.floor(t); return mix(frames[wrap(i, frames.length)], frames[wrap(i + 1, frames.length)], ease((frac(t) - (1 - snap)) / snap)); };
@@ -43,7 +45,7 @@ const PASSINHO = [HEEL, CROSS, mirror(HEEL), mirror(CROSS), KNEES_IN, KNEES_OUT,
 const SNAP = pose({ hx: 7, lean: 0.07, tilt: 0.14, flx: -24, frx: 26, tr: 0.5, alx: 10, aly: 20, arx: 58, ary: 2, happy: 1 });
 const SNAPS = [SNAP, mirror(SNAP)];
 // the Trump dance: one fist pumps in front while the other draws back, hips swinging against them
-const FIST = pose({ hx: 11, hy: -101, lean: -0.08, tilt: 0.09, flx: -25, frx: 25, tl: 0.4, alx: -8, aly: 14, zl: 1, arx: 64, ary: 30, mouth: 0.2 });
+const FIST = pose({ hx: 11, hy: -101, lean: -0.08, tilt: 0.09, flx: -25, frx: 25, tl: 0.4, alx: -8, aly: 28, zl: 1, arx: 64, ary: 43, mouth: 0.2 });
 const FISTS = [FIST, mirror(FIST)];
 
 // the C-walk, footwork only: step behind, heel out, toes in, toes out, then the same on the other side
@@ -53,6 +55,11 @@ const TOES_IN = pose({ hy: -93, lean: 0.03, tilt: -0.05, flx: -32, frx: 32, ptl:
 const TOES_OUT = pose({ hy: -95, tilt: 0.05, flx: -10, frx: 10, ptl: -0.9, ptr: 0.9, alx: -40, aly: 46, arx: 40, ary: 46, mouth: 0.3 });
 const CWALK = [BEHIND, HEEL_OUT, TOES_IN, TOES_OUT, mirror(BEHIND), mirror(HEEL_OUT), mirror(TOES_IN), mirror(TOES_OUT)];
 
+// the two-step: step out, bring the other foot in with a clap beside the head, then the same to the other side
+const OPEN = pose({ hx: 5, lean: 0.04, tilt: -0.07, flx: -30, frx: 30, alx: -40, aly: 54, arx: 52, ary: 46, mouth: 0.3 });
+const CLOSE = pose({ dx: 24, hx: 6, lean: 0.07, tilt: 0.13, flx: -9, tl: 0.7, frx: 10, alx: 38, aly: 2, arx: 54, ary: -6, ol: 1, or: 1, happy: 1 });
+const TWOSTEP = [OPEN, CLOSE, mirror(OPEN), mirror(CLOSE)];
+
 // ---------- ombrinho: Brazil's shoulder dance ----------
 const pop = (x) => Math.tanh(2.6 * x) / Math.tanh(2.6);       // hurries between the ends and stays there a moment
 /** the basic: one shoulder up per beat, the other down, forearms loose in front */
@@ -61,12 +68,12 @@ const ombrinho = (b) => {
   return pose({ hx: -6 * s, hy: -101 + 6 * hit(b), lean: -0.06 * s, tilt: 0.13 * s, flx: -24, frx: 24, tr: 0.4 * Math.max(0, s), tl: 0.4 * Math.max(0, -s),
     sl, sr, alx: -34, aly: 36 - 1.5 * sl, arx: 34, ary: 36 - 1.5 * sr, zl: Math.max(0, s) * 0.5, zr: Math.max(0, -s) * 0.5, mouth: 0.3 });
 };
-/** double: the same shoulder twice, quick, then the other */
+/** double: like the basic, but the raised shoulder pops twice before the other one takes over */
 const ombrinhoDouble = (b) => {
-  const up = hit(2 * b), left = wrap(Math.floor(b), 2) === 0;
-  const p = pose({ hx: -7, hy: -100 + 7 * up, lean: -0.07, tilt: 0.12 + 0.05 * up, flx: -24, frx: 26, tr: 0.5 * up,
-    sl: -3 + 17 * up, sr: -4, alx: -40, aly: 30 - 24 * up, arx: 30, ary: 44, zl: 0.7 * up, mouth: up });
-  return left ? p : mirror(p);
+  const v = wrap(b + 0.25, 2), s = (v < 1 ? 1 : -1) * ease(Math.min(wrap(v, 1), 1 - wrap(v, 1)) / 0.22), twice = 0.4 + 0.6 * hit(2 * b);
+  const sl = s > 0 ? 15 * s * twice : 9 * s, sr = s < 0 ? -15 * s * twice : -9 * s;
+  return pose({ hx: -6 * s, hy: -101 + 5 * hit(2 * b), lean: -0.06 * s, tilt: 0.13 * s, flx: -24, frx: 24, tr: 0.4 * Math.max(0, s), tl: 0.4 * Math.max(0, -s),
+    sl, sr, alx: -34, aly: 36 - 1.4 * sl, arx: 34, ary: 36 - 1.4 * sr, zl: Math.max(0, s) * 0.5, zr: Math.max(0, -s) * 0.5, mouth: 0.3 });
 };
 /** rolling: the shoulders circle one after the other, the whole body riding the wave */
 const ombrinhoRoll = (b) => {
@@ -86,6 +93,54 @@ const ombrinhoStep = (b) => {
   const out = { dx: right ? -46 + 23 * q : 46 - 23 * (q - 4), fly: right ? 0 : -lift, fry: right ? -lift : 0, face: (right ? 0.45 : -0.45) * go };
   const arm = right ? { arx: 34 + 38 * go, ary: p.ary - 34 * go, or: 1 } : { alx: -34 - 38 * go, aly: p.aly - 34 * go, ol: 1 };
   return { ...p, ...out, ...arm };
+};
+
+// ---------- hopak, the Cossack dance ----------
+// squat kicks: down low with the arms folded, one leg shooting out on every beat
+const SQUAT = pose({ hy: -56, flx: -22, frx: 22, tl: 0.7, tr: 0.7, alx: 18, aly: 22, arx: -18, ary: 30, mouth: 0.5 });
+const SHOOT = pose({ hx: -7, hy: -52, lean: -0.1, tilt: 0.07, flx: -14, tl: 0.7, frx: 96, fry: -13, tr: -1, alx: 18, aly: 22, arx: -18, ary: 30, mouth: 1 });
+const SQUATS = [SHOOT, SQUAT, mirror(SHOOT), SQUAT];
+const hopakSquat = (b) => { const p = keys(SQUATS, 0.5, b, 0.7); p.hy -= 7 * Math.sin(Math.PI * frac(b)) ** 2; return p; };
+// heel taps: one heel out, the arm on that side thrown wide, the other hand on the hip
+const TAP = pose({ hx: -9, hy: -99, lean: -0.09, tilt: 0.13, flx: -14, frx: 54, fry: -6, tr: -1, alx: -26, aly: 40, arx: 84, ary: -10, or: 1, long: 0.12, happy: 1 });
+const HOME = pose({ hy: -93, flx: -13, frx: 13, alx: -26, aly: 40, arx: 26, ary: 40, mouth: 0.5 });
+const TAPS = [TAP, HOME, mirror(TAP), HOME];
+const hopakHeel = (b) => { const p = keys(TAPS, 1, b, 0.6); p.hy += 5 * hit(2 * b); return p; };
+// the split jump: crouch on one beat, fly with the legs wide on the next, hands towards the toes
+const LOAD = pose({ hy: -66, flx: -26, frx: 26, alx: -30, aly: 38, arx: 30, ary: 38 });
+const SPLIT = pose({ lift: 36, hy: -92, flx: -88, fly: -34, tl: 0.8, frx: 88, fry: -34, tr: 0.8, alx: -86, aly: 26, arx: 86, ary: 26, ol: 1, or: 1, long: 0.18, mouth: 1, happy: 1 });
+const hopakJump = (b) => keys([LOAD, SPLIT], 1, b, 0.55);
+
+// ---------- Gangnam style ----------
+// riding the horse: legs wide, bouncing from foot to foot (right, left, right, right, then the other way round) with the wrists
+// crossed on the reins; every other eight beats one arm leaves them to swing the lasso
+const GALLOP = [1, -1, 1, 1, -1, 1, -1, -1];
+const gangnam = (b) => {
+  const u = frac(b), hop = Math.sin(Math.PI * u), right = GALLOP[wrap(Math.floor(b), GALLOP.length)] > 0, jolt = hit(b);
+  const p = pose({ hx: (right ? -6 : 6) * hop, hy: -90 + 8 * jolt, tilt: 0.07 * swing(b, 4), lift: 5 * hop, flx: -38, fly: right ? 0 : -17 * hop, frx: 38, fry: right ? -17 * hop : 0,
+    alx: 9, aly: 28 + 10 * jolt, arx: -9, ary: 23 + 10 * jolt, zl: 0.3, zr: 0.3, mouth: 0.4 });
+  const w = ease(Math.min(wrap(b, 16) - 8, 16 - wrap(b, 16)) / 0.6);          // 0 on the reins, 1 swinging
+  if (w <= 0) return p;
+  return mix(p, { ...p, arx: 70 + 15 * Math.cos(TAU * b), ary: -70 + 7 * Math.sin(TAU * b), long: 0.55, zr: 0, rope: 1, spin: b, happy: 1, mouth: 1 }, w);
+};
+
+// ---------- baby shark ----------
+/** small jaws: one hand above the other, opening between the beats and snapping shut on them */
+const jaws = (b, gap, middle, more) => {
+  const o = gap * (1 - hit(b));
+  return pose({ hy: -101 + 5 * hit(b), tilt: 0.12 * swing(b, 4), hx: 4 * swing(b, 4), alx: -5, aly: middle - 7 - o, arx: 5, ary: middle + 7 + o, ul: -1, ur: 1, ol: 1, or: 1, mouth: o / gap, ...more });
+};
+const SHARK = [
+  (b) => jaws(b, 7, 27, { happy: 1 }),                                  // baby: two little pinches
+  (b) => jaws(b, 17, 33, {}),                                           // mummy: the hands
+  (b) => { const o = 1 - hit(b); return pose({ hx: -5, hy: -99 + 7 * hit(b), lean: 0.06, tilt: 0.11, flx: -34, frx: 34, arx: 52 + 46 * o, ary: 10 - 50 * o, alx: 44, aly: 22 + 34 * o, ul: 0, long: 0.22, ol: 1, or: 1, mouth: o }); },   // daddy: the whole arms, off to one side
+  (b) => jaws(b, 12, 30, { ol: 0, or: 0, lean: 0.1, hy: -93 + 4 * hit(b) }),  // grandma: no teeth, bent a little
+  (b) => { const s = Math.tanh(1.8 * Math.cos(Math.PI * b)); return pose({ hx: 12 * s, hy: -101 + 5 * hit(b), lean: -0.07 * s, tilt: 0.1 * s, alx: -4, aly: -104, arx: 4, ary: -104, long: 1.1, ol: 1, or: 1, happy: 1 }); },   // the fin
+  (b) => { const s = Math.sin(Math.PI * b), c = Math.cos(Math.PI * b); return pose({ hx: 10 * s, hy: -101 + 6 * hit(b), tilt: 0.1 * s, alx: -52 - 20 * s, aly: 14 - 30 * c, arx: 52 - 20 * s, ary: 14 + 30 * c, ol: 1, or: 1, mouth: 1 }); },   // swimming off
+];
+const babyShark = (b) => {
+  const t = wrap(b, SHARK.length * 4), i = Math.floor(t / 4), into = t - i * 4, here = SHARK[i](b);
+  return into < 0.5 ? mix(SHARK[wrap(i - 1, SHARK.length)](b), here, ease(into / 0.5)) : here;
 };
 
 // ---------- the way into a drop ----------
@@ -140,8 +195,8 @@ const BANK = {
   sway: (b) => { const s = swing(b, 4); return pose({ hx: 18 * s, hy: -105 + 5 * hit(b), lean: -0.1 * s, tilt: 0.16 * s, alx: -66 + 18 * s, aly: -48, arx: 66 + 18 * s, ary: -48, happy: 1 }); },
   wave: (b) => pose({ hx: 10 * swing(b, 4), hy: -105 + 6 * hit(b), tilt: 0.09 * swing(b, 4), alx: -62, aly: 6 + 34 * swing(b, 2), arx: 62, ary: 6 + 34 * swing(b - 0.5, 2), mouth: 0.3 }),
   step: (b) => {
-    const s = swing(b, 4), lift = Math.max(0, Math.sin(TAU * b)) * 16, right = swing(b - 0.25, 4) >= 0, clap = Math.floor(b) % 2 ? hit(b) : 0;
-    return pose({ hx: 22 * s, hy: -103 + 7 * hit(b), lean: 0.05 * s, flx: -22 + 14 * s, fly: right ? 0 : -lift, frx: 22 + 14 * s, fry: right ? -lift : 0, alx: -44 + 38 * clap, aly: 28 - 14 * clap, arx: 44 - 38 * clap, ary: 28 - 14 * clap, mouth: clap });
+    const p = keys(TWOSTEP, 1, b, 0.6), lift = 11 * Math.sin(Math.PI * ease((frac(b) - 0.4) / 0.6)), left = wrap(Math.floor(b), 4) < 2;
+    return { ...p, hy: p.hy + 6 * hit(b), fly: left ? -lift : 0, fry: left ? 0 : -lift };     // only the foot that moves leaves the floor
   },
   // Facing one way and gliding the other: one foot stays on its toe while the flat one slides back, swapping every beat.
   moonwalk: (b) => {
@@ -158,10 +213,22 @@ const BANK = {
     });
   },
   passinho: (b) => { const p = keys(PASSINHO, 0.5, b); p.hy += 4 * hit(2 * b); return p; },
+  // Seen half from the side. On the beat the legs are split, one ahead and one behind; between beats the back knee comes up and
+  // through while the front foot slides back under the body. Fists drive down together on each landing.
   runningman: (b) => {
-    const u = frac(b), up = Math.sin(Math.PI * u), left = wrap(Math.floor(b), 2) === 0, pump = hit(b);
-    return pose({ hy: -99 + 7 * pump, lean: 0.05, flx: left ? -14 : -30 + 8 * u, fly: left ? -34 * up : 0, frx: left ? 30 - 8 * u : 14, fry: left ? 0 : -34 * up, tl: left ? up : 0, tr: left ? 0 : up,
-      alx: -30, aly: 8 + 30 * pump, arx: 30, ary: 8 + 30 * pump, tilt: left ? -0.07 : 0.07, mouth: pump });
+    const q = wrap(b, 8), dir = q < 4 ? 1 : -1, turn = ease(Math.min(wrap(q, 4), 4 - wrap(q, 4)) / 0.3);
+    const u = frac(b), stride = 42 * Math.cos(Math.PI * u), knee = 40 * Math.sin(Math.PI * u), left = wrap(Math.floor(b), 2) === 0;
+    const sliding = dir * stride, lifted = -dir * stride, pull = Math.sin(Math.PI * u);
+    return pose({
+      face: 0.8 * dir * turn, hy: -92 + 6 * hit(b) - 6 * pull, lean: 0.13 * dir * turn, tilt: -0.04 * dir, kl: dir, kr: dir, ul: -dir, ur: -dir,
+      flx: -3 + (left ? sliding : lifted), fly: left ? 0 : -knee, tl: left ? 0 : 0.6, frx: 3 + (left ? lifted : sliding), fry: left ? -knee : 0, tr: left ? 0.6 : 0,
+      alx: -22 + 26 * dir, aly: 50 - 22 * pull, arx: 22 + 26 * dir, ary: 50 - 22 * pull, mouth: pull,
+    });
+  },
+  /** both fists punch up and out on the beat */
+  pump2: (b) => {
+    const up = hit(b), out = 40 + 48 * up, high = 14 - 68 * up;
+    return pose({ hy: -101 + 10 * up, tilt: 0.07 * swing(b, 4), flx: -29, frx: 29, alx: -out, aly: high, arx: out, ary: high, long: 0.35 * up, zl: 0.4 * up, zr: 0.4 * up, mouth: 1, happy: frac(b / 8) > 0.5 ? 1 : 0 });
   },
   cwalk: (b) => { const p = keys(CWALK, 0.5, b, 0.7); p.hy += 4 * hit(2 * b); p.dx = 28 * swing(b, 8); return p; },
   ombrinho,
@@ -182,16 +249,21 @@ const BANK = {
   },
   fan,
   piano,
+  babyshark: babyShark,
+  hopak: hopakSquat,
+  hopakheel: hopakHeel,
+  hopakjump: hopakJump,
+  gangnam,
   // the whole way into a drop, over and over, to look at it without waiting for one
   buildup: (b) => { const t = wrap(b, BUILD_BEATS + 4); return t < BUILD_BEATS + HIT_BEATS ? buildUp(BUILD_BEATS - t, BUILD_BEATS, b)[1] : BANK.passinho(b); },
 };
 
-export const MOVES = [['ombrinho', 'Ombrinho'], ['ombrinho2', 'Ombrinho double'], ['ombroroll', 'Ombrinho roll'], ['ombrolow', 'Ombrinho low'], ['ombrostep', 'Ombrinho slide'], ['buildup', 'Build-up and drop'], ['passinho', 'Passinho (Brazil phonk)'], ['cwalk', 'C-walk'], ['moonwalk', 'Moonwalk'], ['trump', 'Trump dance'], ['runningman', 'Running man'], ['handsup', 'Hands up'], ['pump', 'Fist pump'],
+export const MOVES = [['ombrinho', 'Ombrinho'], ['ombrinho2', 'Ombrinho double'], ['ombroroll', 'Ombrinho roll'], ['ombrolow', 'Ombrinho low'], ['ombrostep', 'Ombrinho slide'], ['buildup', 'Build-up and drop'], ['passinho', 'Passinho (Brazil phonk)'], ['cwalk', 'C-walk'], ['gangnam', 'Gangnam style'], ['hopak', 'Hopak squat kicks'], ['hopakheel', 'Hopak heel taps'], ['hopakjump', 'Hopak split jump'], ['moonwalk', 'Moonwalk'], ['trump', 'Trump dance'], ['runningman', 'Running man'], ['handsup', 'Hands up'], ['pump', 'Fist pump'], ['pump2', 'Fist pump (two hands)'],
   ['point', 'Disco point'], ['bounce', 'Bounce'], ['fan', 'Hand fan'], ['piano', 'Air piano'], ['lean', 'Shoulder lean'], ['snap', 'Finger snaps'], ['step', 'Side step'], ['wave', 'Arm wave'], ['sway', 'Sway'],
-  ['headnod', 'Head side to side'], ['headphones', 'Headphone vibe'], ['twirl', 'Twirl'], ['jump', 'Jump']];
+  ['headnod', 'Head side to side'], ['headphones', 'Headphone vibe'], ['twirl', 'Twirl'], ['jump', 'Jump'], ['babyshark', 'Baby shark']];
 /** what Auto dances, in order, in each kind of part: d = drop, m = melodic, c = intro, break and outro */
 export const AUTO = {
-  d: ['ombrinho', 'passinho', 'ombrinho2', 'cwalk', 'pump', 'trump', 'ombrolow', 'runningman', 'ombrostep', 'point', 'handsup', 'moonwalk', 'ombroroll', 'bounce', 'twirl', 'jump'],
+  d: ['ombrinho', 'passinho', 'ombrinho2', 'cwalk', 'gangnam', 'pump', 'trump', 'pump2', 'hopakheel', 'hopak', 'ombrolow', 'runningman', 'ombrostep', 'point', 'handsup', 'moonwalk', 'ombroroll', 'bounce', 'twirl', 'hopakjump', 'jump'],
   m: ['headnod', 'ombroroll', 'lean', 'moonwalk', 'snap', 'ombrinho', 'trump', 'headphones', 'step', 'wave'],
   c: ['headnod', 'sway', 'headphones', 'wave'],
 };

@@ -2,6 +2,16 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.25.0', date: '2026-12-10', title: 'Gangnam style, hopak, baby shark and better footwork',
+    items: [
+      'New: Gangnam style with the horse ride and the lasso, three hopak moves (squat kicks, heel taps, split jump), baby shark and a fist pump with both hands.',
+      'Running man redone, seen half from the side so the stride and the knee read.',
+      'Side step is now a two-step with a clap beside the head, and ombrinho double pops one shoulder twice before the other takes over.',
+      'Trump dance: the fists sit a little lower.',
+      'Baby shark is picked by hand only, under the gear button in Disco.',
+    ],
+  },
+  {
     v: '3.24.0', date: '2026-12-10', title: 'Ombrinho, C-walk, Trump dance and a build-up into the drop',
     items: [
       'Ombrinho, the Brazilian shoulder dance, in five versions: basic, double, roll, low and slide.',
