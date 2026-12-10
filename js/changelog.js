@@ -2,6 +2,14 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.23.0', date: '2026-12-10', title: 'New dance moves: moonwalk, passinho and more',
+    items: [
+      'Eight new moves: moonwalk, passinho (Brazil phonk footwork), running man, hands up, shoulder lean, finger snaps, head side to side and headphone vibe.',
+      'Auto follows the song: footwork and club moves in the drops, groove moves and head tilts in melodic parts, quiet ones in intros, breaks and outros.',
+      'Less jumping: the jump comes up rarely and is lower.',
+    ],
+  },
+  {
     v: '3.22.0', date: '2026-12-10', title: 'A cuter dancer, and your own character sheets',
     items: [
       'New standard look in an anime style: twin tails, big shiny eyes, cat-ear headphones and a frilly dress in the app colour. She winks now and then.',

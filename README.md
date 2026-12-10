@@ -156,7 +156,8 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
 - **Dancer** (*Dancer* button at the top of Disco mode, `js/dancer.js`): a desktop-mascot style dancer after
   [FAOSDance](https://github.com/DeflatedPickle/FAOSDance). Two built-in characters are drawn in code, the anime look (`js/dancechan.js`, the
   standard) and the classic one (`js/dancefig.js`, which also holds the moves); *Settings → Dancer look* picks. They move on the
-  song's beat grid, with calmer moves outside the drops. Drag her; the gear button sets move, speed, size and floor reflection, and loads
+  song's beat grid. *Auto* chooses by the part of the song: passinho, running man, moonwalk and fist pumps in drops, shoulder leans,
+  snaps and head tilts in melodic parts, quieter ones in intros, breaks and outros. Drag her; the gear button sets move, speed, size and floor reflection, and loads
   your own sprite sheet (8 frames per row, one move per row, optional `.txt` with the names, e.g. FL-Chan from your FL Studio). Your sheet
   is kept in this browser only and can be recoloured to the theme, skin tones excepted (`js/dancesheet.js`). A picture of 3 × 2 poses
   on a plain background (for example from an image generator) works too: the background is cut away, the poses are lined up on their

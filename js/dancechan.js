@@ -105,13 +105,15 @@ export function drawChan(c, p, accent, { ponytail = 0, blink = false, beat = nul
   // legs: knee socks and strap shoes
   for (const side of [-1, 1]) {
     const root = { x: hip.x + side * 11, y: hip.y + 4 }, foot = side < 0 ? { x: p.flx * 0.9, y: p.fly - 9 } : { x: p.frx * 0.9, y: p.fry - 9 };
-    const leg = reach(root, foot, 44, 44, (j) => side * j.x);
+    const leg = reach(root, foot, 44, 44, (j) => (side < 0 ? p.kl : p.kr) * j.x);
     limb(c, [root, leg.joint, leg.end], 14, SKIN);
     limb(c, [leg.joint, leg.end], 14, WHITE);
     stroke(c, col.main, 4, () => { c.moveTo(leg.joint.x - 7, leg.joint.y + 2); c.lineTo(leg.joint.x + 7, leg.joint.y + 2); });
-    const sx = leg.end.x + side * 5, sy = leg.end.y + 5;
-    oval(c, sx, sy, 15, 10.5, col.deep, 2.2);
-    oval(c, sx - side * 3, sy - 3.5, 7, 3, 'rgba(255,255,255,.35)');
+    const toe = side * (1 - Math.abs(p.face)) + p.face;
+    c.save(); c.translate(leg.end.x + toe * 5, leg.end.y + 5); c.rotate(toe * 0.75 * (side < 0 ? p.tl : p.tr));
+    oval(c, 0, 0, 15, 10.5, col.deep, 2.2);
+    oval(c, -toe * 3, -3.5, 7, 3, 'rgba(255,255,255,.35)');
+    c.restore();
     stroke(c, WHITE, 3, () => { c.moveTo(leg.end.x - 7, leg.end.y + 1); c.lineTo(leg.end.x + 7, leg.end.y + 1); });
   }
 
@@ -136,6 +138,7 @@ export function drawChan(c, p, accent, { ponytail = 0, blink = false, beat = nul
   // head
   c.save(); c.translate(head.x, head.y); c.rotate(a);
   shape(c, SKIN, () => { c.moveTo(-49, -4); c.bezierCurveTo(-49, -54, 49, -54, 49, -4); c.bezierCurveTo(49, 26, 30, 45, 0, 47); c.bezierCurveTo(-30, 45, -49, 26, -49, -4); });
+  c.save(); c.translate(p.face * 10, 0);              // her face turns with her
   for (const side of [-1, 1]) {
     const g = c.createRadialGradient(side * 32, 26, 0, side * 32, 26, 13); g.addColorStop(0, 'rgba(255,92,128,.62)'); g.addColorStop(1, 'rgba(255,92,128,0)');
     oval(c, side * 32, 26, 13, 8, g);
@@ -149,6 +152,7 @@ export function drawChan(c, p, accent, { ponytail = 0, blink = false, beat = nul
     shape(c, '#a02b50', () => { c.moveTo(-8, 31); c.quadraticCurveTo(0, 33, 8, 31); c.quadraticCurveTo(6, 44, 0, 43); c.quadraticCurveTo(-6, 44, -8, 31); }, 1.5);
     oval(c, 0, 39.5, 4.5, 2.6, '#ff8ba5');
   } else stroke(c, INK, 2.4, () => { c.moveTo(-9, 32); c.quadraticCurveTo(-5, 38, 0, 33); c.quadraticCurveTo(5, 38, 9, 32); });      // the little cat mouth
+  c.restore();
   // fringe, side locks, the one hair that stands up
   for (const side of [-1, 1]) shape(c, col.hair, () => { c.moveTo(side * 36, -22); c.bezierCurveTo(side * 56, -14, side * 58, 22, side * 46, 54); c.bezierCurveTo(side * 46, 30, side * 40, 20, side * 38, 8); });
   shape(c, col.hair, () => {

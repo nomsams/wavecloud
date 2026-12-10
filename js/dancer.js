@@ -4,7 +4,7 @@ import { Prefs } from './store.js';
 import { gridAt } from './gridmap.js';
 import { getAccent } from './waveform.js';
 import { clamp, toast } from './util.js';
-import { MOVES, HIGH, CALM, poseOf, idlePose, heldPose, mix, drawFigure } from './dancefig.js';
+import { MOVES, AUTO, poseOf, idlePose, heldPose, mix, drawFigure } from './dancefig.js';
 import { drawChan } from './dancechan.js';
 import { COLS, stored, store, forget, readImage, guessRows, recolour, isOpaque, keyOut, cutPoses } from './dancesheet.js';
 
@@ -17,6 +17,7 @@ export class Dancer {
     this.stage = stage; this.player = player; this.onChange = onChange;
     this.sheetEl = stage.sheetEl;
     this.own = null; this.held = null; this.tail = 0; this.lastDraw = 0;
+    this.move = null; this.from = null; this.since = 0;
     this.button = document.getElementById('discoDance');
     this.gear = document.getElementById('discoDanceSet');
     this.build();
@@ -186,21 +187,26 @@ export class Dancer {
     const st = this.stage, t = st.track;
     if (!t || !this.player.playing || !st.isCurrent) return null;
     const sec = this.player.smoothTime, m = t.mix;
-    if (m?.bpm) { const g = gridAt(m, sec, st.duration); return { b: (sec - g.o) / g.P, sec }; }
+    if (m?.bpm) { const g = gridAt(m, sec, st.duration); return { b: (sec - g.o) / g.P, sec, P: g.P }; }
     const bpm = st.disco.bpm || t.bpm;
-    return bpm ? { b: ((sec - (t.beatOffset || 0)) * bpm) / 60, sec } : { b: sec * 2, sec };
+    return bpm ? { b: ((sec - (t.beatOffset || 0)) * bpm) / 60, sec, P: 60 / bpm } : { b: sec * 2, sec, P: 0.5 };
   }
-  /** is this a loud part of the song? (unknown counts as loud) */
-  loudAt(sec) {
+  /** the part of the song at `sec`: when it began, what it is and how many of its kind came before (null: unknown) */
+  partAt(sec) {
     const secs = this.stage.track?.mix?.secs;
-    if (!secs?.length) return true;
-    let kind = secs[0][1];
-    for (const [at, k] of secs) { if (at <= sec + 0.05) kind = k; else break; }
-    return kind === 'd';
+    if (!secs?.length) return null;
+    const kindOf = (k) => (k === 'd' || k === 'm' ? k : 'c');
+    let i = 0;
+    while (i + 1 < secs.length && secs[i + 1][0] <= sec + 0.05) i++;
+    const kind = kindOf(secs[i][1]);
+    return { start: secs[i][0], kind, before: secs.slice(0, i).filter(([, k]) => kindOf(k) === kind).length };
   }
-  autoOf(block, sec) {
-    const set = this.loudAt(sec) ? HIGH : CALM;
-    return set[((block % set.length) + set.length) % set.length];
+  /** a new move every 8 beats, counted from where the part began, from the list that suits it (an unknown song counts as loud) */
+  autoOf(at) {
+    const part = this.partAt(at.sec);
+    const n = part ? Math.max(0, Math.floor(((at.sec - part.start) / at.P + 0.5) / BLOCK)) + 4 * part.before : Math.floor(at.b / BLOCK);
+    const set = AUTO[part ? part.kind : 'd'];
+    return set[((n % set.length) + set.length) % set.length];
   }
   figurePose(now) {
     this.beatNow = null;
@@ -210,9 +216,10 @@ export class Dancer {
     this.beatNow = at.b;
     const speed = Prefs.get('dancerSpeed') || 1, b = at.b * speed, pick = Prefs.get('dancerMove');
     if (pick && pick !== 'auto' && MOVES.some(([v]) => v === pick)) return poseOf(pick, b);
-    const block = Math.floor(at.b / BLOCK), into = at.b - block * BLOCK, move = this.autoOf(block, at.sec);
-    const here = poseOf(move, b);
-    return into < 0.6 ? mix(poseOf(this.autoOf(block - 1, at.sec), b), here, into / 0.6) : here;   // slide from the last move into this one
+    const move = this.autoOf(at);
+    if (move !== this.move) { this.from = this.move; this.move = move; this.since = at.b; }
+    const u = (at.b - this.since) / 0.7, here = poseOf(move, b);
+    return this.from && u >= 0 && u < 1 ? mix(poseOf(this.from, b), here, u) : here;   // slide from the last move into this one
   }
   /** row and frame of your sheet */
   sheetFrame() {
@@ -253,11 +260,12 @@ export class Dancer {
     if (sheet) { fw = (sheet.img.naturalWidth || sheet.img.width) / sheet.cols; fh = (sheet.img.naturalHeight || sheet.img.height) / sheet.rows; [row, col, motion] = this.sheetFrame(); }
     const ratio = sheet ? fw / fh : FIG_W / FIG_H;
     const { w, h, x, y, reflect } = this.place(ratio);
+    const pose = sheet ? null : this.figurePose(now), travel = pose ? (pose.dx * h) / FIG_H : 0;     // the moonwalk moves all of her
     const dpr = Math.min(2, devicePixelRatio || 1), feet = sheet ? h : (h * (FIG_H - 10)) / FIG_H, total = Math.round(feet + h * reflect);
     this.feet = feet;
     this.box.style.setProperty('--feet', `${Math.round(feet)}px`);
     const box = this.box.style;
-    box.width = `${w}px`; box.height = `${total}px`; box.transform = `translate(${Math.round(x - w / 2)}px, ${Math.round(y - feet)}px)`;
+    box.width = `${w}px`; box.height = `${total}px`; box.transform = `translate(${Math.round(x + travel - w / 2)}px, ${Math.round(y - feet)}px)`;
 
     // her, on her own canvas first (the floor shows the same picture upside down)
     const buf = this.buffer, bw = Math.max(1, Math.round(w * dpr)), bh = Math.max(1, Math.round(h * dpr));
@@ -280,7 +288,7 @@ export class Dancer {
       }
       b.drawImage(img, col * fw, row * fh, fw, fh, 0, 0, bw, bh);
     } else {
-      const pose = this.figurePose(now), dt = clamp((now - this.lastDraw) / 1000, 0, 0.1);
+      const dt = clamp((now - this.lastDraw) / 1000, 0, 0.1);
       const want = clamp(-pose.tilt * 1.6 - pose.hx * 0.012 + (pose.hy + 104) * 0.018 + pose.lift * 0.008, -0.6, 0.7);   // her hair follows late
       this.tail += (want - this.tail) * Math.min(1, dt * 9);
       const k = bh / FIG_H;
