@@ -6,7 +6,7 @@ export const PRACTICE = [
   ['under-the-blood-of-jesus-pastor-cover-remix', 'bmw-2', 'Clean cut, A ends in a melody, B starts with drums, keys clash, A sings, energy goes down. I am unsure where beat 1 of A is.'],
   ['1toinspo-neon-night-ride-x-2to-inspo-neon-night-ride-mashup-edit-remastered-2', 't-fest-feat-rework', 'Blend, tempos 5 % apart, keys clash, B sings, energy goes down. I am unsure where beat 1 of B is.'],
   ['nam-vse-ravno-1', 'mcmadlad-jahn-mcafee-original-mix', 'Drop swap, B sings.'],
-  ['track-p246ae', 'serebro-malo-tebya', 'Clean cut, tempos 4 % apart, both sing, energy goes up. I am unsure where beat 1 of B is.'],
+  ['track-p246ae', '30c1499e9fc2', 'Clean cut, tempos 4 % apart, both sing, energy goes up. I am unsure where beat 1 of B is.'],
   ['dolphin', 'pied-piper', 'Blend, keys clash. I am unsure where beat 1 of A is.'],
   ['metro-2033', 'neuro-wave-1', 'Blend, keys clash, B sings, energy goes down. I am unsure where beat 1 of B is.'],
   ['nom-dnb-bootleg-remix', 'she-gets-the-bag-1', 'Blend, B starts with drums, tempos 7 % apart, A sings.'],
