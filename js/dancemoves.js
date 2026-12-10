@@ -286,18 +286,36 @@ const landing = (pick, after) => ({ ...(LANDINGS[pick] || leap)(after), burst: M
  */
 export function buildUp(left, length, b, pick) {
   if (left <= 0) return ['hit', landing(pick, -left)];
-  const p = 1 - left / length, long = length >= 8;
-  if (long && p < 0.25) return ['fan', fan(b)];
-  if (long && p < 0.5) return ['piano', piano(b)];
-  if (PUMPED[pick]) return ['pumpup', PUMPED[pick](-left, long ? 0.3 * Math.max(0, p - 0.5) : 0)];     // small, on the beat of the drop to come
-  const from = long ? 0.5 : 0, top = 0.86;
+  const open = length >= 32 ? 16 : length >= 16 ? 8 : 0;       // beats of fan and air piano before the hands start to climb, 8 each
+  const p = 1 - left / length, from = open / length, top = 0.86;
+  if (length - left < open) return open === 16 && length - left < 8 ? ['fan', fan(b)] : ['piano', piano(b)];
+  if (PUMPED[pick]) return ['pumpup', PUMPED[pick](-left, 0.3 * Math.max(0, p - from))];     // small, on the beat of the drop to come
   if (p < top && left > 1.5) return ['raise', raise((p - from) / (top - from), b)];
   const up = holdUp(b);
   return ['hold', left < 0.4 ? mix(up, { ...landing(pick, 0), burst: 0 }, ease(1 - left / 0.4)) : up];
 }
 
+// The slow ones, for melodic parts: two beats to one side, two beats to the other.
+const drift = (b) => Math.tanh(1.5 * Math.sin((Math.PI * b) / 2));
+const breathe = (b) => (Math.cos(Math.PI * b) + 1) / 2;
+/** both hands on the headphones, eyes closed, the head going over slowly */
+const headsway = (b) => { const s = drift(b); return pose({ hx: 9 * s, hy: -105 + 3 * breathe(b), lean: -0.05 * s, tilt: 0.27 * s, el: 1, er: 1, happy: 1 }); };
+/** one hand on the headphones, the other draws slow circles in the air */
+const headone = (b) => { const s = drift(b), a = (Math.PI * b) / 4; return pose({ hx: 8 * s, hy: -105 + 3 * breathe(b), lean: -0.04 * s, tilt: 0.2 * s - 0.05, el: 1, arx: 74 + 14 * Math.cos(a), ary: -6 + 34 * Math.sin(a), or: 1, long: 0.2, happy: frac(b / 16) < 0.5 ? 1 : 0, mouth: 0.2 }); };
+/** hands over the heart */
+const heart = (b) => { const s = drift(b); return pose({ hx: 12 * s, hy: -104 + 4 * breathe(b), lean: -0.08 * s, tilt: 0.22 * s, alx: 10, aly: 24, arx: -10, ary: 30, ul: -1, ur: 1, tl: s > 0 ? 0.35 * s : 0, tr: s < 0 ? -0.35 * s : 0, happy: 1 }); };
+/** both arms up, swaying like lighters at a concert */
+const lighters = (b) => { const s = drift(b); return pose({ hx: -10 * s, hy: -105 + 3 * breathe(b), lean: 0.12 * s, tilt: 0.13 * s, alx: -80 + 30 * s, aly: -78, arx: 80 + 30 * s, ary: -78, ol: 1, or: 1, long: 0.65, mouth: 0.25 }); };
+/** arms out, one rising while the other sinks */
+const float = (b) => { const s = drift(b); return pose({ hx: 9 * s, hy: -104 + 4 * breathe(b), lean: -0.07 * s, tilt: 0.17 * s, alx: -84, aly: 14 + 36 * s, arx: 84, ary: 14 - 36 * s, ol: 1, or: 1, long: 0.25, happy: 1 }); };
+
 // Every move is a function of the beat position (0 = the first beat of a bar).
 const BANK = {
+  headsway,
+  headone,
+  heart,
+  lighters,
+  float,
   bounce: (b) => pose({ hy: -104 + 8 * hit(b), tilt: 0.1 * swing(b), alx: -52, aly: 30 + 28 * swing(b), arx: 52, ary: 30 - 28 * swing(b), mouth: hit(b) }),
   pump: (b) => onePump(b, 1),
   pumpsmall: (b) => onePump(b, 0),
@@ -379,13 +397,17 @@ const BANK = {
 
 export const MOVES = [['caramell', 'Caramell dance (all three)'], ['bunny', 'Bunny ears'], ['clapfling', 'Clap and fling'], ['flail', 'Skip and flail'], ['peek', 'Peek'], ['hips', 'Hands on hips'], ['bean', 'Mr. Bean (whole dance)'], ['beantrain', 'Mr. Bean: the train'], ['beanstrut', 'Mr. Bean: leg strut'], ['beanwings', 'Mr. Bean: wings'], ['ombrinho', 'Ombrinho'], ['ombrinho2', 'Ombrinho double'], ['ombroroll', 'Ombrinho roll'], ['ombrolow', 'Ombrinho low'], ['ombrostep', 'Ombrinho slide'], ['buildup', 'Build-up and drop'], ['passinho', 'Passinho (Brazil phonk)'], ['cwalk', 'C-walk'], ['gangnam', 'Gangnam style'], ['hopak', 'Hopak squat kicks'], ['hopakheel', 'Hopak heel taps'], ['hopakjump', 'Hopak split jump'], ['moonwalk', 'Moonwalk'], ['trump', 'Trump dance'], ['runningman', 'Running man'], ['handsup', 'Hands up'], ['pump', 'Fist pump'], ['pump2', 'Fist pump (two hands)'],
   ['pumpsmall', 'Fist pump, small'], ['pump2small', 'Two-hand pump, small'], ['point', 'Disco point'], ['bounce', 'Bounce'], ['fan', 'Hand fan'], ['piano', 'Air piano'], ['lean', 'Shoulder lean'], ['snap', 'Finger snaps'], ['step', 'Side step'], ['wave', 'Arm wave'], ['sway', 'Sway'],
-  ['headnod', 'Head side to side'], ['headphones', 'Headphone vibe'], ['twirl', 'Twirl'], ['jump', 'Jump'], ['babyshark', 'Baby shark']];
-/** what Auto dances, in order, in each kind of part: d = drop, m = melodic, c = intro, break and outro */
-export const AUTO = {
-  d: ['ombrinho', 'bunny', 'passinho', 'clapfling', 'pump', 'ombrinho2', 'flail', 'pump2', 'runningman', 'ombrolow', 'point', 'handsup', 'ombrostep', 'bounce', 'ombroroll', 'twirl', 'jump'],
-  m: ['headnod', 'bunny', 'ombroroll', 'peek', 'lean', 'snap', 'ombrinho', 'headphones', 'step', 'wave'],
-  c: ['headnod', 'hips', 'sway', 'peek', 'headphones', 'wave'],
+  ['headnod', 'Head side to side'], ['headphones', 'Headphone vibe'], ['headsway', 'Headphones, slow sway'], ['headone', 'One ear, slow circles'], ['heart', 'Hands on heart'], ['lighters', 'Arms up, slow sway'], ['float', 'Floating arms'], ['twirl', 'Twirl'], ['jump', 'Jump'], ['babyshark', 'Baby shark']];
+/** what Auto picks from, by what the music is doing (js/dancemood.js); `highEasy` is for the drops of a laid-back song */
+export const POOLS = {
+  high: ['ombrinho', 'ombrinho2', 'ombrolow', 'ombrostep', 'passinho', 'bunny', 'clapfling', 'flail', 'pump', 'pump2', 'runningman', 'point', 'handsup', 'bounce', 'twirl', 'jump'],
+  highEasy: ['ombrinho', 'ombroroll', 'ombrolow', 'bunny', 'clapfling', 'flail', 'step', 'bounce', 'point', 'snap', 'lean', 'pump', 'handsup', 'hips'],
+  groove: ['step', 'lean', 'snap', 'bounce', 'hips', 'ombroroll', 'ombrinho', 'peek', 'wave', 'headnod', 'headphones', 'point'],
+  melody: ['headsway', 'headone', 'heart', 'lighters', 'float', 'sway', 'peek'],
+  quiet: ['headsway', 'heart', 'float', 'sway'],
 };
+/** the unhurried moves: in a fast song they go at half time */
+export const SLOW = ['headsway', 'headone', 'heart', 'lighters', 'float', 'sway'];
 /** showpieces that wear out quickly: Auto brings in two of these kinds per song, once each (one of a group's moves) */
 export const SPECIALS = [['beantrain'], ['gangnam'], ['cwalk'], ['moonwalk'], ['trump'], ['hopak', 'hopakheel', 'hopakjump']];
 

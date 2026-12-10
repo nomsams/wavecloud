@@ -2,6 +2,16 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.28.0', date: '2026-12-10', title: 'She dances to the mood of the song',
+    items: [
+      'The dancer now reads each song herself, bar by bar: drop, groove, melody or quiet, from the bass, the drum hits and the level. Abibas drip no longer counts as one long melody.',
+      'One move is held for 2 to 4 bars and then she changes: also whenever the music does.',
+      'Restless songs, with hard hits and many changes, get the energetic moves and quicker changes. Laid-back ones get easier moves that last longer. Tempo does not decide this.',
+      'Five slow moves for melodic parts, two beats to each side (four in fast songs): headphones sway, one ear with slow circles, hands on heart, arms up like lighters, floating arms.',
+      'Build-ups come before real drops only, and a long breakdown keeps its first part for the slow moves.',
+    ],
+  },
+  {
     v: '3.27.0', date: '2026-12-10', title: 'Full screen, Caramell take two and Mr. Bean',
     items: [
       'Caramell moves redone against the video beat by beat: the hips are thrown across just before the beat and rest there, she dips right after it, and the ears fold as she lands. The clap and the skip follow its counting.',

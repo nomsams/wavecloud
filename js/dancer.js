@@ -4,7 +4,8 @@ import { Prefs } from './store.js';
 import { gridAt } from './gridmap.js';
 import { getAccent } from './waveform.js';
 import { clamp, toast } from './util.js';
-import { MOVES, AUTO, SPECIALS, BUILD_BEATS, HIT_BEATS, DROPS, buildUp, bounceOf, poseOf, idlePose, heldPose, mix } from './dancemoves.js';
+import { MOVES, POOLS, SLOW, SPECIALS, HIT_BEATS, DROPS, buildUp, bounceOf, poseOf, idlePose, heldPose, mix } from './dancemoves.js';
+import { readMood, fromSections, dropsOf, phrases } from './dancemood.js';
 import { drawDancer } from './dancerig.js';
 import { CHAN } from './dancechan.js';
 import { CLASSIC } from './dancefig.js';
@@ -13,7 +14,7 @@ import { COLS, stored, store, forget, readImage, guessRows, recolour, isOpaque, 
 
 const CARAMELL = ['caramell', 'bunny', 'clapfling', 'flail'];        // these bring the party stage with them
 const CHARACTERS = { anime: CHAN, classic: CLASSIC };    // a new character goes here (the shape is described in js/dancerig.js)
-const BLOCK = 8;                 // Auto picks a new move every 8 beats
+const BLOCK = 8;                 // your own sheet changes row every 8 beats
 const FIG_H = 330, FIG_W = 280;  // the drawing box of the built-in dancer (feet 10 units above its bottom)
 const REFLECT = 0.3;             // how much of her the floor shows
 
@@ -22,7 +23,7 @@ export class Dancer {
     this.stage = stage; this.player = player; this.onChange = onChange;
     this.sheetEl = stage.sheetEl;
     this.own = null; this.held = null; this.tail = 0; this.lastDraw = 0;
-    this.move = null; this.from = null; this.since = 0; this.lastPose = null; this.party = 0; this.bounce = 0; this.drop = null; this.specials = null; this.span = null;
+    this.move = null; this.from = null; this.since = 0; this.lastPose = null; this.party = 0; this.bounce = 0; this.drop = null; this.plan = null; this.asked = 0; this.span = null;
     this.calm = matchMedia('(prefers-reduced-motion: reduce)');
     this.button = document.getElementById('discoDance');
     this.gear = document.getElementById('discoDanceSet');
@@ -207,51 +208,47 @@ export class Dancer {
     const bpm = st.disco.bpm || t.bpm;
     return bpm ? { b: ((sec - (t.beatOffset || 0)) * bpm) / 60, sec, P: 60 / bpm } : { b: sec * 2, sec, P: 0.5 };
   }
-  /** the part of the song at `sec`: when it began, what it is and how many of its kind came before (null: unknown) */
-  partAt(sec) {
-    const secs = this.stage.track?.mix?.secs;
-    if (!secs?.length) return null;
-    const kindOf = (k) => (k === 'd' || k === 'm' ? k : 'c');
-    let i = 0;
-    while (i + 1 < secs.length && secs[i + 1][0] <= sec + 0.05) i++;
-    const kind = kindOf(secs[i][1]);
-    return { start: secs[i][0], kind, before: secs.slice(0, i).filter(([, k]) => kindOf(k) === kind).length };
-  }
-  /** where this song's two showpieces go: in the first drop and in the last, a few moves in (which two depends on the song) */
-  specialsFor(track, P) {
-    if (this.specials?.id === track.id) return this.specials.list;
+  /** what she will do through this song: its mood read from the detailed waveform, cut into phrases of 2 to 4 bars. Until the
+   *  detail has arrived (or when there is none) the section labels stand in. */
+  planFor(t) {
+    let plan = this.plan;
+    if (plan?.id === t.id && !plan.rough) return plan;
+    const m = t.mix, loader = this.stage.loader, now = performance.now();
+    if (!m?.bpm) return null;
+    let detail = loader.detail(t);
+    if (!detail && t.dataUrl && (now - this.asked > 700 || plan?.id !== t.id)) { this.asked = now; detail = loader.wantDetail(t); }
+    if (plan?.id === t.id && !detail) return plan;
+    const grid = { start: m.bar0 ?? m.off ?? 0, P: 60 / m.bpm }, length = this.stage.duration || t.duration;
+    const reading = (detail && readMood(detail, grid, length)) || fromSections(m.secs, grid, length);
+    if (!reading) return null;
     let seed = 7;
-    for (const ch of String(track.id)) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
-    const secs = track.mix?.secs || [], beats = (i) => Math.floor(((secs[i + 1]?.[0] ?? this.stage.duration) - secs[i][0]) / P);
-    const drops = secs.map((_, i) => i).filter((i) => secs[i][1] === 'd' && beats(i) >= 2 * BLOCK);
-    const first = seed % SPECIALS.length, second = (first + 1 + ((seed >>> 8) % (SPECIALS.length - 1))) % SPECIALS.length;
-    const slot = (i, block, group) => ({ start: secs[i][0], block: Math.min(block, Math.floor(beats(i) / BLOCK) - 1), move: SPECIALS[group][(seed >>> 4) % SPECIALS[group].length] });
-    const list = !drops.length ? [] : [slot(drops[0], 3, first), drops.length > 1 ? slot(drops[drops.length - 1], 3, second) : slot(drops[0], 7, second)];
-    this.specials = { id: track.id, list };
-    return list;
+    for (const ch of String(t.id)) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
+    plan = this.plan = { id: t.id, rough: !detail, drive: reading.drive, drops: dropsOf(reading), list: phrases(reading, { pools: POOLS, rare: SPECIALS, seed, landed: HIT_BEATS }) };
+    return plan;
   }
-  /** a new move every 8 beats, counted from where the part began, from the list that suits it (an unknown song counts as loud) */
+  /** the phrase at `sec` (half a beat early counts as the next one), or null when nothing is known about the song */
+  phraseAt(at) {
+    const list = this.stage.track && this.planFor(this.stage.track)?.list;
+    if (!list?.length) return null;
+    const sec = at.sec + 0.5 * at.P;
+    let i = 0;
+    while (i + 1 < list.length && list[i + 1].when <= sec) i++;
+    return list[i];
+  }
+  /** the move for this moment (an unknown song counts as loud) */
   autoOf(at) {
-    const part = this.partAt(at.sec);
-    if (part?.kind === 'd') {
-      const block = Math.floor(((at.sec - part.start) / at.P + 0.5) / BLOCK);
-      const special = this.specialsFor(this.stage.track, at.P).find((s) => s.start === part.start && s.block === block);
-      if (special) return special.move;
-    }
-    const taken = part?.kind === 'd' && part.start > (this.stage.track?.mix?.secs[0]?.[0] ?? 0) ? 1 : 0;     // the celebration had the first block
-    const n = part ? Math.max(0, Math.floor(((at.sec - part.start) / at.P + 0.5) / BLOCK) - taken) + 4 * part.before : Math.floor(at.b / BLOCK);
-    const set = AUTO[part ? part.kind : 'd'];
-    return set[((n % set.length) + set.length) % set.length];
+    const phrase = this.phraseAt(at);
+    if (phrase) return phrase.move;
+    const n = Math.floor(at.b / (2 * BLOCK));
+    return POOLS.high[((n % POOLS.high.length) + POOLS.high.length) % POOLS.high.length];
   }
-  /** the build-up around the next drop (a full-bass part after a quieter one), or null */
+  /** the build-up around the next drop (everything coming back after the music let go), or null */
   buildAt(at) {
-    const secs = this.stage.track?.mix?.secs || [];
-    for (let i = 1; i < secs.length; i++) {
-      if (secs[i][1] !== 'd' || secs[i - 1][1] === 'd') continue;
-      const left = (secs[i][0] - at.sec) / at.P;
+    const drops = (this.stage.track && this.planFor(this.stage.track)?.drops) || [];
+    for (const d of drops) {
+      const left = (d.when - at.sec) / at.P;
       if (left <= -HIT_BEATS) continue;
-      const length = Math.min(BUILD_BEATS, Math.round((secs[i][0] - secs[i - 1][0]) / at.P));
-      return left <= length && length >= 4 ? { left, length, when: secs[i][0] } : null;
+      return left <= d.build && d.build >= 4 ? { left, length: d.build, when: d.when } : null;
     }
     return null;
   }
@@ -273,9 +270,10 @@ export class Dancer {
     const speed = Prefs.get('dancerSpeed') || 1, b = at.b * speed, pick = Prefs.get('dancerMove');
     if (pick && pick !== 'auto' && MOVES.some(([v]) => v === pick)) { this.move = pick; return poseOf(pick, b); }
     const build = this.buildAt(at), auto = build ? null : this.autoOf(at);
-    const [name, here] = build ? buildUp(build.left, build.length, at.b, this.landingFor(build)) : [auto, poseOf(auto, b)];
+    const calm = SLOW.includes(auto) && at.P < 0.4 ? b / 2 : b;                     // unhurried moves take two of a fast song's beats for one
+    const [name, here] = build ? buildUp(build.left, build.length, at.b, this.landingFor(build)) : [auto, poseOf(auto, calm)];
     if (name !== this.move) { this.from = this.lastPose; this.move = name; this.since = at.b; }
-    const u = (at.b - this.since) / 0.6;       // slide from where she was into the new move (the hit lands at once)
+    const u = (at.b - this.since) / (SLOW.includes(name) ? 1.6 : 0.6);   // slide from where she was into the new move (the hit lands at once)
     this.lastPose = this.from && name !== 'hit' && u >= 0 && u < 1 ? mix(this.from, here, u) : here;
     return this.lastPose;
   }
@@ -317,7 +315,7 @@ export class Dancer {
   /** the party stage fades in when it is wanted; returns how far the camera pushes in right now */
   drawParty(now, floor) {
     const at = this.beat(), mode = Prefs.get('dancerStage') || 'auto';
-    const wanted = at && mode !== 'off' && (mode === 'on' || (!this.sheet && CARAMELL.includes(this.move)) || this.partAt(at.sec)?.kind === 'd');
+    const wanted = at && mode !== 'off' && (mode === 'on' || (!this.sheet && CARAMELL.includes(this.move)) || this.phraseAt(at)?.mood === 'high');
     this.party = clamp(this.party + (wanted ? 1 : -1) * clamp((now - this.lastDraw) / 450, 0.02, 0.34), 0, 1);
     const el = this.stageEl;
     el.style.opacity = this.party.toFixed(2);

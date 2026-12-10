@@ -1,0 +1,162 @@
+// What a song is doing, bar by bar, for the dancer: read from the detailed waveform in its .wcdata ([peak, low, mid, high], 100 a
+// second). The Auto-DJ's section labels (js/mixinfo.js) are made for mixing and call a part melodic when its kick pattern is hard to
+// count, so she does not rely on them: bass that is there, with drums hitting, is a part to dance to.
+//
+//   high    bass, drums and full level: the drop
+//   groove  a beat to move to, but not everything at once
+//   melody  little drums or little bass: slow, flowing moves
+//   quiet   next to nothing
+
+const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+const top = (list, share = 0.9) => [...list].sort((a, b) => a - b)[Math.floor((list.length - 1) * share)] || 1;
+const mean = (list) => (list.length ? list.reduce((a, b) => a + b, 0) / list.length : 0);
+
+/** the sudden rises in bass and highs (kicks, snares, hats): [column, size] of each, at least 90 ms apart */
+function hits({ data, cols }) {
+  const rise = new Float32Array(cols);
+  for (let c = 3; c < cols; c++) rise[c] = Math.max(0, data[c * 4 + 1] - data[(c - 3) * 4 + 1]) + Math.max(0, data[c * 4 + 3] - data[(c - 3) * 4 + 3]);
+  const out = [];
+  for (let c = 3; c < cols - 1; c++) {
+    if (rise[c] < 40 || rise[c] < rise[c - 1] || rise[c] < rise[c + 1]) continue;
+    const last = out[out.length - 1];
+    if (last && c - last[0] < 9) { if (rise[c] > last[1]) out[out.length - 1] = [c, rise[c]]; } else out.push([c, rise[c]]);
+  }
+  return out;
+}
+
+/** stretches of the same mood: [{from, to, mood}] in bars; a stretch of one bar goes to its neighbour */
+function stretches(moods) {
+  const out = [];
+  moods.forEach((mood, i) => {
+    const last = out[out.length - 1];
+    if (last && last.mood === mood) last.to = i + 1; else out.push({ from: i, to: i + 1, mood });
+  });
+  for (let i = 0; i < out.length && out.length > 1; i++) {
+    if (out[i].to - out[i].from >= 2) continue;
+    const into = i ? i - 1 : i + 1;
+    out[into].from = Math.min(out[into].from, out[i].from); out[into].to = Math.max(out[into].to, out[i].to);
+    out.splice(i, 1);
+    i = Math.max(-1, i - 2);
+  }
+  for (let i = 1; i < out.length; i++) if (out[i].mood === out[i - 1].mood) { out[i - 1].to = out[i].to; out.splice(i--, 1); }
+  return out;
+}
+
+/**
+ * @param detail {perSec, cols, data}
+ * @param grid   {start, P}: where the first bar begins and how long a beat is, in seconds
+ * @returns {{start, bar, segs: [{from, to, mood}], drive}} `drive` 0 (laid back) to 1 (restless): how the whole song wants to be danced
+ */
+export function readMood(detail, { start, P }, duration) {
+  const bar = 4 * P, ps = detail.perSec, count = Math.floor((duration - start) / bar);
+  if (!detail.cols || !(count >= 4)) return null;
+  const all = hits(detail), level = [], bass = [], punch = [], busy = [];
+  let h = 0;
+  for (let n = 0; n < count; n++) {
+    const a = clamp(Math.round((start + n * bar) * ps), 0, detail.cols - 1), z = clamp(Math.round((start + (n + 1) * bar) * ps), a + 1, detail.cols);
+    let pk = 0, lo = 0;
+    for (let c = a; c < z; c++) { pk += detail.data[c * 4]; lo += detail.data[c * 4 + 1]; }
+    level.push(pk / (z - a)); bass.push(lo / (z - a));
+    while (h < all.length && all[h][0] < a) h++;
+    const here = [];
+    for (let i = h; i < all.length && all[i][0] < z; i++) here.push(all[i][1]);
+    busy.push(here.length / bar);                                            // hits a second
+    here.sort((x, y) => y - x);
+    punch.push(here.slice(0, 4).reduce((x, y) => x + y, 0) / 4);              // the four hardest: a beat each
+  }
+  const L = top(level), B = top(bass), H = top(punch);
+  const moods = level.map((v, n) => {
+    const l = v / L, b = bass[n] / B, p = punch[n] / H;
+    if (l < 0.45) return 'quiet';
+    if (b >= 0.62 && p >= 0.45 && l >= 0.8) return 'high';
+    if (p >= 0.45 && (b >= 0.4 || l >= 0.8)) return 'groove';
+    return 'melody';
+  });
+  const segs = stretches(moods);
+  // how restless is it? hits a second, how hard they hit, and how often the picture changes
+  const loud = moods.map((m, n) => (m === 'quiet' ? -1 : n)).filter((n) => n >= 0);
+  const rate = mean(loud.map((n) => busy[n])), hard = mean(loud.map((n) => punch[n])) / 510;
+  const turns = (segs.length - 1) / ((count * bar) / 60);                     // changes of mood a minute
+  const jumps = mean(level.slice(1).map((v, i) => Math.abs(v - level[i]) / L + Math.abs(bass[i + 1] - bass[i]) / B));
+  const part = (v, from, over) => clamp((v - from) / over, 0, 1);       // scaled to dance music, so that songs really come apart
+  const drive = 0.35 * part(turns, 1.8, 4) + 0.25 * part(jumps, 0.14, 0.16) + 0.2 * part(hard, 0.22, 0.14) + 0.2 * part(rate, 4.7, 1.8);
+  return { start, bar, segs, drive, stats: { rate, hard, turns, jumps } };
+}
+
+/** the same shape from the section labels, for a song without the detail (drop, melodic, intro / break / outro) */
+export function fromSections(secs, { P }, duration) {
+  if (!secs?.length) return null;
+  const bar = 4 * P, start = secs[0][0], at = (t) => Math.round((t - start) / bar), MOOD = { d: 'high', m: 'melody' };
+  const segs = secs.map(([t, k], i) => ({ from: at(t), to: at(secs[i + 1]?.[0] ?? duration), mood: MOOD[k] || 'quiet' })).filter((s) => s.to > s.from);
+  return { start, bar, segs, drive: 0.5 };
+}
+
+/** where the music comes crashing back: [{when, bar, build}], `when` in seconds, `build` the beats of build-up before it (8 to 32; a
+ *  long calm part keeps its first half for its own moves). That calm part
+ *  must really let go (2 bars without a beat, or 8 bars of anything calmer), and two drops are at least 16 bars apart. */
+export function dropsOf({ start, bar, segs }) {
+  const out = [];
+  let calm = 0, soft = 0, last = -Infinity;
+  for (const s of segs) {
+    const n = s.to - s.from;
+    if (s.mood !== 'high') { calm += n; if (s.mood !== 'groove') soft += n; continue; }
+    const beats = calm * 4, build = beats >= 64 ? 32 : beats >= 32 ? 16 : beats >= 16 ? 8 : beats;
+    if ((soft >= 2 || calm >= 8) && s.from - last >= 16) { out.push({ when: start + s.from * bar, bar: s.from, build }); last = s.from; }
+    calm = 0; soft = 0;
+  }
+  return out;
+}
+
+/**
+ * The song cut into phrases of 2 to 4 bars, each with its move.
+ * @param pools   {high: [], groove: [], melody: [], quiet: []}, and `highEasy` for the drops of a laid-back song
+ * @param rare    showpieces: two of these groups come once each, in the first and the last drop
+ * @param landed  how many beats the celebration of a drop takes (the first phrase of that drop starts after it)
+ * @returns [{when, until, mood, move}] in seconds
+ */
+export function phrases(reading, { pools, rare = [], seed = 1, landed = 8 }) {
+  const { start, bar, segs, drive } = reading, drops = dropsOf(reading), out = [];
+  let rnd = seed >>> 0 || 1;
+  const next = () => { rnd ^= rnd << 13; rnd >>>= 0; rnd ^= rnd >>> 17; rnd ^= rnd << 5; rnd >>>= 0; return rnd; };
+  const recent = [], bags = {};
+  const pick = (name) => {                                  // every move of a pool comes once before any returns
+    const pool = pools[name] || pools.groove;
+    if (!bags[name]?.length) {
+      bags[name] = [...pool];
+      for (let i = bags[name].length - 1; i > 0; i--) { const j = next() % (i + 1); [bags[name][i], bags[name][j]] = [bags[name][j], bags[name][i]]; }
+    }
+    let i = bags[name].findIndex((m) => !recent.includes(m));
+    if (i < 0) i = 0;
+    const [move] = bags[name].splice(i, 1);
+    recent.push(move); if (recent.length > 2) recent.shift();
+    return move;
+  };
+  for (const s of segs) {
+    const hit = drops.some((d) => d.bar === s.from), skip = hit ? Math.min(s.to - s.from, Math.round(landed / 4)) : 0;
+    let to = s.to;
+    for (const d of drops) { const lead = d.bar - d.build / 4; if (lead < to && d.bar > s.from) to = Math.max(s.from, lead); }     // the build-up has these bars
+    const n = to - s.from - skip;
+    if (n <= 0) continue;
+    const prev = out[out.length - 1];
+    if (n === 1 && prev && prev.until - prev.when < 3.5 * bar && Math.abs(prev.until - (start + s.from * bar)) < 0.01) { prev.until += bar; continue; }   // no one-bar moves
+    // bars one move is held: 2 in the drops of a restless song, 4 otherwise (and always 4 above about 150 BPM, where 2 bars fly by)
+    const hold = s.mood === 'high' && drive >= 0.5 && bar >= 1.6 ? 2 : 4;
+    const parts = Math.max(Math.ceil(n / 4), Math.floor(n / hold)), list = s.mood === 'high' && drive < 0.5 ? 'highEasy' : s.mood;
+    for (let k = 0, at = s.from + skip; k < parts; k++) {
+      const len = Math.floor(n / parts) + (k < n % parts ? 1 : 0);
+      out.push({ when: start + at * bar, until: start + (at + len) * bar, mood: s.mood, move: pick(list), seg: s.from });
+      at += len;
+    }
+  }
+  // the showpieces: in the second phrase or so of the first drop and of the last one
+  const loud = [...new Set(out.filter((p) => p.mood === 'high' && p.until - p.when > 1.5 * bar).map((p) => p.seg))];
+  if (rare.length && loud.length) {
+    const a = next() % rare.length, b = (a + 1 + (next() % Math.max(1, rare.length - 1))) % rare.length;
+    const inSeg = (seg) => out.filter((p) => p.seg === seg && p.until - p.when > 1.5 * bar);     // a showpiece needs its 2 bars
+    const first = inSeg(loud[0]), last = inSeg(loud[loud.length - 1]);
+    const one = first[Math.min(2, first.length - 1)], two = loud.length > 1 ? last[Math.min(2, last.length - 1)] : first[Math.min(5, first.length - 1)];
+    if (one) one.move = rare[a][next() % rare[a].length];
+    if (two && two !== one) two.move = rare[b][next() % rare[b].length];
+  }
+  return out;
+}

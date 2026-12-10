@@ -157,10 +157,13 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
   [FAOSDance](https://github.com/DeflatedPickle/FAOSDance). Moves, body and character are kept apart: the moves are poses on the song's beat
   grid (`js/dancemoves.js`), `js/dancerig.js` turns a pose into joints using a character's proportions, and a character only draws over
   them, so a new one is one file with its proportions and drawing, listed in `CHARACTERS` in `js/dancer.js`. Built in: the anime look
-  (`js/dancechan.js`, the standard) and the classic one (`js/dancefig.js`); *Settings → Dancer look* picks. *Auto* chooses by the part of
-  the song: ombrinho, passinho, the Caramell moves, fist pumps and other club moves in drops, head tilts and grooves in melodic parts, quieter ones in intros,
-  breaks and outros; the showpieces (the Mr. Bean train, Gangnam style, C-walk, moonwalk, Trump dance, hopak) come twice a song at most. Up to 32 beats before a drop
-  it builds up (hand fan, air piano, then hands rising or small fist pumps) and celebrates the drop with one of five landings. In drops a code-drawn party
+  (`js/dancechan.js`, the standard) and the classic one (`js/dancefig.js`); *Settings → Dancer look* picks. *Auto* reads the song herself from
+  its detailed waveform (`js/dancemood.js`): drop, groove, melody or quiet for every bar, and how restless the whole song is (changes of
+  mood, jumps in level, how hard and how often the drums hit). A move is held for 2 to 4 bars. Drops get ombrinho, passinho, the Caramell
+  moves, fist pumps and other club moves (easier ones in a laid-back song), grooves get steps and snaps, melodic and quiet parts get slow
+  sways with the hands on the headphones; the showpieces (the Mr. Bean train, Gangnam style, C-walk, moonwalk, Trump dance, hopak) come
+  twice a song at most. Before a drop she builds up (hand fan, air piano, then hands rising or small fist pumps) and celebrates it with one
+  of five landings. In drops a code-drawn party
   stage (`js/dancestage.js`) bounces behind her, and the view, artwork and lights move with it. The dance follows the sound as it is heard (the browser output delay is
   subtracted; *Timing* under the gear button corrects the rest). Drag her; the gear button sets move, party stage, timing, speed, size and floor reflection, and loads
   your own sprite sheet (8 frames per row, one move per row, optional `.txt` with the names, e.g. FL-Chan from your FL Studio). Your sheet
