@@ -1,0 +1,120 @@
+// The body between the moves and a character. `skeleton` turns a pose (js/dancemoves.js) into joints using the character's proportions;
+// the character only draws over them. Hands and the effects (air piano, breeze, the flash of a hit) are drawn here, so every character
+// has them. A character is { name, body, draw(c, rig, pose, accent, options), behind?(c, pose, accent, options) } with
+//   body: { stand: hip height at rest, torso: hip to neck, head: neck to the middle of the head, hipHalf, thigh, shin, ankle,
+//           footSpread, shoulderAt: up the torso, shoulderHalf, upper, fore, reach: how far hand positions scale, ear: [out, down] }
+// Add one to CHARACTERS in js/dancer.js and it knows every move.
+
+const TAU = Math.PI * 2;
+
+/** two bones from a towards t: the middle joint on the side `pick` prefers, and where the end lands */
+export function reach(a, t, l1, l2, pick) {
+  const dx = t.x - a.x, dy = t.y - a.y, d = Math.min(l1 + l2 - 0.01, Math.max(Math.abs(l1 - l2) + 0.01, Math.hypot(dx, dy)));
+  const th = Math.atan2(dy, dx), al = Math.acos((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d));
+  const j = [1, -1].map((s) => ({ x: a.x + l1 * Math.cos(th + s * al), y: a.y + l1 * Math.sin(th + s * al) }));
+  return { joint: pick(j[0]) >= pick(j[1]) ? j[0] : j[1], end: { x: a.x + d * Math.cos(th), y: a.y + d * Math.sin(th) } };
+}
+
+/** the joints of `body` in pose p; `at(up, side)` gives a point on the leaning torso */
+export function skeleton(p, body) {
+  const hip = { x: p.hx, y: p.hy - (body.stand - 104) };
+  const ux = Math.sin(p.lean), uy = -Math.cos(p.lean);
+  const at = (up, side) => ({ x: hip.x + ux * up - uy * side, y: hip.y + uy * up + ux * side });
+  const neck = at(body.torso, 0);
+  const tilt = p.lean + p.tilt, head = { x: neck.x + body.head * Math.sin(tilt), y: neck.y - body.head * Math.cos(tilt) };
+  const legs = [-1, 1].map((side) => {
+    const left = side < 0, root = { x: hip.x + side * body.hipHalf, y: hip.y + 4 };
+    const to = { x: (left ? p.flx : p.frx) * body.footSpread, y: (left ? p.fly : p.fry) - body.ankle };
+    const leg = reach(root, to, body.thigh, body.shin, (j) => (left ? p.kl : p.kr) * j.x);
+    return { side, root, knee: leg.joint, foot: leg.end, toe: side * (1 - Math.abs(p.face)) + p.face + (left ? p.ptl : p.ptr), heel: left ? p.tl : p.tr, pivot: left ? p.ptl : p.ptr };
+  });
+  const arms = [-1, 1].map((side) => {
+    const left = side < 0, shoulder = at(body.shoulderAt + (left ? p.sl : p.sr), side * body.shoulderHalf), toEar = left ? p.el : p.er, long = 1 + p.long;
+    const to = { x: neck.x + (left ? p.alx : p.arx) * body.reach, y: neck.y + (left ? p.aly : p.ary) * body.reach };
+    const [out, down] = body.ear, ear = { x: head.x + side * out * Math.cos(tilt) - down * Math.sin(tilt), y: head.y + side * out * Math.sin(tilt) + down * Math.cos(tilt) };
+    to.x += (ear.x - to.x) * toEar; to.y += (ear.y - to.y) * toEar;
+    const arm = reach(shoulder, to, body.upper * long, body.fore * long, (j) => side * j.x + 0.4 * j.y);
+    return { side, shoulder, elbow: arm.joint, hand: arm.end, open: left ? p.ol : p.or, near: left ? p.zl : p.zr, breeze: left ? p.bl : p.br, piano: p.piano, play: p.play };
+  });
+  return { hip, neck, head, tilt, at, legs, arms, face: p.face, shrug: [p.sl, p.sr] };   // shrug: for the top of the torso
+}
+
+/** one hand: a fist with its thumb, or open with fingers (spread, or hanging down and tapping the air piano) */
+export function drawHand(c, arm, r, skin, ink) {
+  const { x, y } = arm.hand, s = r * (1 + 0.45 * arm.near);
+  const disc = (px, py, rad, fill) => { c.beginPath(); c.arc(px, py, rad, 0, TAU); c.fillStyle = fill; c.fill(); };
+  c.lineCap = 'round';
+  if (arm.open < 0.5) {
+    disc(x, y, s + 2.2, ink); disc(x, y, s, skin);
+    disc(x - arm.side * s * 0.75, y - s * 0.5, s * 0.42 + 1.6, ink); disc(x - arm.side * s * 0.75, y - s * 0.5, s * 0.42, skin);
+    return;
+  }
+  const fingers = [];
+  if (arm.piano > 0.5) {
+    for (let i = 0; i < 4; i++) {
+      const px = x + (i - 1.5) * s * 0.52, tap = Math.max(0, Math.sin(TAU * (arm.play + i * 0.37 + arm.side * 0.2)));
+      fingers.push([px, y, px + (i - 1.5) * s * 0.1, y + s * (1.05 + 0.75 * tap)]);
+    }
+    fingers.push([x, y, x - arm.side * s * 1.35, y + s * 0.35]);
+  } else {
+    const dir = Math.atan2(y - arm.elbow.y, x - arm.elbow.x);
+    for (const [turn, len] of [[-0.66, 1.65], [-0.22, 1.85], [0.22, 1.8], [0.66, 1.55], [-arm.side * 1.55, 1.35]]) fingers.push([x, y, x + Math.cos(dir + turn) * s * len, y + Math.sin(dir + turn) * s * len]);
+  }
+  const strokes = (width, colour) => { c.lineWidth = width; c.strokeStyle = colour; for (const [x0, y0, x1, y1] of fingers) { c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke(); } };
+  strokes(s * 0.5 + 3.4, ink); disc(x, y, s * 0.9 + 2.2, ink);
+  strokes(s * 0.5, skin); disc(x, y, s * 0.9, skin);
+}
+
+/** the air piano: a floating keyboard under the hands (draw it before the arms) */
+export function drawKeys(c, rig, p, accent) {
+  if (p.keys < 0.05) return;
+  const width = 14, count = 10, left = rig.neck.x - (width * count) / 2, top = rig.neck.y + 38, tint = `rgb(${accent.map(Math.round).join()})`;
+  const under = rig.arms.map((a) => Math.floor((a.hand.x - left) / width) + (Math.floor(a.play + a.side) % 3) - 1);
+  c.save();
+  c.globalAlpha = Math.min(1, p.keys);
+  c.lineWidth = 1.6; c.strokeStyle = '#2a1c30';
+  for (let i = 0; i < count; i++) { c.fillStyle = under.includes(i) ? tint : '#fff'; c.fillRect(left + i * width, top, width, 23); c.strokeRect(left + i * width, top, width, 23); }
+  c.fillStyle = '#2a1c30';
+  for (let i = 1; i < count; i++) if (![3, 7].includes(i)) c.fillRect(left + i * width - 4, top, 8, 13);
+  c.restore();
+}
+
+/** what flies off the hands */
+export function drawEffects(c, rig, p, accent) {
+  c.save();
+  c.lineCap = 'round';
+  for (const a of rig.arms) {
+    if (a.breeze < 0.05) continue;
+    const towards = a.side > 0 ? Math.PI : 0;
+    for (let i = 0; i < 3; i++) {
+      c.globalAlpha = a.breeze * (0.85 - i * 0.22);
+      c.beginPath(); c.arc(a.hand.x, a.hand.y, 18 + i * 8, towards - 0.55, towards + 0.55);
+      c.lineWidth = 3; c.strokeStyle = '#fff'; c.stroke();
+    }
+  }
+  if (p.burst > 0.02) {
+    const spread = 1 - p.burst;
+    c.globalAlpha = p.burst;
+    c.strokeStyle = '#fff'; c.lineWidth = 4;
+    for (const a of rig.arms) for (let i = 0; i < 8; i++) {
+      const dir = (i / 8) * TAU + 0.3, from = 17 + 18 * spread, to = from + 8 + 14 * p.burst;
+      c.beginPath(); c.moveTo(a.hand.x + Math.cos(dir) * from, a.hand.y + Math.sin(dir) * from); c.lineTo(a.hand.x + Math.cos(dir) * to, a.hand.y + Math.sin(dir) * to); c.stroke();
+    }
+    c.strokeStyle = `rgb(${accent.map(Math.round).join()})`; c.lineWidth = 7;
+    c.beginPath(); c.ellipse(0, -3, 50 + 85 * spread, 7 + 9 * spread, 0, 0, TAU); c.stroke();
+  }
+  c.restore();
+}
+
+/** a character in a pose, feet at (0, 0) */
+export function drawDancer(c, character, p, accent, options = {}) {
+  character.behind?.(c, p, accent, options);
+  c.save();
+  c.translate(0, -p.lift);
+  c.scale(Math.abs(p.sx) < 0.06 ? 0.06 : p.sx, 1);
+  const rig = skeleton(p, character.body);
+  rig.props = () => drawKeys(c, rig, p, accent);       // the character calls this before it draws the arms
+  character.draw(c, rig, p, accent, options);
+  drawEffects(c, rig, p, accent);
+  c.restore();
+}

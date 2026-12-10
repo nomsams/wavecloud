@@ -4,10 +4,13 @@ import { Prefs } from './store.js';
 import { gridAt } from './gridmap.js';
 import { getAccent } from './waveform.js';
 import { clamp, toast } from './util.js';
-import { MOVES, AUTO, poseOf, idlePose, heldPose, mix, drawFigure } from './dancefig.js';
-import { drawChan } from './dancechan.js';
+import { MOVES, AUTO, BUILD_BEATS, HIT_BEATS, buildUp, poseOf, idlePose, heldPose, mix } from './dancemoves.js';
+import { drawDancer } from './dancerig.js';
+import { CHAN } from './dancechan.js';
+import { CLASSIC } from './dancefig.js';
 import { COLS, stored, store, forget, readImage, guessRows, recolour, isOpaque, keyOut, cutPoses } from './dancesheet.js';
 
+const CHARACTERS = { anime: CHAN, classic: CLASSIC };    // a new character goes here (the shape is described in js/dancerig.js)
 const BLOCK = 8;                 // Auto picks a new move every 8 beats
 const FIG_H = 330, FIG_W = 280;  // the drawing box of the built-in dancer (feet 10 units above its bottom)
 const REFLECT = 0.3;             // how much of her the floor shows
@@ -17,7 +20,7 @@ export class Dancer {
     this.stage = stage; this.player = player; this.onChange = onChange;
     this.sheetEl = stage.sheetEl;
     this.own = null; this.held = null; this.tail = 0; this.lastDraw = 0;
-    this.move = null; this.from = null; this.since = 0;
+    this.move = null; this.from = null; this.since = 0; this.lastPose = null;
     this.button = document.getElementById('discoDance');
     this.gear = document.getElementById('discoDanceSet');
     this.build();
@@ -28,11 +31,11 @@ export class Dancer {
   }
 
   get on() { return Prefs.get('dancer') === true; }
-  /** 'anime' (the standard), 'classic', or 'own' once you loaded a sheet */
-  get look() { const p = Prefs.get('dancerLook'); return p === 'anime' || p === 'classic' ? p : this.own ? 'own' : 'anime'; }
+  /** a key of CHARACTERS ('anime' is the standard), or 'own' once you loaded a sheet */
+  get look() { const p = Prefs.get('dancerLook'); return Object.hasOwn(CHARACTERS, p) ? p : this.own ? 'own' : 'anime'; }
   /** your sheet, when it is the one she wears */
   get sheet() { return this.look === 'own' ? this.own : null; }
-  lookOptions() { return [['anime', 'Kawaii anime'], ['classic', 'Classic'], ...(this.own ? [['own', 'My sprite sheet']] : [])]; }
+  lookOptions() { return [...Object.entries(CHARACTERS).map(([id, ch]) => [id, ch.name]), ...(this.own ? [['own', 'My sprite sheet']] : [])]; }
   setLook(v) {
     Prefs.set('dancerLook', v);
     Prefs.set('dancerMove', 'auto');
@@ -208,6 +211,18 @@ export class Dancer {
     const set = AUTO[part ? part.kind : 'd'];
     return set[((n % set.length) + set.length) % set.length];
   }
+  /** the build-up around the next drop (a full-bass part after a quieter one), or null */
+  buildAt(at) {
+    const secs = this.stage.track?.mix?.secs || [];
+    for (let i = 1; i < secs.length; i++) {
+      if (secs[i][1] !== 'd' || secs[i - 1][1] === 'd') continue;
+      const left = (secs[i][0] - at.sec) / at.P;
+      if (left <= -HIT_BEATS) continue;
+      const length = Math.min(BUILD_BEATS, Math.round((secs[i][0] - secs[i - 1][0]) / at.P));
+      return left <= length && length >= 4 ? { left, length } : null;
+    }
+    return null;
+  }
   figurePose(now) {
     this.beatNow = null;
     if (this.held) return heldPose();
@@ -216,10 +231,12 @@ export class Dancer {
     this.beatNow = at.b;
     const speed = Prefs.get('dancerSpeed') || 1, b = at.b * speed, pick = Prefs.get('dancerMove');
     if (pick && pick !== 'auto' && MOVES.some(([v]) => v === pick)) return poseOf(pick, b);
-    const move = this.autoOf(at);
-    if (move !== this.move) { this.from = this.move; this.move = move; this.since = at.b; }
-    const u = (at.b - this.since) / 0.7, here = poseOf(move, b);
-    return this.from && u >= 0 && u < 1 ? mix(poseOf(this.from, b), here, u) : here;   // slide from the last move into this one
+    const build = this.buildAt(at), auto = build ? null : this.autoOf(at);
+    const [name, here] = build ? buildUp(build.left, build.length, at.b) : [auto, poseOf(auto, b)];
+    if (name !== this.move) { this.from = this.lastPose; this.move = name; this.since = at.b; }
+    const u = (at.b - this.since) / 0.6;       // slide from where she was into the new move (the hit lands at once)
+    this.lastPose = this.from && name !== 'hit' && u >= 0 && u < 1 ? mix(this.from, here, u) : here;
+    return this.lastPose;
   }
   /** row and frame of your sheet */
   sheetFrame() {
@@ -293,8 +310,7 @@ export class Dancer {
       this.tail += (want - this.tail) * Math.min(1, dt * 9);
       const k = bh / FIG_H;
       b.setTransform(k, 0, 0, k, bw / 2, (FIG_H - 10) * k);
-      const draw = this.look === 'classic' ? drawFigure : drawChan;
-      draw(b, pose, getAccent(), { ponytail: this.tail, blink: now % 3600 < 120, beat: this.beatNow });
+      drawDancer(b, CHARACTERS[this.look] || CHAN, pose, getAccent(), { ponytail: this.tail, blink: now % 3600 < 120, beat: this.beatNow });
     }
     this.lastDraw = now;
 

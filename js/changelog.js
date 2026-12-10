@@ -2,6 +2,16 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.24.0', date: '2026-12-10', title: 'Ombrinho, C-walk, Trump dance and a build-up into the drop',
+    items: [
+      'Ombrinho, the Brazilian shoulder dance, in five versions: basic, double, roll, low and slide.',
+      'C-walk footwork and the Trump dance.',
+      'She sees the drop coming: fans herself, plays air piano, raises her hands as the energy climbs, holds them up and brings them down on the drop.',
+      'Pick any of them under the gear button in Disco; Build-up and drop plays the whole run without waiting for a song to get there.',
+      'The moves now drive a body that is separate from the character, so new characters can be added later and know every move.',
+    ],
+  },
+  {
     v: '3.23.0', date: '2026-12-10', title: 'New dance moves: moonwalk, passinho and more',
     items: [
       'Eight new moves: moonwalk, passinho (Brazil phonk footwork), running man, hands up, shoulder lean, finger snaps, head side to side and headphone vibe.',

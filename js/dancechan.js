@@ -1,6 +1,6 @@
-// The anime look of the dancer: big shiny eyes, twin tails, cat-ear headphones and a frilly stage dress, drawn on a canvas and posed
-// by the same numbers as the classic one (js/dancefig.js), so both know the same moves.
-import { reach } from './dancefig.js';
+// The anime character: big shiny eyes, twin tails, cat-ear headphones and a frilly stage dress. Drawing only: the body is
+// js/dancerig.js and the moves are js/dancemoves.js, shared with every other character.
+import { drawHand } from './dancerig.js';
 
 const TAU = Math.PI * 2;
 const INK = '#4b2438', SKIN = '#ffe4d4', SKIN_SHADE = '#f4b9a6', WHITE = '#fffafc';
@@ -77,18 +77,15 @@ function charms(c, beat, col) {
   }
 }
 
-/** Draws her; the same arguments as drawFigure, plus `beat` (the beat position, or null when nothing plays) */
-export function drawChan(c, p, accent, { ponytail = 0, blink = false, beat = null } = {}) {
+/** hearts and sparkles, behind her */
+function behind(c, p, accent, { beat = null } = {}) {
+  if (beat != null) charms(c, beat, palette(accent));
+}
+
+function draw(c, rig, p, accent, { ponytail = 0, blink = false, beat = null } = {}) {
   const col = palette(accent);
   const wink = beat != null && (((beat % 16) + 16) % 16) >= 14;       // a wink at the end of every fourth bar
-  if (beat != null) charms(c, beat, col);
-  c.save();
-  c.translate(0, -p.lift);
-  c.scale(Math.abs(p.sx) < 0.06 ? 0.06 : p.sx, 1);
-
-  const hip = { x: p.hx, y: p.hy + 8 };
-  const neck = { x: hip.x + 54 * Math.sin(p.lean), y: hip.y - 54 * Math.cos(p.lean) };
-  const a = p.lean + p.tilt, head = { x: neck.x + 50 * Math.sin(a), y: neck.y - 50 * Math.cos(a) };
+  const { head, tilt: a, at } = rig;
 
   // twin tails and the hair behind the head
   c.save(); c.translate(head.x, head.y); c.rotate(a);
@@ -103,14 +100,12 @@ export function drawChan(c, p, accent, { ponytail = 0, blink = false, beat = nul
   c.restore();
 
   // legs: knee socks and strap shoes
-  for (const side of [-1, 1]) {
-    const root = { x: hip.x + side * 11, y: hip.y + 4 }, foot = side < 0 ? { x: p.flx * 0.9, y: p.fly - 9 } : { x: p.frx * 0.9, y: p.fry - 9 };
-    const leg = reach(root, foot, 44, 44, (j) => (side < 0 ? p.kl : p.kr) * j.x);
+  for (const { root, knee, foot, toe, heel, pivot } of rig.legs) {
+    const leg = { joint: knee, end: foot };
     limb(c, [root, leg.joint, leg.end], 14, SKIN);
     limb(c, [leg.joint, leg.end], 14, WHITE);
     stroke(c, col.main, 4, () => { c.moveTo(leg.joint.x - 7, leg.joint.y + 2); c.lineTo(leg.joint.x + 7, leg.joint.y + 2); });
-    const toe = side * (1 - Math.abs(p.face)) + p.face;
-    c.save(); c.translate(leg.end.x + toe * 5, leg.end.y + 5); c.rotate(toe * 0.75 * (side < 0 ? p.tl : p.tr));
+    c.save(); c.translate(leg.end.x + toe * 5, leg.end.y + 5); c.rotate(toe * 0.75 * heel + pivot * 0.25);
     oval(c, 0, 0, 15, 10.5, col.deep, 2.2);
     oval(c, -toe * 3, -3.5, 7, 3, 'rgba(255,255,255,.35)');
     c.restore();
@@ -118,8 +113,6 @@ export function drawChan(c, p, accent, { ponytail = 0, blink = false, beat = nul
   }
 
   // frilly skirt, blouse, big bow
-  const ux = Math.sin(p.lean), uy = -Math.cos(p.lean), rx = -uy, ry = ux;
-  const at = (along, side) => ({ x: hip.x + ux * along + rx * side, y: hip.y + uy * along + ry * side });
   const frill = (top, wTop, bottom, wBottom, colour) => shape(c, colour, () => {
     const l = at(top, -wTop), r = at(top, wTop); c.moveTo(l.x, l.y); c.lineTo(r.x, r.y);
     const n = 6;
@@ -130,15 +123,16 @@ export function drawChan(c, p, accent, { ponytail = 0, blink = false, beat = nul
   frill(14, 17, -16, 40, col.main);
   { const l = at(-8, -33), r = at(-8, 33), m = at(-11, 0); stroke(c, WHITE, 3, () => { c.moveTo(l.x, l.y); c.quadraticCurveTo(m.x, m.y, r.x, r.y); }); }
   const poly = (colour, pts, line) => shape(c, colour, () => pts.forEach((q, i) => (i ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y))), line);
-  poly(WHITE, [at(50, -16), at(53, 0), at(50, 16), at(12, 17), at(12, -17)]);
+  const [sl, sr] = rig.shrug;
+  poly(WHITE, [at(50 + sl, -16), at(53 + (sl + sr) / 4, 0), at(50 + sr, 16), at(12, 17), at(12, -17)]);
   poly(col.deep, [at(18, -17.5), at(18, 17.5), at(11, 18), at(11, -18)], 1.6);
-  poly(col.soft, [at(51, -17), at(53, -4), at(40, 0), at(53, 4), at(51, 17), at(36, 8), at(36, -8)], 1.6);
+  poly(col.soft, [at(51 + sl, -17), at(53, -4), at(40, 0), at(53, 4), at(51 + sr, 17), at(36 + sr / 2, 8), at(36 + sl / 2, -8)], 1.6);
   { const k = at(35, 0); bow(c, k.x, k.y, 1, col.main); heart(c, k.x, k.y, 3, WHITE); }
 
   // head
   c.save(); c.translate(head.x, head.y); c.rotate(a);
   shape(c, SKIN, () => { c.moveTo(-49, -4); c.bezierCurveTo(-49, -54, 49, -54, 49, -4); c.bezierCurveTo(49, 26, 30, 45, 0, 47); c.bezierCurveTo(-30, 45, -49, 26, -49, -4); });
-  c.save(); c.translate(p.face * 10, 0);              // her face turns with her
+  c.save(); c.translate(rig.face * 10, 0);              // her face turns with her
   for (const side of [-1, 1]) {
     const g = c.createRadialGradient(side * 32, 26, 0, side * 32, 26, 13); g.addColorStop(0, 'rgba(255,92,128,.62)'); g.addColorStop(1, 'rgba(255,92,128,0)');
     oval(c, side * 32, 26, 13, 8, g);
@@ -183,17 +177,22 @@ export function drawChan(c, p, accent, { ponytail = 0, blink = false, beat = nul
   c.restore();
 
   // arms with puffy sleeves, in front so raised hands show
-  for (const side of [-1, 1]) {
-    const root = at(43, side * 16), t = side < 0 ? { x: neck.x + p.alx, y: neck.y + p.aly } : { x: neck.x + p.arx, y: neck.y + p.ary };
-    const arm = reach(root, t, 33, 31, (j) => side * j.x + 0.4 * j.y);
-    limb(c, [root, arm.joint, arm.end], 10, SKIN);
-    const puff = { x: root.x + (arm.joint.x - root.x) * 0.22, y: root.y + (arm.joint.y - root.y) * 0.22 };
+  rig.props();
+  for (const arm of rig.arms) {
+    const { shoulder: root, elbow, hand } = arm;
+    limb(c, [root, elbow, hand], 10, SKIN);
+    const puff = { x: root.x + (elbow.x - root.x) * 0.22, y: root.y + (elbow.y - root.y) * 0.22 };
     oval(c, puff.x, puff.y, 11, 11, WHITE, 2.2);
     stroke(c, col.main, 3, () => c.arc(puff.x, puff.y, 7, 0.2, Math.PI * 0.9));
-    const cuff = { x: arm.joint.x + (arm.end.x - arm.joint.x) * 0.72, y: arm.joint.y + (arm.end.y - arm.joint.y) * 0.72 };
-    limb(c, [cuff, { x: cuff.x + (arm.end.x - cuff.x) * 0.25, y: cuff.y + (arm.end.y - cuff.y) * 0.25 }], 11, col.main);
-    oval(c, arm.end.x, arm.end.y, 8, 8, SKIN, 2.2);
-    oval(c, arm.end.x - side * 6, arm.end.y - 4, 3.4, 4.6, SKIN, 1.6, -side * 0.6);            // thumb
+    const cuff = { x: elbow.x + (hand.x - elbow.x) * 0.72, y: elbow.y + (hand.y - elbow.y) * 0.72 };
+    limb(c, [cuff, { x: cuff.x + (hand.x - cuff.x) * 0.25, y: cuff.y + (hand.y - cuff.y) * 0.25 }], 11, col.main);
+    drawHand(c, arm, 8, SKIN, INK);
   }
-  c.restore();
 }
+
+export const CHAN = {
+  name: 'Kawaii anime',
+  body: { stand: 96, torso: 54, head: 50, hipHalf: 11, thigh: 44, shin: 44, ankle: 9, footSpread: 0.9, shoulderAt: 43, shoulderHalf: 16, upper: 33, fore: 31, reach: 1, ear: [55, 14] },
+  behind,
+  draw,
+};
