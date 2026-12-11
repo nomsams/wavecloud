@@ -37,6 +37,7 @@ export function initDjUi({ dj, player, loader, stage, getTrack }) {
     </div>
     <div class="dj-opts">
       <label title="Who makes the transitions: a fruit-fly style spiking net that listens for the beats itself, or the Auto-DJ planner. Mixes and Mix in only change the Auto-DJ"><span>Mixed by</span><select id="djMixer">${FLIES.map((x) => `<option value="${x.id}" title="${x.title}">${x.label}</option>`).join('')}<option value="">Auto-DJ</option></select></label>
+      <a class="btn small" href="#/fly" title="The fly's own page: watch it mix, with its brains, ears and eyes">Watch the fly</a>
       <label title="How the energy moves from song to song: a wave builds up and comes back down"><span>Energy</span><select id="djStyle"><option value="wave">Wave</option><option value="rising">Keep rising</option><option value="steady">Steady</option></select></label>
       <label title="How long the overlap between two songs is"><span>Mixes</span><select id="djLength"><option value="short">Short</option><option value="normal">Normal</option><option value="long">Long</option></select></label>
       <label title="Start every mix earlier or later than the Auto-DJ would, where the song allows it"><span>Mix in</span><select id="djShift"><option value="-16">16 bars earlier</option><option value="-8">8 bars earlier</option><option value="-4">4 bars earlier</option><option value="0">As planned</option><option value="4">4 bars later</option><option value="8">8 bars later</option></select></label>

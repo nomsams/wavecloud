@@ -17,7 +17,7 @@ export function makeFly({ info, weights }) {
   let t = 0;
 
   return {
-    A, W, input, spikesA: sa, spikesW: sw,
+    A, W, input, spikesA: sa, spikesW: sw, loop, delays,
     reset() {
       for (const a of [va, sa, vw, sw, tired, ...past]) a.fill(0);
       leg[0] = leg[1] = 0; t = 0;

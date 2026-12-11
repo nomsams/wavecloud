@@ -1,6 +1,7 @@
 // The fly as the DJ. Two small spiking nets (fly/): one hears the beats, one turns the knobs.
 //
-// Both songs are listened to ahead of time, every beat is marked where the fly heard it (no steady tempo is assumed: records drift), and
+// Both songs are listened to ahead of time, every beat is marked where the fly heard it (no steady tempo is assumed: records drift),
+// each mark is moved onto the start of its kick (fly/kicks.js), and
 // from that a transition is made in the form dj.js already plays: when to start, where in the new song, and volume and high-pass of both
 // on every beat. dj.js keeps the new song on the old one's beats through want() / rate() / bars().
 //
@@ -66,7 +67,7 @@ export class FlyDJ {
       this.worker.onerror = () => { for (const j of this.jobs.values()) j.reject(new Error('the fly could not start')); this.jobs.clear(); this.worker = null; };
     }
     const heard = await new Promise((resolve, reject) => { this.jobs.set(track.id, { resolve, reject }); this.worker.postMessage({ id: track.id, pcm }, [pcm.buffer]); });
-    return { song: perBeat(heard.frames, { beats: heard.beats }), oneIn: heard.oneIn, oneOut: heard.oneOut, seconds: audio.duration };
+    return { song: perBeat(heard.frames, { beats: heard.beats }), oneIn: heard.oneIn, oneOut: heard.oneOut, seconds: audio.duration, frames: heard.frames, kick: heard.kick, shift: heard.shift };     // (the last three: for the fly's own page)
   }
 
   /** what the console says when a fly is chosen but the Auto-DJ's plan stands */
@@ -101,16 +102,18 @@ export class FlyDJ {
     const earliest = Math.max(here + 8, set ? set.start : Math.max(8, Math.min(end - 44, Math.max(outA != null ? outA - 32 : end - 160, end - 256))));
     const latest = set ? set.start : one + 4 * Math.floor((Math.max(end - 33, here + 12) - one) / 4);
     net.reset();
+    const trace = new Map();                      // what the neurons did on each beat of A, for the fly's own page
+    const think = (beat, k, n) => { const x = senses(beat, k, n), out = net.step(x); trace.set(beat, { x, out, spikes: Uint8Array.from(net.spikes) }); return out; };
     let start = null;
     for (let beat = Math.max(0, earliest - 33); beat <= Math.max(latest, earliest) && start === null; beat++) {
-      const out = net.step(senses(beat, null, 0)), onBar = (((beat - one) % 4) + 4) % 4 === 0;
+      const out = think(beat, null, 0), onBar = (((beat - one) % 4) + 4) % 4 === 0;
       if (set ? beat >= set.start : beat >= latest || (onBar && beat >= earliest && out[0] > 0.5)) start = beat;
     }
     if (start === null || end - start < 17) return null;
     const n = set ? set.n : clamp(Math.floor((end - start - 1) / 16) * 16, 16, 128);
     const knobs = [];
     for (let k = 0; k <= n; k++) {
-      let [, volA, volB, hpA, hpB] = net.step(senses(start + k, k, n));
+      let [, volA, volB, hpA, hpB] = think(start + k, k, n);
       const ending = clamp((k - (n - 8)) / 8, 0, 1);                       // whatever the neurons say, a blend gets finished
       volA -= volA * ending; volB += (1 - volB) * ending; hpB *= 1 - ending;
       knobs.push([volA, volB, hpA, hpB]);
@@ -119,7 +122,7 @@ export class FlyDJ {
     const long = (song, i) => (song.secOf(i + 16) - song.secOf(i)) / 16;
     const ratio = long(b, cue) / long(a, start);
     if (Math.abs(ratio - 1) > MAX_RATE_GAP || Math.abs(matchRate(long(a, start), long(b, cue)) - ratio) > 1e-6) return null;
-    const made = { which, from: here, a, b, start, cue, n, knobs, swap: set ? set.lead : Math.round(n * 0.6), ratio, bpmA: 60 / long(a, start), bpmB: 60 / long(b, cue) };
+    const made = { which, from: here, trace, a, b, start, cue, n, knobs, swap: set ? set.lead : Math.round(n * 0.6), ratio, bpmA: 60 / long(a, start), bpmB: 60 / long(b, cue) };
     this.plans.set(key, made);
     while (this.plans.size > 8) this.plans.delete(this.plans.keys().next().value);
     return this.wrap(base, A, B, made, rA);
@@ -132,6 +135,11 @@ export class FlyDJ {
     const placeB = (x) => { const i = Math.floor(x); return b.secOf(i) + (x - i) * span(b, i); };
     const fly = {
       name: FLIES.find((f) => f.id === m.which).label,
+      /** beats of A until the blend begins (negative: it has begun) */
+      until: (ta) => start - beatAt(ta),
+      /** what the DJ neurons did on the beat of A at second `ta`: {x (their 27 senses), out (5 answers), spikes}, or undefined */
+      thought: (ta) => m.trace.get(Math.floor(beatAt(ta))),
+      beats: n,
       /** bars since the blend began, at second `ta` of A */
       bars: (ta) => (beatAt(ta) - start) / 4,
       /** where in B (s) its needle should be then */

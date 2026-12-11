@@ -1,0 +1,38 @@
+/* The fly's own page (js/flypage.js): always dark, like a club, whatever theme the app has. */
+#flyPage { position: fixed; inset: 0; z-index: 85; display: none; background: #05030c; color: #f4f2fb; color-scheme: dark; overflow: hidden; }
+#flyPage.open { display: block; }
+body.flying { overflow: hidden; }
+#flyPage .fp-stage { position: absolute; inset: 0; width: 100%; height: 100%; will-change: transform; }
+#flyPage .fp-scroll { position: relative; height: 100%; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; align-items: center; gap: 10px;
+  padding: calc(env(safe-area-inset-top) + 8px) calc(env(safe-area-inset-right) + 10px) calc(env(safe-area-inset-bottom) + 18px) calc(env(safe-area-inset-left) + 10px); }
+#flyPage .fp-scroll > * { width: 100%; max-width: 1000px; flex: none; }
+#flyPage .fp-top { display: flex; align-items: center; gap: 10px; }
+#flyPage .fp-icon { flex: none; width: 40px; height: 40px; border-radius: 50%; border: 0; background: rgba(8, 5, 18, .7); color: inherit; display: grid; place-items: center; cursor: pointer; }
+#flyPage .fp-name { flex: 1; min-width: 0; line-height: 1.25; text-shadow: 0 1px 8px #000; }
+#flyPage .fp-name b { display: block; font-size: 18px; letter-spacing: .02em; }
+#flyPage .fp-name small { display: block; font-size: 12.5px; color: #e6e1ff; min-height: 16px; }
+#flyPage select { flex: none; max-width: 42vw; background: rgba(8, 5, 18, .82); color: inherit; border: 1px solid rgba(255, 255, 255, .22); border-radius: 999px; padding: 8px 12px; font: inherit; font-size: 13px; }
+#flyPage .fp-scene { display: block; aspect-ratio: 5 / 3; max-height: 64vh; }
+#flyPage .fp-decks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+#flyPage .fp-deck, #flyPage .fp-card { background: rgba(9, 6, 20, .78); border: 1px solid rgba(255, 255, 255, .11); border-radius: 14px; }
+#flyPage .fp-deck { padding: 8px 12px; min-width: 0; border-top: 3px solid #ff4d5e; }
+#flyPage .fp-deck.d1 { border-top-color: #38d9ff; text-align: right; }
+#flyPage .fp-deck small, #flyPage .fp-deck span { display: block; font-size: 11.5px; color: #b8b2d4; font-variant-numeric: tabular-nums; }
+#flyPage .fp-deck b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+#flyPage .fp-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+#flyPage .fp-buttons .btn { background: rgba(9, 6, 20, .82); border-color: rgba(255, 255, 255, .22); color: inherit; }
+#flyPage .fp-buttons .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+#flyPage .fp-buttons .btn:disabled { opacity: .4; }
+#flyPage .fp-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+#flyPage .fp-card { padding: 10px 10px 8px; min-width: 0; }
+#flyPage .fp-card h3 { margin: 0 0 6px; font-size: 13px; letter-spacing: .02em; }
+#flyPage .fp-card h3 small { font-weight: 400; color: #a9a3c6; margin-left: 4px; }
+#flyPage .fp-card p { margin: 4px 0 0; font-size: 11.5px; color: #a9a3c6; min-height: 15px; }
+#flyPage .fp-map { display: block; width: 100%; aspect-ratio: 480 / 300; }
+#flyPage .fp-strip { display: block; width: 100%; aspect-ratio: 480 / 150; }
+#flyPage .fp-note { font-size: 11.5px; color: #cdc8e6; text-align: center; text-shadow: 0 1px 6px #000; margin: 0; }
+@media (max-width: 720px) {
+  #flyPage .fp-cards { grid-template-columns: 1fr; }
+  #flyPage .fp-scroll { padding-left: 8px; padding-right: 8px; }
+}
+@media (orientation: landscape) and (max-height: 520px) { #flyPage .fp-scene { max-height: 78vh; } }

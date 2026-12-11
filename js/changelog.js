@@ -2,6 +2,14 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.32.0', date: '2026-12-11', title: 'Watch the fly mix',
+    items: [
+      'The fly has its own page: Watch the fly in the DJ tab, or Fly DJ in the Library. It stands at two turntables in front of the jumping stars.',
+      'Below it: both of its brains lighting up as their neurons fire, what its ears hear and what its eyes see coming.',
+      'Its beats now sit on the start of each kick. Which beat is the 1 is still the fly’s own call.',
+    ],
+  },
+  {
     v: '3.31.1', date: '2026-12-11', title: 'A black bar at the bottom on Android',
     items: [
       'The installed app now asks Android for a pure black bar under it.',

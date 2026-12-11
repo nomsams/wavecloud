@@ -10,7 +10,7 @@ export function makeDj({ info, weights }) {
   const past = Array.from({ length: longest }, () => new Float32Array(W));
   let t = 0;
   return {
-    W, spikes: s, info,
+    W, spikes: s, info, loop,
     reset() { for (const x of [v, s, tired, ...past]) x.fill(0); t = 0; },
     /** @param x the 27 numbers of djfeat.js  @returns [start, volA, volB, hpA, hpB], each 0..1 */
     step(x) {

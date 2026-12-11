@@ -29,10 +29,13 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
     and *Endless* (when the queue runs out, matching songs are added from the library).
   - **Fly DJ** (`js/flydj.js`, `fly/`): *Mixed by* in the DJ tab chooses who makes the transitions: **Fly DJ** (default), **Fly DJ (drop
     mix)** or the **Auto-DJ**. The fly is two small spiking nets: one listens to both songs ahead of time and marks every beat where it
-    hears it (no steady tempo is assumed), the other sets volume and high-pass of both decks beat by beat. The new song's speed is re-set
+    hears it (no steady tempo is assumed), the other sets volume and high-pass of both decks beat by beat. A kick finder (`fly/kicks.js`) then
+    moves each stretch of beats onto the start of the kick's transient, without adding, dropping or renumbering a beat. The new song's speed is re-set
     every beat. With the drop and outro marked (`md` / `mo` in the song list) the drop lands on the outro; otherwise the fly picks the moment itself. The
     Auto-DJ stands in while the fly is still listening, for songs it cannot match (tempo more than 10 % apart, 3/4), for *Next* and for
     mixes you drew in the Mix lab. A fly downloads and decodes both songs in the browser (the only part of the app that does). Beat analysis window and filters (`fly/mel.json`) are from Beat This! (MIT, `fly/LICENSE.beat-this.txt`).
+  - **The fly's page** (`#/fly`, `js/flypage.js`; *Watch the fly* in the DJ tab, or Library): the fly at two turntables on the dancer's party
+    stage, with maps of both nets (neurons light up when they fire), what its ears hear and what its eyes see ahead.
   - **Bass swap with jerks** (`js/jerks.js`, used by the player's Auto-DJ and the controller's AUTO): the incoming song is queued with its bass removed and its
     filter closed; before the swap it grabs the bass in short bursts (patterns *accelerating*, *breathing*, *stutter*, each burst with a sudden lift of its level
     and an open filter), then the swap itself is sudden, and after the drop the outgoing song takes the bass back for a beat or two; every knob then returns to

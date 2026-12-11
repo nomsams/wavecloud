@@ -7,7 +7,7 @@
 //    everything else goes straight to the network.
 //  - periodic background sync (installed Chrome on Android): looks for tracks you have not seen yet, puts a number on
 //    the app icon and (if you allowed it) shows a notification. No push server involved.
-const VERSION = 'wavecloud-shell-v57';
+const VERSION = 'wavecloud-shell-v58';
 const AUDIO_CACHE = 'wavecloud-audio-v1';
 const META_CACHE = 'wavecloud-meta-v1';      // the page writes "__seen" (the tracks it has shown you), this worker writes "__notified"
 const PERIODIC_TAG = 'wavecloud-new-tracks';
@@ -17,7 +17,7 @@ const SHELL = [
   'js/app.js', 'js/embed.js', 'js/config.js', 'js/util.js', 'js/art.js', 'js/store.js', 'js/library.js', 'js/loader.js',
   'js/player.js', 'js/viz.js', 'js/waveform.js', 'js/icons.js', 'js/peaks.js', 'js/spectro-worker.js',
   'js/stage.js', 'js/disco.js', 'js/bars.js', 'js/dancer.js', 'js/dancefig.js', 'js/dancechan.js', 'js/dancemoves.js', 'js/dancerig.js', 'js/dancestage.js', 'js/dancemood.js', 'js/immersive.js', 'js/dancesheet.js', 'js/dsp.js', 'js/wcdata.js', 'js/logos.js', 'js/pwa.js', 'js/eq.js', 'js/local.js', 'js/dj.js', 'js/keylock-worklet.js', 'js/djui.js', 'js/mixinfo.js', 'js/changelog.js', 'js/ctl-engine.js', 'js/ctl-ui.js', 'js/jerks.js', 'js/automix.js', 'js/mixcheck.js', 'js/mixsim.js', 'js/mixlearn.js', 'js/mixloop.js', 'js/gridmap.js',
-  'js/flydj.js', 'fly/features.js', 'fly/net.js', 'fly/beats.js', 'fly/grid.js', 'fly/djfeat.js', 'fly/djnet.js', 'fly/ear.worker.js', 'fly/mel.json', 'fly/beat.json', 'fly/dj-practised.json', 'fly/dj-dropmix.json',
+  'js/flydj.js', 'js/flypage.js', 'js/flyart.js', 'js/flymind.js', 'css/fly.css', 'fly/features.js', 'fly/net.js', 'fly/beats.js', 'fly/grid.js', 'fly/djfeat.js', 'fly/djnet.js', 'fly/ear.worker.js', 'fly/kicks.js', 'fly/mel.json', 'fly/beat.json', 'fly/dj-practised.json', 'fly/dj-dropmix.json',
   'mixlab.html', 'js/mixlab.js', 'js/mixedit.js', 'js/mixview.js', 'js/mixstory.js', 'js/mixops.js', 'js/mixsay.js', 'js/mixcontrols.js', 'js/mixdraw.js', 'js/mixpractice.js', 'js/practice.js', 'js/recmix.js', 'js/recsend.js', 'css/mixlab.css',
   'assets/icon.svg', 'assets/icon-192.png', 'assets/icon-512.png',
 ];

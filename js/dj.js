@@ -693,6 +693,7 @@ export class DJ extends EventTarget {
       }
     } else this.sync = { err: this.sync.err, T, x };
     if (!n.rateManual) nel.playbackRate = Math.round(rB * (1 - corr) * 10000) / 10000;            // B's speed: T / (B's tempo next to A's)
+    this.sync.corr = n.rateManual ? 0 : corr;                                                      // (the fly's page shows the nudge on a wing)
   }
 
   /** The knob movements of a transition (the numbers come from the shared mixCurves). x = bars since the start, pr = 0..1 over the whole mix. */

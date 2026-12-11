@@ -13,6 +13,7 @@ import { CHANGELOG, VERSION } from './changelog.js';
 import { EQ_BANDS, EQ_PRESETS, EQ_RANGE, eqActive, presetOf, fmtDb } from './eq.js';
 import { DJ } from './dj.js';
 import { initDjUi } from './djui.js';
+import { initFlyPage } from './flypage.js';
 import { initController } from './ctl-ui.js';
 import { localTracks, allLocal, AUDIO_ACCEPT } from './local.js';
 import { LOGOS, logoHTML, logoFile, currentLogo } from './logos.js';
@@ -46,7 +47,7 @@ export const THEMES = [
 /** the colour Android paints its own bars with (the status bar, and the gesture bar under an installed app): whatever is there on the
  *  page, black under the full player, so that they never stand out */
 function syncChrome() {
-  const open = document.getElementById('sheet')?.classList.contains('open');
+  const open = document.getElementById('sheet')?.classList.contains('open') || document.body.classList.contains('flying');
   $('meta[name=theme-color]')?.setAttribute('content', open ? '#000000' : getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#0a0a0a');
 }
 
@@ -184,6 +185,8 @@ function route() {
   const { parts, params } = parseHash();
   const [name, arg] = parts;
   document.title = CONFIG.appName;
+  if (name === 'fly') { document.title = `Fly DJ · ${CONFIG.appName}`; flyPage.open(); if (viewEl.querySelector(':scope > .loading')) renderHome(); return; }
+  flyPage.shut();
   window.scrollTo(0, 0);
   switch (name) {
     case 'search': return renderSearch(params.get('q') || '');
@@ -295,6 +298,7 @@ function renderLibrary() {
   const locals = allLocal();
   const html = `${head('Library')}
     <a class="row-link" href="#/likes">${I.heartFill}<span>Likes</span><em>${likesN}</em></a>
+    <a class="row-link" href="#/fly">${I.deck}<span>Fly DJ</span></a>
     <h2 class="sec sec-row">Your playlists <button class="btn small" data-act="pl-new">${I.plus}<span>New</span></button></h2>
     ${myLists.length ? `<div class="pl-grid">${myLists.map((p) => { const ts = plTracks(p); return `<a class="pl-tile" href="#/mylist/${esc(p.id)}"><div class="pl-cover">${mosaic4(ts)}</div><b>${esc(p.name)}</b><span>${ts.length} track${ts.length === 1 ? '' : 's'}</span></a>`; }).join('')}</div>` : '<p class="empty-note">No playlists yet. Tap “New”, or use the ＋ button on any track.</p>'}
     ${pls.length ? `<h2 class="sec">Folders</h2><div class="pl-grid">${pls.map((p) => `<a class="pl-tile" href="#/playlist/${enc(p.name)}"><div class="pl-cover">${mosaic(p.tracks)}</div><b>${esc(p.name)}</b><span>${p.tracks.length} tracks</span></a>`).join('')}</div>` : ''}
@@ -554,6 +558,7 @@ const immersive = new Immersive({ sheet, stage, player, button: $('#fullBtn'), o
 const dj = new DJ(player, loader);
 dj.library = () => lib.tracks;
 initDjUi({ dj, player, loader, stage, getTrack: (id) => T(id) });
+const flyPage = initFlyPage({ player, dj, library: () => lib.tracks, onToggle: () => { syncChrome(); syncWake(); } });
 const ctl = initController({ player, loader, library: () => lib.tracks, dj });
 window.__ctl = ctl;
 for (const b of $$('.ctl-chip')) b.innerHTML = I.deck + '<small>DJ</small>';
@@ -983,7 +988,7 @@ const wakeMode = () => { const w = Prefs.get('wake'); return w === true || w ===
 navigator.getBattery?.().then((b) => { battery = b; b.addEventListener('chargingchange', () => syncWake()); syncWake(); }).catch(() => {});
 async function syncWake() {
   if (!navigator.wakeLock) return;
-  const want = player.playing && !document.hidden && (wakeMode() === 'always' || (wakeMode() === 'charging' && !!battery?.charging) || (sheet.classList.contains('open') && (stage.mode === 'disco' || immersive.full)));
+  const want = player.playing && !document.hidden && (wakeMode() === 'always' || (wakeMode() === 'charging' && !!battery?.charging) || (sheet.classList.contains('open') && (stage.mode === 'disco' || immersive.full)) || flyPage.isOpen);
   if (want && !wakeLock) {
     try { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } catch { /* refused (low battery etc.) */ }
   } else if (!want && wakeLock) { try { await wakeLock.release(); } catch { /* ignore */ } wakeLock = null; }
@@ -1058,6 +1063,6 @@ async function boot() {
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     navigator.serviceWorker.register('sw.js').catch((e) => console.info('[WaveCloud] SW not registered', e.message));
   }
-  window.wavecloud = { player, loader, dj, get lib() { return lib; } }; // handy for debugging / external scripting
+  window.wavecloud = { player, loader, dj, flyPage, get lib() { return lib; } }; // handy for debugging / external scripting
 }
 boot();
