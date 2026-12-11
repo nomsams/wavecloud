@@ -4,7 +4,7 @@
 import { $, $$, fmtTime, clamp } from './util.js';
 import { drawWindowWave } from './waveform.js';
 import { camelotOf } from './util.js';
-import { harmonyRel } from './dj.js';
+import { harmonyRel, FLIES } from './dj.js';
 import { gridAt } from './gridmap.js';
 
 // slider value <-> real value
@@ -36,6 +36,7 @@ export function initDjUi({ dj, player, loader, stage, getTrack }) {
       <a class="btn small" href="mixlab.html" target="_blank" rel="noopener" title="See a mix as automation lanes, change it, set cue points and give feedback">Mix lab</a>
     </div>
     <div class="dj-opts">
+      <label title="Who makes the transitions: a fruit-fly style spiking net that listens for the beats itself, or the Auto-DJ planner. Mixes and Mix in only change the Auto-DJ"><span>Mixed by</span><select id="djMixer">${FLIES.map((x) => `<option value="${x.id}" title="${x.title}">${x.label}</option>`).join('')}<option value="">Auto-DJ</option></select></label>
       <label title="How the energy moves from song to song: a wave builds up and comes back down"><span>Energy</span><select id="djStyle"><option value="wave">Wave</option><option value="rising">Keep rising</option><option value="steady">Steady</option></select></label>
       <label title="How long the overlap between two songs is"><span>Mixes</span><select id="djLength"><option value="short">Short</option><option value="normal">Normal</option><option value="long">Long</option></select></label>
       <label title="Start every mix earlier or later than the Auto-DJ would, where the song allows it"><span>Mix in</span><select id="djShift"><option value="-16">16 bars earlier</option><option value="-8">8 bars earlier</option><option value="-4">4 bars earlier</option><option value="0">As planned</option><option value="4">4 bars later</option><option value="8">8 bars later</option></select></label>
@@ -53,6 +54,7 @@ export function initDjUi({ dj, player, loader, stage, getTrack }) {
   // ---- controls
   $('#djMode', panel).addEventListener('click', (e) => { const b = e.target.closest('[data-m]'); if (b) dj.setMode(b.dataset.m); });
   $('#djOrder', panel).addEventListener('change', (e) => dj.setOrder(e.target.checked));
+  $('#djMixer', panel).addEventListener('change', (e) => dj.setMixer(e.target.value));
   $('#djStyle', panel).addEventListener('change', (e) => dj.setStyle(e.target.value));
   $('#djLength', panel).addEventListener('change', (e) => dj.setLength(e.target.value));
   $('#djShift', panel).addEventListener('change', (e) => dj.setShift(Number(e.target.value)));
@@ -78,9 +80,10 @@ export function initDjUi({ dj, player, loader, stage, getTrack }) {
     $$('#djMode [data-m]', panel).forEach((b) => b.classList.toggle('on', b.dataset.m === dj.mode));
     $('#djOrder', panel).checked = dj.order; $('#djOrder', panel).disabled = dj.mode === 'off';
     const off = dj.mode === 'off';
+    $('#djMixer', panel).value = dj.mixer;
     $('#djStyle', panel).value = dj.style; $('#djLength', panel).value = dj.length; $('#djEndless', panel).checked = dj.endless;
     $('#djShift', panel).value = String(dj.shift());
-    for (const id of ['#djStyle', '#djLength', '#djShift']) $(id, panel).disabled = off;
+    for (const id of ['#djMixer', '#djStyle', '#djLength', '#djShift']) $(id, panel).disabled = off;
     $('#djEndless', panel).disabled = off || !dj.order;
     syncSet();
     $('#djMix', panel).disabled = dj.mode === 'off';

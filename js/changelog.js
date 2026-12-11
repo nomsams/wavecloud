@@ -2,6 +2,14 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.31.0', date: '2026-12-11', title: 'A fly on the decks',
+    items: [
+      'DJ mode can now be mixed by a fly: two small fruit-fly style spiking nets, one that hears the beats and one that turns volume and high-pass. It follows every beat as it hears it, so a song that drifts is still followed.',
+      'DJ tab, Mixed by: Fly DJ (the standard), Fly DJ (drop mix), or the Auto-DJ as before.',
+      'The fly listens to both songs first, which takes a minute or so; until then, and for pairs it cannot match, the Auto-DJ mixes. The line under the options says who has the next mix.',
+    ],
+  },
+  {
     v: '3.30.0', date: '2026-12-10', title: 'She sees the drop coming',
     items: [
       'The dancer reads the whole song beat by beat: she lands on the beat where the bass returns, holds still in a silent gap before it, and spins when the beat is about to fall away.',

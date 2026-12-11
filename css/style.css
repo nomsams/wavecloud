@@ -611,6 +611,8 @@ a.set-row:hover { text-decoration: none; background: var(--bg2); }
 .dj-panel .seg button { border: 0; background: transparent; color: #fff; padding: 5px 13px; font-size: 13px; font-weight: 600; }
 .dj-panel .seg button.on { background: var(--accent); color: var(--on-accent); }
 .dj-order { font-size: 12px; display: flex; align-items: center; gap: 6px; }
+.dj-opts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 12px; }
+.dj-opts label { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .dj-panel .btn { background: rgba(0, 0, 0, .4); border-color: rgba(255, 255, 255, .3); color: #fff; }
 .dj-info { margin: 0; font-size: 12px; line-height: 1.35; color: rgba(255, 255, 255, .85); text-shadow: 0 1px 6px rgba(0, 0, 0, .8); min-height: 2.7em; }
 .dj-decks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }

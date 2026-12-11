@@ -25,7 +25,8 @@ import { read, write } from './mixedit.js';
 import { shiftOf, loopBuffer } from './mixloop.js';
 import { camelotOf, clamp, toast } from './util.js';
 import { planMix, mixCurves, harmonyRel, camelotRelation, tempoAt, ramp, logLerp, MAX_RATE_GAP, liveDrift } from './automix.js';
-export { camelotRelation, harmonyRel };
+import { FlyDJ, FLIES } from './flydj.js';
+export { camelotRelation, harmonyRel, FLIES };
 
 const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
 
@@ -151,6 +152,8 @@ export class DJ extends EventTarget {
     this.library = () => [];                          // set by the app: all tracks (to rescale the energy values)
     this.rms = 0; this.ref = 0; this.lev = 1; this.arc = 1; this.lastOrderFor = null; this.failFor = null;
     this.style = Prefs.get('djStyle') || 'wave'; this.length = Prefs.get('djLength') || 'normal'; this.endless = Prefs.get('djEndless') !== false;
+    this.mixer = Prefs.get('djMixer') ?? FLIES[0].id;  // who mixes: one of the flies (flydj.js), or '' for the Auto-DJ
+    this.fly = new FlyDJ();
     this.set = []; this.ramp = null; this.lastLev = 1; this.lastTick = 0; this.sync = { err: 0, T: 0, x: 0 };
     player.dj = this;
     player.addEventListener('state', () => { if (this.mode !== 'off' && !this.ready && player.playing && this.ensure()) this.start(); });
@@ -201,6 +204,7 @@ export class DJ extends EventTarget {
   // your habit of mixing in earlier / later: shared with the Mix lab, which may be open in another tab, so it is read each time
   shift() { return read('habit')?.shift ?? 0; }
   setShift(v) { write('habit', { shift: v }); this.plan = null; this.emitChange(); }
+  setMixer(v) { this.mixer = v; Prefs.set('djMixer', v); this.plan = null; this.emitChange(); }
   setEndless(on) { this.endless = !!on; Prefs.set('djEndless', this.endless); this.lastOrderFor = null; this.emitChange(); }
   setOrder(on) { this.order = !!on; Prefs.set('djOrder', this.order); this.lastOrderFor = null; if (!this.order) this.set = []; this.emitChange(); }
   start() { if (!this.ticker) this.ticker = new Ticker(() => this.tick(), 50); }
@@ -357,8 +361,18 @@ export class DJ extends EventTarget {
   /** A transition from the playing song A to the next song B: the shared planner (js/automix.js) fed with the state of the player. */
   makePlan(A, B, { quick = false } = {}) {
     const p = this.player, el = p.audio, pg = this.pg && this.pg.A === A.id && this.pg.B === B.id ? this.pg : null;
-    return planMix({ now: el.currentTime, dur: p.duration || A.duration || 0, rA: el.playbackRate || 1, mode: this.mode, length: this.length, energyOf: (t) => this.energyOf(t), pg, trimA: this.cur?.p.trim || 1, quick, loops: true, slam: true, savedLoops: true,
+    const base = planMix({ now: el.currentTime, dur: p.duration || A.duration || 0, rA: el.playbackRate || 1, mode: this.mode, length: this.length, energyOf: (t) => this.energyOf(t), pg, trimA: this.cur?.p.trim || 1, quick, loops: true, slam: true, savedLoops: true,
       detA: this.loader.wantDetail?.(A), detB: this.loader.wantDetail?.(B) }, A, B);     // both waveforms: the planner checks its own mix
+    return quick ? base : this.flyPlan(base, A, B);
+  }
+  /** With a fly chosen its transition replaces the planner's. A mix you drew in the Mix lab stays, and so does the planner's while the fly is still listening. */
+  flyPlan(base, A, B) {
+    if (!this.mixer || base.edit || !A.mix || !B.mix) return base;
+    this.fly.want(A, B);
+    const own = this.fly.plan(base, A, B, { which: this.mixer, now: this.player.audio.currentTime, rA: this.player.audio.playbackRate || 1 });
+    if (own) return own;
+    base.flyState = this.fly.state(A, B);
+    return base;
   }
 
   // ---------------------------------------------------------------- the clock
@@ -385,7 +399,7 @@ export class DJ extends EventTarget {
       const was = this.plan, keepQuick = !!(was && was.quick && was.A === A && was.B === B);
       this.plan = this.makePlan(A, B, { quick: keepQuick });
       if (keepQuick) this.plan.at = was.at;
-      if (!was || was.B !== B || was.type !== this.plan.type) this.emitChange();
+      if (!was || was.B !== B || was.type !== this.plan.type || was.flyState !== this.plan.flyState) this.emitChange();
     }
     const pl = this.plan;
     if (pl.quick && nowMs - pl.at > 4500) {                                    // the quick mix could not start (second deck stuck): just go to the next song
@@ -574,10 +588,14 @@ export class DJ extends EventTarget {
 
   /** Media time (s) where song B should be, given where A is: it follows from the beats, whatever the speeds are. */
   wantB(pl, ta) {
+    if (pl.fly) return pl.fly.want(ta);
     const beatsA = (ta - liveDrift(pl.A.mix, pl.gA, 'out', ta, pl.A.duration) - pl.gA.o) / pl.gA.P, nB = pl.nB0 + (beatsA - pl.nA0) / pl.f2;
     const tb = pl.gB.o + nB * pl.gB.P;
     return tb + liveDrift(pl.B.mix, pl.gB, 'in', tb, pl.B.duration);
   }
+
+  /** Bars since a beat-matched mix began, at second `ta` of A. */
+  barsAt(pl, ta) { return pl.fly ? pl.fly.bars(ta) : ((ta - pl.gA.o) / pl.gA.P - pl.nA0) / (pl.U || 4); }
 
   /** One step of a running transition (every 50 ms). */
   runTx(dt) {
@@ -597,7 +615,7 @@ export class DJ extends EventTarget {
     if (tx.forceFinish) { this.finish(); return; }
     if (tx.brake) { this.runBrake(tx, ta); return; }
     let x = 0, pr;
-    if (pl.synced) { x = ((ta - pl.gA.o) / pl.gA.P - pl.nA0) / (pl.U || 4); pr = clamp(x / pl.L, 0, 1); }
+    if (pl.synced) { x = this.barsAt(pl, ta); pr = clamp(x / pl.L, 0, 1); }
     else pr = clamp((ta - pl.startA) / pl.D, 0, 1);
     if (ta < pl.startA - pl.lead - 0.8) { this.abort(); return; }                                  // the user seeked back
     if (pl.synced) this.control(pl, tx, x, ta, dt);
@@ -647,12 +665,13 @@ export class DJ extends EventTarget {
   /** Shared tempo glide (both decks) and the phase lock of B onto A's beats. */
   control(pl, tx, x, ta, dt) {
     const { o, n } = tx;
-    const bpmA = pl.A.mix.bpm, rNow = o.el.playbackRate, rWant = tempoAt(pl, x) / bpmA;
+    const bpmA = pl.A.mix.bpm, rNow = o.el.playbackRate, rWant = pl.fly ? rNow : tempoAt(pl, x) / bpmA;         // (a fly leaves A at its speed and rides B)
     const rA = o.rateManual ? rNow : rNow + clamp(rWant - rNow, -0.015 * dt, 0.015 * dt);          // never a sudden speed jump: at most 1.5 % per second
     const T = rA * bpmA;
     if (!o.rateManual) o.el.playbackRate = Math.round(rA * 10000) / 10000;                         // A follows the shared tempo (pitch is kept)
-    const nel = n.el, lockOn = x < pl.sw + 0.5;                                                    // after the swap only B is heard: leave its speed alone
-    const want = this.runLoopB(tx, pl, this.wantB(pl, ta), T / pl.T1, lockOn), settled = !nel.seeking && nel.readyState >= 3 && !nel.paused;
+    const nel = n.el, lockOn = pl.fly ? o.p.vol > 0.05 : x < pl.sw + 0.5;                   // after the swap only B is heard: leave its speed alone
+    const rB = pl.fly ? rA * pl.fly.rate(ta) : T / pl.T1;                                          // (a fly: from this beat of both songs)
+    const want = this.runLoopB(tx, pl, this.wantB(pl, ta), rB, lockOn), settled = !nel.seeking && nel.readyState >= 3 && !nel.paused;
     let corr = 0;
     if (tx.lb) this.sync = { err: tx.lb.e, T, x };                                                 // B is heard from its loop, which keeps its own place
     else if (settled && !n.rateManual) {
@@ -673,13 +692,13 @@ export class DJ extends EventTarget {
         }
       }
     } else this.sync = { err: this.sync.err, T, x };
-    if (!n.rateManual) nel.playbackRate = Math.round((T / pl.T1) * (1 - corr) * 10000) / 10000;    // B's speed: T / (B's tempo next to A's)
+    if (!n.rateManual) nel.playbackRate = Math.round(rB * (1 - corr) * 10000) / 10000;            // B's speed: T / (B's tempo next to A's)
   }
 
   /** The knob movements of a transition (the numbers come from the shared mixCurves). x = bars since the start, pr = 0..1 over the whole mix. */
   automate(pl, x, pr, o, n) {
-    const cv = mixCurves(pl, x, pr);
-    for (const [d, c] of [[o, cv.o], [n, cv.n]]) for (const k in c) if (!d.manual.has(k)) d.p[k] = c[k];
+    const cv = pl.fly ? pl.fly.curves(x) : mixCurves(pl, x, pr);
+    for (const [d, c] of [[o, cv.o], [n, cv.n]]) for (const k in c) if (!d.manual.has(k)) d.p[k] = c[k];     // (a knob you hold stays yours)
     if (pl.echo && pl.synced && cv.echo !== !!pl._es) { pl._es = cv.echo; o.echo(cv.echo, (0.75 * 60) / Math.max(60, pl.A.mix.bpm * (o.el.playbackRate || 1))); }      // echo-out
     o.apply(0.05); n.apply(0.05);
   }
@@ -818,10 +837,11 @@ export class DJ extends EventTarget {
     if (!pl) return '';
     const bits = [`Next: ${pl.B.title}`];
     const t = { smooth: 'synced crossfade', blend: 'bass-swap blend', cut: 'cut after the drop', drop: 'drop swap', quick: 'quick synced blend', fade: 'crossfade', loop: 'loop and drop', brake: pl.slam ? 'echo out and slam' : 'tape stop' }[pl.type];
-    bits.push(`${pl.tpl ? 'your style' : t}${pl.melodic ? ' (melody over the outro)' : ''}${pl.L ? `, ${pl.L} bars` : ''}`);
+    bits.push(`${pl.fly ? pl.fly.name : pl.tpl ? 'your style' : t}${pl.melodic ? ' (melody over the outro)' : ''}${pl.L ? `, ${pl.L} bars` : ''}`);
     if (pl.synced && pl.B.mix && pl.A.mix) bits.push(`${Math.round(pl.T0)} → ${Math.round(pl.T1)} BPM${pl.glide ? ' (tempo glides)' : ''}`);
     if (pl.harm) bits.push(`${pl.harm.from} → ${pl.harm.to} ${pl.harm.label}`);
     if (pl.note && !pl.harm) bits.push(pl.note);
+    if (pl.flyState && !tx) bits.push(pl.flyState);
     if (pl.why?.check?.did) bits.push(`self-check: ${pl.why.check.did}`);
     if (tx) bits.push(`mixing now · sync ${Math.abs(this.sync.err * 1000).toFixed(0)} ms`);
     return bits.join(' · ');
