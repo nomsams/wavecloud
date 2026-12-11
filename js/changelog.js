@@ -2,6 +2,13 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.31.1', date: '2026-12-11', title: 'A black bar at the bottom on Android',
+    items: [
+      'The installed app now asks Android for a pure black bar under it.',
+      'Still orange? The installed copy remembers the colour from before 8 December. Save a backup under Settings, uninstall WaveCloud, and install it again from the browser menu.',
+    ],
+  },
+  {
     v: '3.31.0', date: '2026-12-11', title: 'A fly on the decks',
     items: [
       'DJ mode can now be mixed by a fly: two small fruit-fly style spiking nets, one that hears the beats and one that turns volume and high-pass. It follows every beat as it hears it, so a song that drifts is still followed.',
