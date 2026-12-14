@@ -2,6 +2,15 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.33.0', date: '2026-12-14', title: 'More dances, picked by energy',
+    items: [
+      'The dancer has 17 new moves: twist, shuffle, stomp, clap overhead, robot, sprinkler, a rolling arm wave and hardstyle stomp, and nine cute ones: bunny hops, cat paw, shy wiggle, penguin waddle, sparkle hands, tiptoe, hands on cheeks, a heart at the chin and a wave hello.',
+      'Every move now has a level from 1 (barely moving) to 5 (all out). Auto reads how much is going on in each bar and picks moves of about that level: soft ones in melodic parts, big ones in the drops, and gentler ones all through a laid-back song.',
+      'The way into a drop is livelier: the hands sway as they climb, then shake high while her knees knock harder and harder, and in the silent gap she crouches low like a spring before it lands.',
+      'The Mr. Bean train is gone (it needed a side view); the strut and the wings stay.',
+    ],
+  },
+  {
     v: '3.32.0', date: '2026-12-11', title: 'Watch the fly mix',
     items: [
       'The fly has its own page: Watch the fly in the DJ tab, or Fly DJ in the Library. It stands at two turntables in front of the jumping stars.',

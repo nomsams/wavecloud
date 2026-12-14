@@ -4,7 +4,7 @@ import { Prefs } from './store.js';
 import { gridAt } from './gridmap.js';
 import { getAccent } from './waveform.js';
 import { clamp, toast } from './util.js';
-import { MOVES, POOLS, SLOW, SPECIALS, HIT_BEATS, DROPS, buildUp, bounceOf, poseOf, idlePose, heldPose, mix } from './dancemoves.js';
+import { MOVES, POOLS, SLOW, SPECIALS, INTENSITY, HIT_BEATS, DROPS, buildUp, bounceOf, poseOf, idlePose, heldPose, mix } from './dancemoves.js';
 import { readMood, fromSections, dropsOf, fallsOf, phrases } from './dancemood.js';
 import { drawDancer } from './dancerig.js';
 import { CHAN } from './dancechan.js';
@@ -225,7 +225,7 @@ export class Dancer {
     if (!reading) return null;
     let seed = 7;
     for (const ch of String(t.id)) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
-    plan = this.plan = { id: t.id, rough: !detail, drive: reading.drive, drops: dropsOf(reading), falls: fallsOf(reading), list: phrases(reading, { pools: POOLS, rare: SPECIALS, seed, landed: HIT_BEATS }) };
+    plan = this.plan = { id: t.id, rough: !detail, drive: reading.drive, drops: dropsOf(reading), falls: fallsOf(reading), list: phrases(reading, { pools: POOLS, rare: SPECIALS, seed, landed: HIT_BEATS, level: INTENSITY }) };
     return plan;
   }
   /** the phrase at `sec` (half a beat early counts as the next one), or null when nothing is known about the song */

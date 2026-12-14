@@ -168,11 +168,13 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
   them, so a new one is one file with its proportions and drawing, listed in `CHARACTERS` in `js/dancer.js`. Built in: the anime look
   (`js/dancechan.js`, the standard) and the classic one (`js/dancefig.js`); *Settings → Dancer look* picks. *Auto* reads the song herself from
   its detailed waveform (`js/dancemood.js`): drop, groove, melody or quiet for every bar, and how restless the whole song is (changes of
-  mood, jumps in level, how hard and how often the drums hit). A move is held for 2 to 4 bars. Drops get ombrinho, passinho, the Caramell
-  moves, fist pumps and other club moves (easier ones in a laid-back song), grooves get steps and snaps, melodic and quiet parts get slow
-  sways with the hands on the headphones; the showpieces (the Mr. Bean train, Gangnam style, C-walk, moonwalk, Trump dance, hopak) come
+  mood, jumps in level, how hard and how often the drums hit). A move is held for 2 to 4 bars. Every move has a level from 1 to 5 (`INTENSITY` in `js/dancemoves.js`) and a phrase takes
+  the moves whose level is close to the energy of its bars (`wantedLevel` in `js/dancemood.js`). Drops get ombrinho, passinho, the Caramell
+  moves, fist pumps, stomps and other club moves (easier ones in a laid-back song), grooves get steps, snaps, twists and the cute ones
+  (cat paw, penguin, bunny hops), melodic and quiet parts get slow
+  sways with the hands on the headphones; the showpieces (Gangnam style, C-walk, moonwalk, Trump dance, hopak) come
   twice a song at most. She also knows what is coming, because the whole song is read beat by beat: a drop is where bass and level return after
-  a break, she builds up for it (hand fan, air piano, then hands rising or small fist pumps), holds still if the music goes silent right
+  a break, she builds up for it (hand fan, air piano, then hands rising and swaying, then shaking high with the knees knocking), crouches like a spring if the music goes silent right
   before it, celebrates it with one of five landings, and spins when the beat is about to fall away. In drops a code-drawn party
   stage (`js/dancestage.js`) bounces behind her (it goes dark for a build-up), and the view, artwork and lights move with it. The dance follows the sound as it is heard (the browser output delay is
   subtracted; *Timing* under the gear button corrects the rest). Drag her; the gear button sets move, party stage, timing, speed, size and floor reflection, and loads

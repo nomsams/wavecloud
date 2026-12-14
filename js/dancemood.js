@@ -74,6 +74,8 @@ export function readMood(detail, { start, P }, duration) {
     if (p >= 0.45 && (b >= 0.4 || l >= 0.8)) return 'groove';
     return 'melody';
   });
+  // how much is going on in each bar, 0 to about 1: level, bass and the hardest hits together (what picks the intensity of a move)
+  const energy = level.map((v, n) => clamp(0.4 * (v / L) + 0.3 * (bass[n] / B) + 0.3 * (punch[n] / H), 0, 1.2));
   const segs = stretches(moods), beats = { bass: [], level: [] };
   for (let k = 0; k < count * 4; k++) {
     const a = clamp(Math.round((start + k * P) * ps), 0, detail.cols - 1), z = clamp(Math.round((start + (k + 1) * P) * ps), a + 1, detail.cols);
@@ -88,7 +90,7 @@ export function readMood(detail, { start, P }, duration) {
   const jumps = mean(level.slice(1).map((v, i) => Math.abs(v - level[i]) / L + Math.abs(bass[i + 1] - bass[i]) / B));
   const part = (v, from, over) => clamp((v - from) / over, 0, 1);       // scaled to dance music, so that songs really come apart
   const drive = 0.35 * part(turns, 1.8, 4) + 0.25 * part(jumps, 0.14, 0.16) + 0.2 * part(hard, 0.22, 0.14) + 0.2 * part(rate, 4.7, 1.8);
-  return { start, bar, segs, drive, beats, stats: { rate, hard, turns, jumps } };
+  return { start, bar, segs, drive, beats, energy, stats: { rate, hard, turns, jumps } };
 }
 
 /** the same shape from the section labels, for a song without the detail (drop, melodic, intro / break / outro) */
@@ -173,22 +175,30 @@ function dropsByMood({ start, bar, segs }) {
 /**
  * The song cut into phrases of 2 to 4 bars, each with its move.
  * @param pools   {high: [], groove: [], melody: [], quiet: []}, and `highEasy` for the drops of a laid-back song
+ * @param level   {move: 1..5}: how hard each move works; a phrase takes the moves whose level is close to the energy of its bars
  * @param rare    showpieces: two of these groups come once each, in the first and the last drop
  * @param landed  how many beats the celebration of a drop takes (the first phrase of that drop starts after it)
  * @returns [{when, until, mood, move}] in seconds
  */
-export function phrases(reading, { pools, rare = [], seed = 1, landed = 8 }) {
-  const { start, bar, segs, drive } = reading, drops = dropsOf(reading), out = [];
+/** the intensity (1 to 5) the music asks for: its energy in these bars, leaning a little on how restless the whole song is */
+export const wantedLevel = (energy, drive) => clamp(1 + 4 * clamp((energy - 0.3) / 0.65, 0, 1) + 1.4 * (drive - 0.5), 1, 5);
+
+export function phrases(reading, { pools, rare = [], seed = 1, landed = 8, level = {} }) {
+  const { start, bar, segs, drive, energy } = reading, drops = dropsOf(reading), out = [];
   let rnd = seed >>> 0 || 1;
   const next = () => { rnd ^= rnd << 13; rnd >>>= 0; rnd ^= rnd >>> 17; rnd ^= rnd << 5; rnd >>>= 0; return rnd; };
   const recent = [], bags = {};
-  const pick = (name) => {                                  // every move of a pool comes once before any returns
+  const pick = (name, want) => {                            // every move of a pool comes once before any returns
     const pool = pools[name] || pools.groove;
     if (!bags[name]?.length) {
       bags[name] = [...pool];
       for (let i = bags[name].length - 1; i > 0; i--) { const j = next() % (i + 1); [bags[name][i], bags[name][j]] = [bags[name][j], bags[name][i]]; }
     }
-    let i = bags[name].findIndex((m) => !recent.includes(m));
+    // the first move that is not a repeat and works about as hard as the music (a wider window if none does)
+    const near = (m, tol) => want == null || level[m] == null || Math.abs(level[m] - want) <= tol;
+    let i = -1;
+    for (const tol of [0.9, 1.5, 2.5]) if ((i = bags[name].findIndex((m) => !recent.includes(m) && near(m, tol))) >= 0) break;
+    if (i < 0) i = bags[name].findIndex((m) => !recent.includes(m));
     if (i < 0) i = 0;
     const [move] = bags[name].splice(i, 1);
     recent.push(move); if (recent.length > 2) recent.shift();
@@ -214,7 +224,8 @@ export function phrases(reading, { pools, rare = [], seed = 1, landed = 8 }) {
     const parts = Math.max(Math.ceil(n / 4), Math.floor(n / hold)), list = s.mood === 'high' && drive < 0.5 ? 'highEasy' : s.mood;
     for (let k = 0, at = s.from + skip; k < parts; k++) {
       const len = Math.floor(n / parts) + (k < n % parts ? 1 : 0);
-      out.push({ when: start + at * bar, until: start + (at + len) * bar, mood: s.mood, move: pick(list), seg: s.from });
+      const e = energy ? mean(energy.slice(at, at + len)) : null, want = e == null ? null : wantedLevel(e, drive);
+      out.push({ when: start + at * bar, until: start + (at + len) * bar, mood: s.mood, move: pick(list, want), seg: s.from, want });
       at += len;
     }
   }
