@@ -2,6 +2,12 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.39.3', date: '2026-12-19', title: 'Dropbox clips: the browser\'s data saver no longer blocks them',
+    items: [
+      'The clips from Dropbox were held back whenever the browser said "data saver", also when you had turned nothing on. Now only WaveCloud\'s own Data saver (Settings) holds them back; if the browser reports one, the log says so and the download goes on.',
+    ],
+  },
+  {
     v: '3.39.2', date: '2026-12-19', title: 'Dropbox clips: status and log',
     items: [
       'GIF settings → Clips from Dropbox now says how many of the clips are on this device ("12 of 38 · getting clip 13 of 38") and has a Dropbox log: why a download did not start (NSSFW not chosen, "Never", data saver, offline), what the list said, every clip as it is downloaded and added, and the reason when one fails.',

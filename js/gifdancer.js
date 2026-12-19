@@ -254,7 +254,9 @@ export class GifDancer {
     if (this.dbxBusy) return this.dlog('already busy with a download');
     if (!own && !want) return why('NSSFW is not chosen (Show: NSSFW only)');
     if (nssfw === true && mode === 'ask') mode = 'auto';
-    if (mode === 'auto' && navigator.connection?.saveData) { if (nssfw === true) toast('Data saver is on: GIF settings → Clips from Dropbox… gets the NSSFW clips', 4200); return why('data saver is on'); }
+    // WaveCloud's own Data saver (Settings) holds it back; the browser's flag does not: it can say "on" when you never turned anything on (a phone's data saver, a metered connection), and here you asked for the download
+    if (mode === 'auto' && Prefs.get('saveData')) { if (nssfw === true) toast('Data saver is on in WaveCloud Settings: GIF settings → Clips from Dropbox… gets the NSSFW clips', 4200); return why("Data saver is on in WaveCloud's Settings"); }
+    if (mode === 'auto' && navigator.connection?.saveData) this.dlog('the browser reports a data saver; going on because you chose to download');
     this.dbxBusy = true; this.dbx.state = 'reading the list';
     try {
       this.dlog('reading the list from Dropbox…');
