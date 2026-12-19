@@ -37,7 +37,7 @@ export function gridFromBeats(times) {
  *  @returns {start, period, every, strength 0..1} or null */
 export function gridFromImpacts(hits, { loopMs = 0, minPeriod = 280, maxPeriod = 2000 } = {}) {
   // the places where a move lands: the peaks of the curve (a lone big cut must not drown the rest, so the weights are square roots)
-  const peaks = hits.filter((h, i) => h.w > 0 && h.w >= (hits[i - 1]?.w ?? 0) && h.w > (hits[i + 1]?.w ?? 0));
+  const peaks = hits.filter((h, i) => h.w > 0 && h.w >= (hits[i - 1]?.w ?? 0) && h.w >= (hits[i + 1]?.w ?? 0));
   const top = Math.max(0, ...peaks.map((h) => h.w)), strong = [...peaks].sort((x, y) => y.w - x.w);
   const pts = peaks.filter((h) => h.w >= 0.2 * top || strong.indexOf(h) < 8).map((h) => ({ t: h.t, w: Math.sqrt(h.w) }));
   if (pts.length < 2) return null;
@@ -60,6 +60,10 @@ export function gridFromImpacts(hits, { loopMs = 0, minPeriod = 280, maxPeriod =
     if (!best || v > best.v) best = { v, P, at, H };
   }
   if (!best) return null;
+  if (!loopMs) for (let P = best.P * 0.994; P <= best.P * 1.006; P += best.P * 0.0002) {      // the coarse steps can be a little off: look finely around the best
+    const { H, at } = score(P);
+    if (H > best.H) best = { v: H, P, at, H };
+  }
   // a weak run of hits in between (the off-beat of an eighth-note pattern) must not halve the beat: twice the period wins while the strong hits still pile up on it
   for (let again = 0; again < 1; again++) {
     const P2 = best.P * 2, L2 = loopMs > 0 ? Math.round(loopMs / P2) : 1;
