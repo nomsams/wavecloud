@@ -2,6 +2,14 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.35.0', date: '2026-12-19', title: 'GIFs come with the site',
+    items: [
+      '20 dancing GIFs now come with WaveCloud: turn on GIF in Disco mode and they are all in the list, nothing to add. Each one is only downloaded when it is about to dance (the big ones show a Loading note), and the next one is not fetched ahead when Data saver is on.',
+      'Your own GIFs still go in the same list, after these. The built-in ones cannot be removed from the panel; the loop length you pick for one is remembered.',
+      'To add or remove a built-in GIF: put the file in the gifs folder (letters, digits and dashes in its name) and run node tools/build-gifs.mjs.',
+    ],
+  },
+  {
     v: '3.34.0', date: '2026-12-19', title: 'GIFs that dance on the beat',
     items: [
       'New GIF button in Disco mode: your GIFs dance to the song like the ones under an Instagram comment. Add GIFs (or a whole folder, or drop them on the picture); they stay on this device.',
