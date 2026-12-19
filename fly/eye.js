@@ -32,6 +32,30 @@ export function features(motion, step = 40, reach = 12, extra = null) {
   return out;
 }
 
+/** The sound cut maker's inputs (the same net, fed with the song instead of the picture): at every moment of a timeline, where it is in the beat (sine and cosine of the position in 1, 2, 4 and 8 beats)
+ *  and what the sound does (new sound in four bands, rise of the loudness, each against the song's own median, a log so a drum hit and a soft one both count).
+ *  @param a { fps, flux: [4][frames], level: [frames] } from tools/audiofeat.mjs or the ear  @param times ms of every moment  @param grid { start, period } ms of the beat
+ *  @returns Float32Array(times.length * SOUND_FEATS) */
+export const SOUND_FEATS = 13;
+export function soundFeatures(a, times, grid) {
+  const n = times.length, out = new Float32Array(n * SOUND_FEATS), lv = a.level, rise = Float64Array.from(lv, (v, i) => Math.max(0, v - (i ? lv[i - 1] : v)));
+  const series = [...a.flux, rise].map((s) => { const m = median(s) + 0.02; return { s, m }; });
+  for (let i = 0; i < n; i++) {
+    const t = times[i], at = i * SOUND_FEATS, beats = (t - grid.start) / grid.period;
+    [1, 2, 4, 8].forEach((len, k) => { const ph = 2 * Math.PI * (((beats / len) % 1) + 1); out[at + 2 * k] = Math.sin(ph); out[at + 2 * k + 1] = Math.cos(ph); });
+    const from = Math.max(0, Math.round(((t - 40) / 1000) * a.fps)), to = Math.min(lv.length - 1, Math.round(((t + 60) / 1000) * a.fps));
+    series.forEach(({ s, m }, k) => { let v = 0; for (let j = from; j <= to; j++) if (s[j] > v) v = s[j]; out[at + 8 + k] = Math.min(1.5, Math.log1p(v / m) / 3); });
+  }
+  return out;
+}
+
+/** how likely a cut is at every moment, from the sound: curve of the net over soundFeatures */
+export function soundCurve(eye, u, n) {
+  const F = eye.F, p = new Float64Array(n); eye.reset();
+  for (let i = 0; i < n; i++) p[i] = eye.step(u.subarray(i * F, (i + 1) * F));
+  return p;
+}
+
 /** the net, one picture at a time. weights: { WA [A][F], bA, aA, WU [D][W][A], bW, aW, loop [W][W], oW [W], oA [A], bo } as flat arrays (the shapes in info) */
 export function makeEye({ info, weights }) {
   const { A, W } = info, F = weights.WA.shape ? weights.WA.shape[1] : FEATS, w = (k) => Float64Array.from(weights[k].data);

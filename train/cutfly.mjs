@@ -4,17 +4,19 @@
 //   node train/cutfly.mjs --final                 trains on all the clips and writes fly/cut.json
 //   --extra            also feeds it the colour change, the change in one part of the screen and the grey histogram of every picture (node tools/picfeat.mjs makes them from the
 //                      small copies; clips/local/picfeat.json). Only the clips whose pictures it could pair with the lab's are used, for the fly and for the cut finder alike.
-//   --paired           the same clips as --extra but with the grey movement only (the fair baseline for it)
+//   --sound            also feeds it what the clip's own sound does around every picture (tools/audiofeat.mjs: new sound in four bands and the rise of the loudness; clips/local/audiofeat.json)
+//   --paired           the same clips as --extra (or --sound) but with the grey movement only (the fair baseline for it)
 //   options: --epochs=120 --A=20 --W=16 --aug=40 (made-up clips per epoch, spliced from the real ones) --seed=1 --lr=0.004
 // Reads clips/clips.full.json (the clips by id: motion of every picture, the cuts you set). No video, no name.
 import fs from 'node:fs';
 import { FEATS, setFeats, featsFor, features, makeEye, cutCurve, pickPeaks } from '../fly/eye.js';
 import { findCuts } from '../js/clipcuts.js';
 import { init, zeros, forward, backward, adam } from './snn.mjs';
+import { soundAt } from '../tools/audiofeat.mjs';
 
 const arg = (k, d) => { const a = process.argv.find((x) => x.startsWith('--' + k + '=')); return a ? Number(a.split('=')[1]) : d; };
 const flag = (k) => process.argv.includes('--' + k);
-const XTRA = flag('extra'), PAIRED = flag('paired'), XN = ['chroma', 'block', 'hist'];
+const XTRA = flag('extra'), SND = flag('sound'), PAIRED = flag('paired'), XN = [...(XTRA ? ['chroma', 'block', 'hist'] : []), ...(SND ? ['low', 'lowmid', 'highmid', 'high', 'rise'] : [])];
 const EPOCHS = arg('epochs', 120), A = arg('A', 20), W = arg('W', 16), AUG = arg('aug', 40), SEED = arg('seed', 1), LR = arg('lr', 0.004), POS = arg('pos', 6), DECAY = arg('decay', 1e-4);
 
 export function rng(seed) { let s = seed >>> 0 || 1; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
@@ -31,14 +33,23 @@ export function loadClips(file = new URL('../clips/clips.full.json', import.meta
       y[pk] = 1;
     }
     let x = null;
-    if (XTRA || PAIRED) {                                                                  // --paired: the same clips as --extra, without the extra inputs (to compare the two fairly)
-      const f = picfeat()[id]; if (!f || f.r < 0.95 || f.motion.length !== n) continue;
-      if (XTRA) x = XN.map((k) => Float64Array.from(f[k]));
+    if (XTRA || SND || PAIRED) {                                                           // --paired: the same clips as --extra / --sound, without the extra inputs (to compare the two fairly)
+      x = [];
+      if (XTRA || (PAIRED && !SND)) {
+        const f = picfeat()[id]; if (!f || f.r < 0.95 || f.motion.length !== n) continue;
+        if (XTRA && !PAIRED) x.push(...['chroma', 'block', 'hist'].map((k) => Float64Array.from(f[k])));
+      }
+      if (SND) {
+        const a = soundfeat()[id]; if (!a) continue;
+        if (!PAIRED) x.push(...soundAt(a, t));
+      }
+      if (!x.length) x = null;
     }
     out.push({ id, step: p.step, t, m, x, y, n, tuned: !!((p.cuts || []).some((k) => k.hand) || p.cutX != null) });
   }
   return out;
 }
+let sf = null; const soundfeat = () => (sf ||= JSON.parse(fs.readFileSync(new URL('../clips/local/audiofeat.json', import.meta.url), 'utf8')));
 let pf = null; const picfeat = () => (pf ||= JSON.parse(fs.readFileSync(new URL('../clips/local/picfeat.json', import.meta.url), 'utf8')));
 const idxOf = (y) => { const r = []; for (let i = 0; i < y.length; i++) if (y[i]) r.push(i); return r; };
 
@@ -111,7 +122,7 @@ export const score = ({ tp, fp, fn }) => { const p = tp / Math.max(1, tp + fp), 
 const show = (name, r) => { const s = score(r); console.log(`  ${name.padEnd(34)} P ${s.p.toFixed(2)}  R ${s.r.toFixed(2)}  F1 ${s.f.toFixed(3)}   (found ${r.tp}, wrong ${r.fp}, missed ${r.fn})`); return s; };
 
 if (/[\\/]cutfly\.mjs$/.test(process.argv[1] || '')) {
-  if (XTRA) setFeats(featsFor(XN));
+  if (XN.length && !PAIRED) setFeats(featsFor(XN));
   const clips = loadClips(); clips.forEach(prepare);
   const total = clips.reduce((a, c) => a + idxOf(c.y).length, 0);
   console.log(`${clips.length} clips, ${clips.reduce((a, c) => a + c.n, 0)} pictures, ${total} cuts; net ${A} + ${W} neurons, ${EPOCHS} epochs, ${AUG} made-up clips per epoch`);

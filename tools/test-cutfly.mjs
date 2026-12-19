@@ -1,7 +1,8 @@
 // node tools/test-cutfly.mjs - the cut fly (fly/eye.js) and its learning (train/snn.mjs, train/cutfly.mjs)
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { FEATS, features, makeEye, cutCurve, pickPeaks, flyCuts } from '../fly/eye.js';
+import { FEATS, setFeats, features, makeEye, cutCurve, pickPeaks, flyCuts, soundFeatures, soundCurve, SOUND_FEATS } from '../fly/eye.js';
+import { soundAt } from './audiofeat.mjs';
 import { init, zeros, forward, backward } from '../train/snn.mjs';
 import { rng, loadClips, match, score } from '../train/cutfly.mjs';
 import * as clipcuts from '../js/clipcuts.js';
@@ -52,6 +53,26 @@ await test('peaks: above the level, local maxima only, two close ones give the h
 await test('matching: one picture of slack, each cut found once', () => {
   assert.deepEqual(match([10, 20, 31], [10, 21, 40]), { tp: 3 - 1, fp: 1, fn: 1 });
   assert.deepEqual(match([10, 11], [10]), { tp: 1, fp: 1, fn: 0 }); assert.ok(Math.abs(score({ tp: 8, fp: 2, fn: 2 }).f - 0.8) < 1e-9);
+});
+
+await test('sound inputs: finite, SOUND_FEATS per moment, the beat position repeats every beat, a drum hit shows in its band', () => {
+  const fps = 50, n = 500, flux = [0, 1, 2, 3].map(() => new Float32Array(n).fill(0.05)), level = new Float32Array(n).fill(1);
+  flux[0][250] = 3; level[250] = 2;                                                       // a low hit at 5 s
+  const a = { fps, flux, level }, times = Array.from({ length: 40 }, (_, i) => 4900 + i * 10), grid = { start: 120, period: 500 };
+  const u = soundFeatures(a, times, grid); assert.equal(u.length, 40 * SOUND_FEATS); assert.ok(u.every(Number.isFinite));
+  const at = (i, k) => u[i * SOUND_FEATS + k];
+  assert.ok(Math.abs(soundFeatures(a, [5000], grid)[0] - soundFeatures(a, [5500], grid)[0]) < 1e-6, 'a beat later is the same place in the beat');
+  assert.ok(Math.abs(soundFeatures(a, [5000], grid)[0] - soundFeatures(a, [5250], grid)[0]) > 0.5, 'half a beat later is not');
+  assert.ok(at(10, 8) > 3 * at(35, 8) || at(35, 8) < 0.2, 'the hit shows in the low band near 5 s and not 300 ms after');
+  const s = soundAt(a, [5000, 5600]); assert.equal(s.length, 5); assert.ok(s[0][0] > 10 * s[0][1], 'soundAt: the hit is inside the window of the first picture only');
+});
+
+await test('the sound cut maker: a net of SOUND_FEATS inputs runs on a clip and gives a curve of the clip\'s length', () => {
+  const rand = rng(5), A = 4, W = 3, n = 60; setFeats(SOUND_FEATS); const P = init(A, W, rand); setFeats(5);
+  const u = new Float32Array(n * SOUND_FEATS).map(() => rand());
+  const w = (k, sh) => ({ shape: sh, data: Array.from(P[k]) });
+  const eye = makeEye({ info: { A, W }, weights: { WA: w('WA', [A, SOUND_FEATS]), bA: w('bA', [A]), aA: w('aA', [A]), WU: w('WU', [4, W, A]), bW: w('bW', [W]), aW: w('aW', [W]), loop: w('loop', [W, W]), oW: w('oW', [W]), oA: w('oA', [A]), bo: w('bo', [1]) } });
+  assert.equal(eye.F, SOUND_FEATS); const p = soundCurve(eye, u, n); assert.equal(p.length, n); assert.ok(p.every((x) => x > 0 && x < 1));
 });
 
 const shipped = new URL('../fly/cut.json', import.meta.url);
