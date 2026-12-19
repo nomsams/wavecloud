@@ -1,0 +1,494 @@
+{
+ "version": 1,
+ "note": "Set by hand in tools/clip-lab.html. Import it in the lab to put it back.",
+ "clips": {
+  "afraidselfrelianturomastyxmaliensis.mp4": {
+   "content": "nssfw",
+   "cutMode": "own",
+   "active": 0,
+   "rhythms": [
+    {
+     "in": 692,
+     "out": 16716.96,
+     "grid": {
+      "start": 692,
+      "period": 2003.12,
+      "every": 1
+     },
+     "source": "visual",
+     "label": "picture grid"
+    }
+   ],
+   "cuts": [
+    {
+     "t": 4217,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 4917,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 5417,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 5717,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 6267,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 6767,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 7317,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 7767,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 8317,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 8917,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 9467,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 9967,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 10517,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 11117,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 11717,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 12217,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 12717,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 13317,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 15467,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 16517,
+     "v": 999,
+     "hand": true
+    }
+   ],
+   "cutsIgnored": [
+    10667
+   ],
+   "cutX": 4,
+   "cutIso": false
+  },
+  "boringzanysolitaire.mp4": {
+   "content": "nssfw",
+   "active": 0,
+   "rhythms": [
+    {
+     "in": 718.5474474474472,
+     "out": 10241.66096096096,
+     "grid": {
+      "start": 718.5474474474472,
+      "period": 297.5972972972973,
+      "every": 1
+     },
+     "source": "audio",
+     "label": "music 202 BPM"
+    }
+   ],
+   "cuts": []
+  },
+  "politicalhighquoll.mp4": {
+   "content": "nssfw",
+   "active": 0,
+   "rhythms": [
+    {
+     "in": 26,
+     "out": 12024.08,
+     "grid": {
+      "start": 53.878211716341134,
+      "period": 376.4500513874615,
+      "every": 1
+     },
+     "source": "tap",
+     "label": "taps"
+    }
+   ],
+   "cuts": [
+    {
+     "t": 363,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 726,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 1452,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 1881,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 2211,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 2640,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 3003,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 3597,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 4257,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 4752,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 5148,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 5511,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 5940,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 6336,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 6699,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 7128,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 7524,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 7854,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 8283,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 8613,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 9009,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 9636,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 10329,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 11088,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 11451,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 11847,
+     "v": 999,
+     "hand": true
+    }
+   ],
+   "cutsIgnored": [
+    2400
+   ],
+   "cutX": 4,
+   "cutIso": true
+  },
+  "thissuburbanivorygull.mp4": {
+   "checked": false,
+   "content": "nssfw",
+   "active": 0,
+   "rhythms": [
+    {
+     "in": 34,
+     "out": 14674.64,
+     "grid": {
+      "start": 1856.1586206896554,
+      "period": 452.8556650246305,
+      "every": 1
+     },
+     "source": "tap",
+     "label": "taps"
+    }
+   ],
+   "cuts": [
+    {
+     "t": 1848,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 3762,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 5544,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 7359,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 9108,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 10989,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 12804,
+     "v": 999,
+     "hand": true
+    }
+   ]
+  },
+  "tiredgiddycatbird.mp4": {
+   "content": "nssfw",
+   "active": 0,
+   "rhythms": [
+    {
+     "in": 59.647727272727934,
+     "out": 14282.375,
+     "grid": {
+      "start": 59.647727272727934,
+      "period": 444.46022727272725,
+      "every": 1
+     },
+     "source": "audio",
+     "label": "music 135 BPM"
+    }
+   ],
+   "cuts": [
+    {
+     "t": 570,
+     "v": 35.35
+    },
+    {
+     "t": 1077,
+     "v": 40.96
+    },
+    {
+     "t": 1583,
+     "v": 43.38
+    },
+    {
+     "t": 2027,
+     "v": 38.06
+    },
+    {
+     "t": 2343,
+     "v": 54.77
+    },
+    {
+     "t": 2787,
+     "v": 38.34
+    },
+    {
+     "t": 3230,
+     "v": 41.79
+    },
+    {
+     "t": 3673,
+     "v": 38.48
+    },
+    {
+     "t": 4117,
+     "v": 34.5
+    },
+    {
+     "t": 4560,
+     "v": 30.55
+    },
+    {
+     "t": 5003,
+     "v": 30.52
+    },
+    {
+     "t": 5510,
+     "v": 41.3
+    },
+    {
+     "t": 5954,
+     "v": 40.02
+    },
+    {
+     "t": 6334,
+     "v": 44.04
+    },
+    {
+     "t": 6777,
+     "v": 43.05
+    },
+    {
+     "t": 7220,
+     "v": 32.13
+    },
+    {
+     "t": 7664,
+     "v": 37.21
+    },
+    {
+     "t": 8113,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 9057,
+     "v": 39.9
+    },
+    {
+     "t": 9500,
+     "v": 39
+    },
+    {
+     "t": 9944,
+     "v": 40.02
+    },
+    {
+     "t": 10387,
+     "v": 32.91
+    },
+    {
+     "t": 10894,
+     "v": 47.54
+    },
+    {
+     "t": 11274,
+     "v": 43.31
+    },
+    {
+     "t": 11717,
+     "v": 43.53
+    },
+    {
+     "t": 12604,
+     "v": 43.15
+    },
+    {
+     "t": 13047,
+     "v": 49.42
+    },
+    {
+     "t": 13490,
+     "v": 44.49
+    },
+    {
+     "t": 13934,
+     "v": 35.22
+    }
+   ]
+  }
+ }
+}

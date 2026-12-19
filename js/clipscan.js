@@ -36,21 +36,27 @@ function grabber() {
 /** pictures every `step` ms: by playing the video fast (and writing down each picture shown), or by jumping from time to time. @returns [{t, rgba}] */
 export async function samplePictures(video, { step = 30, maxSamples = 1400, onProgress, how = 'auto', rate = 2 } = {}) {
   const grab = grabber(), total = video.duration * 1000, every = Math.max(step, total / maxSamples), out = [];
+  // by playing fast, writing down every picture shown. A pass that missed many pictures (a slow machine drops frames at 2x: one clip came back with a picture every 1.1 s)
+  // is not accepted: it is done again at normal speed, and then by jumping from picture to picture, which misses nothing
+  const need = Math.min(total / 44, (0.85 * total) / every);
   if (how !== 'seek' && 'requestVideoFrameCallback' in video) {
-    video.currentTime = 0; await seek(video, 0);
-    let last = -1e9, ended = false, stalled = performance.now();
-    video.playbackRate = rate; video.muted = true;
-    const frame = (now, meta) => {
-      stalled = performance.now();
-      if (meta.mediaTime * 1000 - last >= every * 0.9) { last = meta.mediaTime * 1000; out.push({ t: last, rgba: grab(video) }); onProgress?.(last / total); }
-      if (!ended) video.requestVideoFrameCallback(frame);
-    };
-    video.onended = () => { ended = true; };
-    video.requestVideoFrameCallback(frame);
-    try { await video.play(); } catch { ended = true; }
-    while (!ended && performance.now() - stalled < 3000) await wait(40);
-    video.pause(); video.onended = null; video.playbackRate = 1;
-    if (out.length > Math.min(8, total / every / 2)) return out;                         // it worked
+    for (const r of [rate, 1]) {
+      video.currentTime = 0; await seek(video, 0); out.length = 0;
+      let last = -1e9, ended = false, stalled = performance.now();
+      video.playbackRate = r; video.muted = true;
+      const frame = (now, meta) => {
+        stalled = performance.now();
+        if (meta.mediaTime * 1000 - last >= every * 0.9) { last = meta.mediaTime * 1000; out.push({ t: last, rgba: grab(video) }); onProgress?.(last / total); }
+        if (!ended) video.requestVideoFrameCallback(frame);
+      };
+      video.onended = () => { ended = true; };
+      video.requestVideoFrameCallback(frame);
+      try { await video.play(); } catch { ended = true; }
+      while (!ended && performance.now() - stalled < 3000) await wait(40);
+      video.pause(); video.onended = null; video.playbackRate = 1;
+      if (out.length >= need) return out;                                                 // it worked
+      if (r === 1) break;
+    }
     out.length = 0;
   }
   for (let t = 0; t < total; t += every) { await seek(video, t); out.push({ t, rgba: grab(video) }); onProgress?.(t / total); }

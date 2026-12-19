@@ -75,6 +75,25 @@ function clipsApi(req, res, url) {
         const db = JSON.parse(body);
         if (!db || typeof db.clips !== 'object') throw new Error('shape');
         fs.mkdirSync(path.join(ROOT, 'clips'), { recursive: true });
+        // a copy of what is being replaced (at most one every 2 minutes, the last 40 kept; clips/backup/ is not in git): a save from a stale page cannot lose work for good
+        try {
+          const fullPath = path.join(ROOT, 'clips', 'clips.full.json'), bdir = path.join(ROOT, 'clips', 'backup');
+          if (fs.existsSync(fullPath)) {
+            fs.mkdirSync(bdir, { recursive: true });
+            const names = fs.readdirSync(bdir).filter((n) => /^clips\.full\..*\.json$/.test(n)).sort(), last = names.at(-1);
+            if (!last || Date.now() - fs.statSync(path.join(bdir, last)).mtimeMs > 120000) {
+              fs.copyFileSync(fullPath, path.join(bdir, 'clips.full.' + new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '').replace('T', '-') + '.json'));
+              for (const n of names.slice(0, Math.max(0, names.length + 1 - 40))) fs.unlinkSync(path.join(bdir, n));
+            }
+          }
+        } catch { /* a backup that fails must not stop the save */ }
+        // only what you set by hand (rhythm, cuts, marks), small and readable, in git: it survives a rescan and can be put back with Import in the lab
+        const edits = { version: 1, note: 'Set by hand in tools/clip-lab.html. Import it in the lab to put it back.', clips: {} };
+        for (const [f, c] of Object.entries(db.clips)) {
+          const p = c.picture || {};
+          if (c.edited || c.checked || c.cutOffset || c.cutMode || c.hold || (p.cuts || []).some((k) => k.hand)) edits.clips[f] = { checked: c.checked, content: c.content, cutMode: c.cutMode, cutOffset: c.cutOffset, hold: c.hold, active: c.active, rhythms: c.rhythms, cuts: p.cuts, cutsIgnored: p.cutsIgnored, cutX: p.cutX, cutIso: p.cutIso };
+        }
+        fs.writeFileSync(path.join(ROOT, 'clips', 'edits.json'), JSON.stringify(edits, null, 1) + String.fromCharCode(10));
         // the whole record (with the motion of every picture and the beats: what a model would train on) and a lean one for the app
         fs.writeFileSync(path.join(ROOT, 'clips', 'clips.full.json'), JSON.stringify(db) + String.fromCharCode(10));
         const lean = { version: db.version, clips: {} };

@@ -75,7 +75,7 @@
 </header>
 <div id="wrap">
 <aside>
-  <div class="row"><button id="scanAll" class="go">Scan all</button><button id="scanOne">Scan this</button><button id="snapAll" title="Look at the frames around every automatic cut of every clip and move it to the exact frame change (cuts you set by hand are not touched)">Snap all cuts</button></div>
+  <div class="row"><button id="scanAll" class="go">Scan all</button><button id="scanOne">Scan this</button><button id="exAll" title="Download everything the lab holds as a .json file">⬇ Export all</button><button id="exOne" title="Download this clip (rhythm, cuts, marks, everything) as a .json file">⬇ This clip</button><button id="imp" title="Put clips back from a .json file (exported here, or clips/edits.json)">⬆ Import</button><input id="impFile" type="file" accept=".json,application/json" hidden><button id="snapAll" title="Look at the frames around every automatic cut of every clip and move it to the exact frame change (cuts you set by hand are not touched)">Snap all cuts</button></div>
   <progress id="prog" value="0" max="1" hidden></progress><div class="stat" id="scanMsg"></div>
   <div id="list"></div>
 </aside>
@@ -102,6 +102,7 @@
         <div class="row"><label>BPM <input id="bpm" type="number" step="0.1" min="30" max="400"></label><button id="half">÷2</button><button id="double">×2</button><button id="roundBpm" title="Round the BPM to a clean number (the nearest .5), keeping the middle of the loop in place">Round</button>
           <label>hits <select id="every"><option value="0.5">half beats</option><option value="1">every beat</option><option value="2">every 2nd</option><option value="4">every 4th</option></select></label></div>
         <div class="row"><label>start</label><button data-nudge="-50">−50</button><button data-nudge="-10">−10</button><button data-nudge="-1">−1</button><input id="start" type="number" step="1"><button data-nudge="1">+1</button><button data-nudge="10">+10</button><button data-nudge="50">+50</button><button id="startHere" title="Set the grid start to the picture on screen">= now</button></div>
+        <div class="row"><button id="kickAlign" title="Move the whole grid by the typical gap between the kicks and the grid lines">Align grid to the kicks</button><button id="kickFit" title="Also fix the BPM so the grid keeps up with the kicks over the whole clip (rounded to the nearest .5)">…and BPM</button><span id="kickInfo" class="hint"></span></div>
       </div>
       <div class="box"><h2>Loop <span class="stat" id="beats"></span></h2>
         <div class="row"><label>in <input id="in" type="number" step="10"></label><button id="inHere">= now</button><label>out <input id="out" type="number" step="10"></label><button id="outHere">= now</button><button id="snap" title="Make the loop a whole number of beats">Whole beats</button><button id="cutHere" title="Mark a cut at the picture on screen (C)">✂ cut here</button><button id="cutDel" title="Remove the cut nearest to the picture on screen">✂ remove</button><label title="How many bars the mixer keeps this clip before it cuts to the next (empty: as suits the clip)">plays <input id="hold" type="number" min="1" max="64" placeholder="auto"> bars</label></div>
@@ -232,7 +233,7 @@ async function scan(file) {
 }
 $('scanAll').onclick = async () => {
   if (scanning) return; scanning = true; $('prog').hidden = false;
-  const todo = files.filter((f) => !db.clips[f.file] || db.clips[f.file].size !== f.size);
+  const todo = files.filter((f) => !db.clips[f.file] || db.clips[f.file].size !== f.size || db.clips[f.file].picture.step > 60);          // new, changed, or read too coarsely before (your edits are kept)
   for (let i = 0; i < todo.length; i++) { $('scanMsg').textContent = `${i + 1} / ${todo.length}`; try { await scan(todo[i].file); } catch (e) { console.warn(todo[i].file, e); $('scanMsg').textContent = todo[i].file + ': ' + e.message; } }
   scanning = false; $('prog').hidden = true; $('scanMsg').textContent = `${files.filter((f) => db.clips[f.file]).length} clips scanned`; await save(true);
   if (!cur) open(files[0].file);
@@ -253,7 +254,7 @@ async function calibrate(file) {
   framesInfo.set(file, { fd, t0: ((mts[0] % fd) + fd) % fd }); film.cache.clear(); film.queue.length = 0; draw();
 }
 function open(file) {
-  cur = file; taps = []; calibrate(file); loadWave(); stopPreview(); paintList(); $('title').textContent = file.replace(/\.\w+$/, '');
+  cur = file; taps = []; $("kickInfo").textContent = ""; calibrate(file); loadWave(); stopPreview(); paintList(); $('title').textContent = file.replace(/\.\w+$/, '');
   vid.src = '/__clips/file/' + encodeURIComponent(file); applySound();
   view = { a: 0, b: db.clips[file]?.duration || 1 };
   if (!db.clips[file]) { $('facts').textContent = 'Not scanned yet: press "Scan this".'; draw(); return; }
@@ -287,14 +288,15 @@ function show() {
 function partsOf(c, r) { return r ? partsFor(c.picture.cuts || [], r, c.cutMode, c.cutOffset || 0).parts : null; }
 function partsText(c, r) {
   if (!r) return '';
+  const coarse = c.picture.step > 60 ? `⚠ the pictures were read only every ${Math.round(c.picture.step)} ms, so cuts are missed: press Scan this (your rhythm, cuts and marks are kept)<br>` : '';
   const cuts = c.picture.cuts || [], { rhythm: rt, parts: p } = partsFor(cuts, r, c.cutMode, c.cutOffset || 0), on = onBeatCount(cuts, r, undefined, c.cutOffset || 0), own = c.cutMode === 'own', P = r.grid.period;
   const trim = rt === r ? '' : `loop trimmed to the cuts (start +${+((rt.in - r.in) / P).toFixed(1)}, end −${+((r.out - rt.out) / P).toFixed(1)} beats) · `;
   const k = p.segments.length, loopSec = (p.total * P) / 1000, f = freshFor(k, loopSec), t = f.seconds >= 7200 ? 'hours' : f.seconds >= 120 ? Math.round(f.seconds / 60) + ' min' : Math.round(f.seconds) + ' s';
   const ph = cutPhase(cuts, r), late = !c.cutOffset && ph.n >= 3 && Math.abs(ph.offset) >= 25 && ph.spread < 40;
   const head = `${cuts.length} cuts, ${on} on the beat${c.cutOffset ? ` (cuts sit ${c.cutOffset} ms after it)` : ''} · `, hint = late ? ` · the cuts sit ${ph.offset} ms after the beat: press Measure in Cuts` : !own && cuts.length - on >= 2 ? ' · many cuts are off the beat: try "their own cut grid" in Cuts' : '';
-  return head + trim + (k === 1 ? `one part${own ? '' : ' (only cuts on the beat count)'}` : `${k} parts (${p.segments.map((s) => +s.beats.toFixed(1)).join(' + ')} beats) → ${f.orders} orders, ${t} before an order repeats ${f.enough ? '✓' : '(under ' + NOVELTY_SEC + ' s)'}`) + hint;
+  return coarse + head + trim + (k === 1 ? `one part${own ? '' : ' (only cuts on the beat count)'}` : `${k} parts (${p.segments.map((s) => +s.beats.toFixed(1)).join(' + ')} beats) → ${f.orders} orders, ${t} before an order repeats ${f.enough ? '✓' : '(under ' + NOVELTY_SEC + ' s)'}`) + hint;
 }
-function set(next, edited = true) { checkpoint(); const c = rec(); c.rhythms[c.active] = { ...R(), ...next, label: next.label ?? R().label }; if (edited) c.edited = true; remember(); show(); paintList(); }
+function set(next, edited = true) { setTimeout(paintKick); checkpoint(); const c = rec(); c.rhythms[c.active] = { ...R(), ...next, label: next.label ?? R().label }; if (edited) c.edited = true; remember(); show(); paintList(); }
 
 // ---- the timeline: zoom and scroll
 const span = () => view.b - view.a;
@@ -360,7 +362,20 @@ function drawLanes(c, B, LANE, H) {
   (c.picture.cuts || []).forEach((k, i) => mark('cuts', i, k.t, { pill: k.hand ? '#ff5fb8' : '#c2478f', line: 'rgba(255,102,204,.3)' }, y2));
 }
 // the waveform of the clip's own sound under the timeline, on the same time scale
-const wave = { file: null, peaks: null, loading: false, gain: 1 };
+const wave = { file: null, peaks: null, loading: false, gain: 1, bands: null };
+const BANDS = [{ k: 'high', col: '120,190,255', f: [['highpass', 2500]] }, { k: 'mid', col: '110,210,120', f: [['highpass', 160], ['lowpass', 2500]] }, { k: 'low', col: '255,95,95', f: [['lowpass', 160], ['lowpass', 160]] }];
+// the sound split in three, like the DJ mode does: low (kick, bass), mid (voice, tone), high (hats, air): per millisecond the loudest sample of each
+async function splitBands(a) {
+  const out = {};
+  for (const b of BANDS) {
+    const ctx = new OfflineAudioContext(1, a.length, a.sampleRate), src = ctx.createBufferSource(); src.buffer = a; let node = src;
+    for (const [type, f] of b.f) { const bq = ctx.createBiquadFilter(); bq.type = type; bq.frequency.value = f; bq.Q.value = 0.7; node.connect(bq); node = bq; }
+    node.connect(ctx.destination); src.start(); const r = await ctx.startRendering(), d = r.getChannelData(0), k = a.sampleRate / 1000, p = new Float32Array(Math.ceil(a.duration * 1000) + 1); let mx = 1e-6;
+    for (let i = 0; i < d.length; i++) { const bi = (i / k) | 0, v = d[i] < 0 ? -d[i] : d[i]; if (v > p[bi]) p[bi] = v; }
+    for (const v of p) if (v > mx) mx = v; out[b.k] = { p, gain: 1 / mx };
+  }
+  return out;
+}
 async function loadWave() {
   if (wave.file === cur && (wave.peaks || wave.loading)) return; const file = cur; wave.file = file; wave.peaks = null; wave.loading = true;
   try {
@@ -369,21 +384,28 @@ async function loadWave() {
     const p = new Float32Array(Math.ceil(a.duration * 1000) + 1), k = a.sampleRate / 1000; let mx = 1e-6;
     for (let ch = 0; ch < a.numberOfChannels; ch++) { const d = a.getChannelData(ch); for (let i = 0; i < d.length; i++) { const b = (i / k) | 0, v = d[i] < 0 ? -d[i] : d[i]; if (v > p[b]) p[b] = v; } }
     for (const v of p) if (v > mx) mx = v;
-    wave.gain = 1 / mx; wave.peaks = p;
+    wave.gain = 1 / mx; wave.peaks = p; wave.bands = null; draw();
+    const bands = await splitBands(a); if (cur !== file) return; wave.bands = bands;
   } catch { if (cur === file) wave.peaks = null; }       // no sound track: no waveform
-  wave.loading = false; draw();
+  wave.loading = false; draw(); paintKick();
 }
 function drawWave(c, WF, H) {
   const p = wave.peaks, W = line.width, dpr = devicePixelRatio, y0 = H - WF, mid = y0 + WF / 2, amp = WF / 2 - 3 * dpr;
   g.fillStyle = 'rgba(0,0,0,.32)'; g.fillRect(0, y0, W, WF); g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(0, y0, W, 1);
-  g.fillStyle = 'rgba(79,209,197,.9)';
+  // as in the DJ screen (Serato style): one column per pixel, its height is the loudness, its colour tells what is in it (red = kick and bass, yellow and green = tone, blue = hats), and a brighter core grows with the bass
+  const B = wave.bands, max = (q, a, b) => { let m = 0; for (let k = Math.max(0, a); k < b && k < q.p.length; k++) if (q.p[k] > m) m = q.p[k]; return m * q.gain; };
   for (let x = 0; x < W; x++) {
     const a = Math.floor(view.a + (x / W) * span()), b = Math.max(a + 1, Math.floor(view.a + ((x + 1) / W) * span()));
-    if (a >= p.length) break; let m = 0; for (let k = Math.max(0, a); k < b && k < p.length; k++) if (p[k] > m) m = p[k];
-    const h = Math.max(0.5 * dpr, m * wave.gain * amp); g.fillRect(x, mid - h, 1, h * 2);
+    if (a >= p.length) break; const m = max({ p, gain: wave.gain }, a, b); if (m <= 0) continue;
+    let h = Math.max(0.5 * dpr, m * amp);
+    if (!B) { g.fillStyle = 'rgba(79,209,197,.9)'; g.fillRect(x, mid - h, 1, h * 2); continue; }
+    const lo = max(B.low, a, b), mi = max(B.mid, a, b), hi = max(B.high, a, b), A = 2 * lo * lo, M = mi * mi, Hh = hi * hi, tot = A + M + Hh || 1, hue = Math.round(((M * 0.5 + Hh) / tot) * 215);
+    g.fillStyle = `hsl(${hue},85%,44%)`; g.fillRect(x, mid - h, 1, h * 2);
+    const core = Math.max(0, Math.min(1, lo)) * h * 0.75; if (core > 0.5 * dpr) { g.fillStyle = `hsl(${hue},90%,68%)`; g.fillRect(x, mid - core, 1, core * 2); }
   }
   g.fillStyle = '#6c6'; for (const bt of c.sound.beats) if (bt >= view.a && bt <= view.b) g.fillRect(xOf(bt) - 1, y0, 2, 7 * dpr);
-  g.font = `${9 * dpr}px system-ui`; g.fillStyle = '#9aa'; g.fillText('SOUND', 6 * dpr, y0 + 11 * dpr);
+  g.font = `${9 * dpr}px system-ui`; g.fillStyle = '#9aa'; g.fillText(wave.bands ? 'SOUND  ' : 'SOUND', 6 * dpr, y0 + 11 * dpr);
+  if (wave.bands) { let x = 6 * dpr + g.measureText('SOUND  ').width; for (const [t, col] of [['kick / bass', '255,95,95'], ['tone', '230,220,80'], ['hats', '120,190,255']]) { g.fillStyle = `rgb(${col})`; g.fillText(t, x, y0 + 11 * dpr); x += g.measureText(t + '  ').width; } }
 }
 // the filmstrip: single frames, when zoomed in far enough. A second, hidden video is moved from frame to frame and each picture is kept.
 const film = { cache: new Map(), queue: [], busy: false, v: null, file: null };
@@ -560,6 +582,28 @@ $('roundBpm').onclick = () => {
 $('half').onclick = () => set({ grid: stretch(R().grid, 2), source: 'hand' }); $('double').onclick = () => set({ grid: stretch(R().grid, 0.5), source: 'hand' });
 $('every').onchange = () => set({ grid: spacing(R().grid, Number($('every').value)) });
 $('start').onchange = () => set({ grid: { ...R().grid, start: Number($('start').value) }, source: 'hand' });
+// where the kicks really are (the green ticks of the sound's beat detector) against the grid lines: how far, in ms, the typical kick is from its line, and whether the gap grows (a BPM that is a little off)
+const median = (v) => { const q = [...v].sort((x, y) => x - y); return q[q.length >> 1]; };
+function kickFit(grid = R()?.grid, r = R()) {
+  const c = rec(); if (!c || !r || !grid) return null; const P = grid.period * (grid.every || 1);
+  const pts = c.sound.beats.filter((t) => t >= r.in - P * 0.2 && t <= r.out + P * 0.2).map((t) => { const n = Math.round((t - grid.start) / P); return { n, t, d: t - (grid.start + n * P) }; }).filter((q) => Math.abs(q.d) < P * 0.3);
+  if (pts.length < 4) return null;
+  const ms = Math.round(median(pts.map((q) => q.d)));
+  let use = pts, line = null;                                                          // a straight line through the kicks (start and period), dropping the ones far off it
+  for (let it = 0; it < 3 && use.length >= 4; it++) {
+    const m = use.length, sn = use.reduce((x, q) => x + q.n, 0), st = use.reduce((x, q) => x + q.t, 0), snn = use.reduce((x, q) => x + q.n * q.n, 0), snt = use.reduce((x, q) => x + q.n * q.t, 0), den = m * snn - sn * sn;
+    if (!den) break; const per = (m * snt - sn * st) / den, st0 = (st - per * sn) / m; line = { start: st0, period: per }; use = pts.filter((q) => Math.abs(q.t - (st0 + q.n * per)) < Math.max(12, P * 0.04));
+  }
+  return { ms, n: pts.length, line, bpm: line ? 60000 / (line.period / (grid.every || 1)) : null };
+}
+function paintKick() { const k = kickFit(); const e = $('kickInfo'); if (!k) { e.textContent = wave.peaks || rec()?.sound?.beats?.length ? 'too few detected kicks to tell' : ''; return; }
+  const fit = k.bpm && Math.abs(k.bpm - 60000 / R().grid.period) > 0.15 ? `; the kicks run at about ${k.bpm.toFixed(1)} BPM` : '';
+  e.textContent = Math.abs(k.ms) < 3 && !fit ? 'the grid sits on the kicks' : `the typical kick sits ${k.ms >= 0 ? k.ms + ' ms after' : -k.ms + ' ms before'} its grid line (${k.n} kicks)${fit}`; }
+$('kickAlign').onclick = () => { const k = kickFit(); if (!k) { msg('Too few detected kicks to tell'); return; } set({ grid: shiftStart(R().grid, k.ms), source: 'hand' }); msg(`Grid moved ${k.ms >= 0 ? 'later' : 'earlier'} by ${Math.abs(k.ms)} ms to the kicks`); };
+$('kickFit').onclick = () => {
+  const k = kickFit(); if (!k?.line) { msg('Too few detected kicks to tell'); return; } const g = R().grid, every = g.every || 1, bpm = Math.round((60000 / (k.line.period / every)) * 2) / 2;   // a clean BPM (nearest .5), then the start from the kicks again
+  const g2 = { ...g, period: (60000 / bpm) * every }, k2 = kickFit(g2); set({ grid: { ...g2, start: g2.start + (k2?.ms || 0) }, source: 'hand' }); msg(`Grid fitted to the kicks: ${bpm} BPM`);
+};
 document.querySelectorAll('[data-nudge]').forEach((b) => { b.onclick = () => set({ grid: shiftStart(R().grid, Number(b.dataset.nudge)), source: 'hand' }); });
 $('startHere').onclick = () => set({ grid: { ...R().grid, start: Math.round(vid.currentTime * 1000) }, source: 'hand' });
 $('in').onchange = () => set({ in: Number($('in').value) }); $('out').onchange = () => set({ out: Number($('out').value) });
@@ -687,6 +731,28 @@ addEventListener('keydown', (e) => {
 
 // ---- which clip can follow which
 $('save').onclick = () => save();
+// ---- export and import: a .json file of everything (or of this clip), and back
+function download(name, obj) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(obj)], { type: 'application/json' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '').replace('T', '-');
+$('exAll').onclick = () => { download(`wavecloud-clips-${stamp()}.json`, db); msg(`Exported ${Object.keys(db.clips).length} clips`); };
+$('exOne').onclick = () => { if (!cur || !rec()) return; download(cur.replace(/\.\w+$/, '') + '.clip.json', { version: db.version, clips: { [cur]: rec() } }); msg('Exported ' + cur); };
+$('imp').onclick = () => $('impFile').click();
+$('impFile').onchange = async () => {
+  const f = $('impFile').files[0]; $('impFile').value = ''; if (!f) return;
+  try {
+    const o = JSON.parse(await f.text()), src = o.clips || (o.file ? { [o.file]: o } : null); if (!src) throw new Error('no clips');
+    let n = 0, full = 0;
+    for (const [name, c] of Object.entries(src)) {
+      if (c.picture && c.look) { if (!confirm(`Replace ${name} with the exported record? (undo cannot bring it back)`)) continue; db.clips[name] = c; full++; n++; continue; }
+      const d = db.clips[name]; if (!d) continue;                                 // only edits (clips/edits.json): put on top of what is scanned
+      for (const k of ['checked', 'content', 'cutMode', 'cutOffset', 'hold', 'active']) { if (c[k] === undefined) delete d[k]; else d[k] = c[k]; }
+      if (c.rhythms) d.rhythms = c.rhythms; if (c.cuts) d.picture.cuts = c.cuts;
+      for (const k of ['cutsIgnored', 'cutX', 'cutIso']) { if (c[k] === undefined) delete d.picture[k]; else d.picture[k] = c[k]; }
+      d.edited = true; n++;
+    }
+    remember(); paintList(); if (cur) show(); msg(`Imported ${n} clips${full ? ` (${full} whole records)` : ''}`);
+  } catch (e) { msg('That file could not be imported: ' + e.message); }
+};
 $('dlgClose').onclick = () => $('dlg').close();
 $('matrix').onclick = () => {
   const names = Object.keys(db.clips), body = $('dlgBody');
