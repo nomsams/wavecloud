@@ -103,13 +103,13 @@
         <div class="row"><label>start</label><button data-nudge="-50">−50</button><button data-nudge="-10">−10</button><button data-nudge="-1">−1</button><input id="start" type="number" step="1"><button data-nudge="1">+1</button><button data-nudge="10">+10</button><button data-nudge="50">+50</button><button id="startHere" title="Set the grid start to the picture on screen">= now</button></div>
       </div>
       <div class="box"><h2>Loop <span class="stat" id="beats"></span></h2>
-        <div class="row"><label>in <input id="in" type="number" step="10"></label><button id="inHere">= now</button><label>out <input id="out" type="number" step="10"></label><button id="outHere">= now</button><button id="snap" title="Make the loop a whole number of beats">Whole beats</button><label title="How many bars the mixer keeps this clip before it cuts to the next (empty: as suits the clip)">plays <input id="hold" type="number" min="1" max="64" placeholder="auto"> bars</label></div>
+        <div class="row"><label>in <input id="in" type="number" step="10"></label><button id="inHere">= now</button><label>out <input id="out" type="number" step="10"></label><button id="outHere">= now</button><button id="snap" title="Make the loop a whole number of beats">Whole beats</button><button id="cutHere" title="Mark a cut at the picture on screen (C)">✂ cut here</button><button id="cutDel" title="Remove the cut nearest to the picture on screen">✂ remove</button><label title="How many bars the mixer keeps this clip before it cuts to the next (empty: as suits the clip)">plays <input id="hold" type="number" min="1" max="64" placeholder="auto"> bars</label></div>
       </div>
       <div class="box"><h2>Try it at a song's tempo</h2>
         <div class="row"><label>Song <input id="songBpm" type="number" value="124" min="60" max="200"> BPM</label><button id="prev">▶ Loop + click</button><label>click <input id="clickShift" type="number" value="0" step="10"> ms</label></div>
         <div class="stat" id="prevInfo">Played faster or slower so that its beats land on the click (the clip's own sound is off meanwhile).</div>
       </div>
-      <div class="box"><h2>This clip</h2><div class="row"><label>content <select id="content"><option value="nssfw">NSSFW</option><option value="sfw">SFW</option></select></label><button id="allNs" title="Mark every clip NSSFW">all NSSFW</button><button id="allSfw" title="Mark every clip SFW">all SFW</button></div><div class="stat" id="facts" style="margin-top:4px"></div></div>
+      <div class="box"><h2>This clip <span class="stat" id="chk"></span></h2><div class="row"><button id="checked" title="You have gone through this clip: grid, beat, cuts">✓ Checked</button><button id="nextUn" title="Next clip you have not checked (N)">Next unchecked</button><label>content <select id="content"><option value="nssfw">NSSFW</option><option value="sfw">SFW</option></select></label><button id="allNs" title="Mark every clip NSSFW">all NSSFW</button><button id="allSfw" title="Mark every clip SFW">all SFW</button></div><div class="stat" id="facts" style="margin-top:4px"></div></div>
     </section>
   </div>
   <section id="mapview">
@@ -131,7 +131,7 @@
       <button id="zin" title="Zoom in (+ or wheel)">＋</button><button id="zout" title="Zoom out (−)">－</button><button id="zfit" title="Whole clip (F)">Fit</button><button id="zloop" title="Zoom to the loop (L)">Loop</button>
       <label><input id="follow" type="checkbox" checked> follow</label>
       <span class="stat" id="zinfo"></span><span class="sp"></span>
-      <span class="legend stat"><span><i style="background:#4aa8ff"></i>picture hits</span><span><i style="background:#6c6"></i>sound beats</span><span><i style="background:#fc9"></i>hits</span><span><i style="background:#ff3b3b"></i>loop</span><span><i style="background:#b6f"></i>taps</span></span>
+      <span class="legend stat"><span><i style="background:#4aa8ff"></i>picture hits</span><span><i style="background:#6c6"></i>sound beats</span><span><i style="background:#fc9"></i>hits</span><span><i style="background:#ff3b3b"></i>loop</span><span><i style="background:#b6f"></i>taps</span><span><i style="background:#f6c"></i>cuts</span></span>
     </div>
     <canvas id="line" title="Click: move. Wheel: zoom. Shift+wheel or drag the strip below: scroll. Drag a red end: loop in/out. Alt+click: grid start here"></canvas>
     <canvas id="map" title="The whole clip: drag to scroll"></canvas>
@@ -143,6 +143,7 @@
 import { analyseClip, edgesOf, openVideo } from '../js/clipscan.js';
 import { shiftStart, stretch, spacing, addTap, autoLoop, makeRhythm, hitTimes, loopBeats, gridFromBeats } from '../js/clipgrid.js';
 import { joinScore, loopScore } from '../js/clipstyle.js';
+import { trimLoop, segmentsOf, orderCount, freshFor, NOVELTY_SEC } from '../js/clipcuts.js';
 import { distanceMatrix, layout, fit, tree, nearest, stress, dotColour, bpmOf as clipBpm } from '../js/clipmap.js';
 
 const $ = (id) => document.getElementById(id), KEY = 'wavecloud.cliplab.v1';
@@ -178,7 +179,7 @@ function paintList() {
     el.className = 'item' + (cur === f.file ? ' on' : ''); el.title = f.file;
     const tags = c ? [r ? `<span class="tag ${r.source === 'audio' ? 'm' : ''}">${Math.round(bpmOf(r.grid.period))} BPM · ${r.source}${c.rhythms.length > 1 ? ' ×' + c.rhythms.length : ''}</span>` : '<span class="tag">no rhythm</span>',
       c.sound?.music ? '<span class="tag m">music</span>' : c.sound?.has ? '<span class="tag">sound</span>' : '<span class="tag">silent</span>',
-      c.style.reveal > 0.5 ? '<span class="tag s">reveal</span>' : '', c.style.scratch > 0.5 ? '<span class="tag s">scratch</span>' : '', `<span class="tag k">pace ${c.pace.toFixed(2)}</span>`, `<span class="tag ${c.content === 'sfw' ? 'm' : 's'}">${c.content === 'sfw' ? 'SFW' : 'NSSFW'}</span>`, c.edited ? '<span class="tag m">edited</span>' : ''].join('') : '<span class="tag">not scanned</span>';
+      c.style.reveal > 0.5 ? '<span class="tag s">reveal</span>' : '', c.style.scratch > 0.5 ? '<span class="tag s">scratch</span>' : '', `<span class="tag k">pace ${c.pace.toFixed(2)}</span>`, `<span class="tag ${c.content === 'sfw' ? 'm' : 's'}">${c.content === 'sfw' ? 'SFW' : 'NSSFW'}</span>`, c.checked ? '<span class="tag m">✓ checked</span>' : '', c.edited ? '<span class="tag m">edited</span>' : ''].join('') : '<span class="tag">not scanned</span>';
     el.innerHTML = `<span>${f.file.replace(/\.\w+$/, '')}</span><small>${c ? (c.duration / 1000).toFixed(1) + ' s' : ''}</small><div class="tags">${tags}</div>`;
     el.onclick = () => open(f.file);
     $('list').append(el);
@@ -194,7 +195,9 @@ async function scan(file) {
   const keep = db.clips[file];
   const r = await analyseClip({ src: '/__clips/file/' + encodeURIComponent(file), file, size: f.size, onStep: (s, p) => { $('prog').value = p; } });
   if (keep?.edited) { r.rhythms = keep.rhythms; r.active = keep.active; r.edited = true; }
-  if (keep?.content) r.content = keep.content;       // a scan never throws away what you set by hand
+  if (keep?.content) r.content = keep.content;
+  if (keep?.checked) r.checked = true;
+  if (keep?.edited && keep.picture?.cuts) r.picture.cuts = keep.picture.cuts;       // a scan never throws away what you set by hand
   db.clips[file] = r; remember(); paintList();
 }
 $('scanAll').onclick = async () => {
@@ -229,8 +232,16 @@ function show() {
   $('useSound').disabled = !c.sound?.grid; $('usePicture').disabled = !c.picture?.grid;
   const f = (x) => x.toFixed(2);
   $('facts1').textContent = `${c.rhythms.length} · ${r ? r.source : ''}`;
-  $('facts').innerHTML = `${(c.duration / 1000).toFixed(1)} s · ${c.w}×${c.h} · pace ${f(c.pace)} · loops on itself ${Math.round(loopScore(c) * 100)} %<br>hue ${f(c.look.hue)} sat ${f(c.look.sat)} bright ${f(c.look.val)} contrast ${f(c.look.contrast)}<br>reveal ${f(c.style.reveal)} · scratch ${f(c.style.scratch)} · cuts ${c.style.cuts.length} · black ${Math.round(c.style.blackFraction * 100)} %<br>sound: ${c.sound.music ? 'music, ' + c.sound.beats.length + ' beats' + (c.sound.grid ? ' (' + Math.round(bpmOf(c.sound.grid.period)) + ' BPM)' : '') : c.sound.has ? 'no clear beat' : 'none'} · picture grid: ${c.picture.grid ? Math.round(bpmOf(c.picture.grid.period)) + ' BPM' : 'none'}`;
+  $('facts').innerHTML = `${(c.duration / 1000).toFixed(1)} s · ${c.w}×${c.h} · pace ${f(c.pace)} · loops on itself ${Math.round(loopScore(c) * 100)} %<br>hue ${f(c.look.hue)} sat ${f(c.look.sat)} bright ${f(c.look.val)} contrast ${f(c.look.contrast)}<br>reveal ${f(c.style.reveal)} · scratch ${f(c.style.scratch)} · cuts ${c.style.cuts.length} · black ${Math.round(c.style.blackFraction * 100)} %<br>sound: ${c.sound.music ? 'music, ' + c.sound.beats.length + ' beats' + (c.sound.grid ? ' (' + Math.round(bpmOf(c.sound.grid.period)) + ' BPM)' : '') : c.sound.has ? 'no clear beat' : 'none'} · picture grid: ${c.picture.grid ? Math.round(bpmOf(c.picture.grid.period)) + ' BPM' : 'none'}<br>${partsText(c, r)}`;
+  $('checked').classList.toggle('on', !!c.checked); $('chk').textContent = `${Object.values(db.clips).filter((x) => x.checked).length} / ${files.length} checked`;
   $('tapinfo').textContent = taps.length ? `${taps.length} taps` : ''; draw();
+}
+function partsOf(c, r) { return r ? segmentsOf(c.picture.cuts || [], trimLoop(c.picture.cuts || [], r)) : null; }
+function partsText(c, r) {
+  const p = partsOf(c, r); if (!p) return '';
+  const rt = trimLoop(c.picture.cuts || [], r), trim = rt === r ? '' : `loop trimmed to the cuts (start +${Math.round((rt.in - r.in) / r.grid.period)}, end −${Math.round((r.out - rt.out) / r.grid.period)} beats) · `;
+  const k = p.segments.length, loopSec = (p.total * r.grid.period) / 1000, f = freshFor(k, loopSec), t = f.seconds >= 7200 ? 'hours' : f.seconds >= 120 ? Math.round(f.seconds / 60) + ' min' : Math.round(f.seconds) + ' s';
+  return trim + (k === 1 ? `cuts: ${(c.picture.cuts || []).length} found, none on the beat: one part` : `${k} parts (${p.segments.map((s) => s.beats).join(' + ')} beats) → ${f.orders} orders, ${t} before an order repeats ${f.enough ? '✓' : '(under ' + NOVELTY_SEC + ' s)'}`);
 }
 function set(next, edited = true) { const c = rec(); c.rhythms[c.active] = { ...R(), ...next, label: next.label ?? R().label }; if (edited) c.edited = true; remember(); show(); paintList(); }
 
@@ -255,6 +266,9 @@ function draw() {
   ruler(H);
   const r = R(), top = Math.max(...c.picture.impact, 1e-9), bw = Math.max(1.5, (c.picture.step / span()) * W);
   g.fillStyle = '#4aa8ff'; c.picture.times.forEach((t, i) => { if (t < view.a - 50 || t > view.b + 50) return; const h = (c.picture.impact[i] / top) * H * 0.55; g.fillRect(xOf(t), H - h, bw, h); });
+  const parts = partsOf(c, r), used = new Set(parts ? parts.segments.slice(1).map((s) => Math.round(s.from)) : []);
+  g.fillStyle = 'rgba(255,102,204,.55)'; for (const k of c.picture.cuts || []) if (k.t >= view.a && k.t <= view.b) g.fillRect(xOf(k.t) - 1, 0, 2, H * 0.1);
+  if (parts && parts.segments.length > 1) { g.fillStyle = '#f6c'; g.font = `${10 * devicePixelRatio}px system-ui`; parts.segments.forEach((s, i) => { if (i > 0 && s.from >= view.a && s.from <= view.b) g.fillRect(xOf(s.from) - 1, 0, 3, H * 0.6); if (s.to >= view.a && s.from <= view.b) g.fillText(String(i + 1), Math.max(xOf(s.from), 0) + 5, H * 0.74); }); }
   g.fillStyle = '#6c6'; for (const b of c.sound.beats) if (b >= view.a && b <= view.b) g.fillRect(xOf(b) - 1, H * 0.12, 2, H * 0.16);
   g.fillStyle = 'rgba(255,255,255,.3)'; for (const [a, b] of c.style.black) g.fillRect(xOf(a), H * 0.93, Math.max(2, xOf(b) - xOf(a)), H * 0.07);
   if (r) {
@@ -316,6 +330,11 @@ $('in').onchange = () => set({ in: Number($('in').value) }); $('out').onchange =
 $('inHere').onclick = () => set({ in: Math.round(vid.currentTime * 1000) }); $('outHere').onclick = () => set({ out: Math.round(vid.currentTime * 1000) });
 $('snap').onclick = () => { const r = R(), n = Math.max(1, Math.round((r.out - r.in) / r.grid.period)); set({ out: Math.round(r.in + n * r.grid.period) }); };
 $('label').onchange = () => set({ label: $('label').value });
+$('cutHere').onclick = () => { const c = rec(); if (!c) return; c.picture.cuts = c.picture.cuts || []; c.picture.cuts.push({ t: Math.round(vid.currentTime * 1000), v: 999, hand: true }); c.picture.cuts.sort((a, b) => a.t - b.t); c.edited = true; remember(); show(); };
+$('cutDel').onclick = () => { const c = rec(); if (!c?.picture.cuts?.length) return; const t = vid.currentTime * 1000; let bi = 0; c.picture.cuts.forEach((k, i) => { if (Math.abs(k.t - t) < Math.abs(c.picture.cuts[bi].t - t)) bi = i; }); c.picture.cuts.splice(bi, 1); c.edited = true; remember(); show(); };
+$('checked').onclick = () => { const c = rec(); if (!c) return; c.checked = !c.checked; remember(); show(); paintList(); };
+function nextUnchecked() { const i = files.findIndex((f) => f.file === cur), order = [...files.slice(i + 1), ...files.slice(0, i + 1)]; const n = order.find((f) => db.clips[f.file] && !db.clips[f.file].checked); if (n) open(n.file); else msg('All clips are checked'); }
+$('nextUn').onclick = nextUnchecked;
 $('hold').onchange = () => { const v = Math.round(Number($('hold').value)); if (v > 0) rec().hold = v; else delete rec().hold; remember(); };
 $('content').onchange = () => { rec().content = $('content').value; remember(); paintList(); };
 const markAll = (v) => { for (const c of Object.values(db.clips)) c.content = v; remember(); show(); paintList(); msg('All clips are ' + v.toUpperCase()); };
@@ -362,7 +381,7 @@ $('prev').onclick = async () => {
 addEventListener('keydown', (e) => {
   if (e.target.matches?.('input, select, textarea') || e.metaKey || e.ctrlKey) return;
   const k = e.key.toLowerCase();
-  if (k === 't') tap(); else if (k === ' ') $('play').click(); else if (k === 'm') $('mute').click();
+  if (k === 't') tap(); else if (k === 'c') $('cutHere').click(); else if (k === 'n') nextUnchecked(); else if (k === ' ') $('play').click(); else if (k === 'm') $('mute').click();
   else if (k === 'arrowleft') { vid.pause(); vid.currentTime -= e.shiftKey ? 1 : 1 / 30; } else if (k === 'arrowright') { vid.pause(); vid.currentTime += e.shiftKey ? 1 : 1 / 30; }
   else if (k === '+' || k === '=') zoomAt(0.5, vid.currentTime * 1000); else if (k === '-') zoomAt(2, vid.currentTime * 1000); else if (k === 'f') fitView(); else if (k === 'l') $('zloop').click();
   else if (k === 'g') $('mapBtn').click(); else if (k === 'escape' && document.body.classList.contains('mapmode')) setMode(false);

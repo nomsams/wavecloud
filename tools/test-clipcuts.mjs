@@ -1,0 +1,97 @@
+// Tests of js/clipcuts.js: finding cuts, parts on the grid, orders. Run: node tools/test-clipcuts.mjs
+import { trimLoop, findCuts, segmentsOf, orderCount, arrangement, rankOfPass, strideFor, clipTimeIn, freshFor, NOVELTY_SEC } from '../js/clipcuts.js';
+import { readFileSync, existsSync } from 'node:fs';
+
+let ok = 0;
+const check = (name, cond, extra = '') => { if (!cond) { console.error('FAIL', name, extra); process.exitCode = 1; } else ok++; };
+
+// findCuts: an isolated jump is a cut, fast movement (a jump with big neighbours) and small wobbles are not
+const times = Array.from({ length: 60 }, (_, i) => i * 50), motion = new Array(60).fill(2);
+motion[20] = 80;                                                      // a cut
+motion[40] = 60; motion[39] = 40; motion[41] = 45;                    // fast movement: rises and falls
+const cuts = findCuts(times, motion);
+check('one cut found', cuts.length === 1 && cuts[0].t === 1000, JSON.stringify(cuts));
+check('no cuts in calm', findCuts(times, new Array(60).fill(2)).length === 0);
+
+// segmentsOf: a loop of 32 beats of 500 ms (0..16000), cuts at beat 4, 12, 16, 20 (a bit off the grid), and one off the grid (beat 25.5)
+const r = { in: 0, out: 16000, grid: { start: 0, period: 500, every: 1 }, source: 'audio' };
+const mk = (...beats) => beats.map((b) => ({ t: b * 500 + 20, v: 50 + b }));
+const s1 = segmentsOf(mk(4, 12, 16, 20, 25.5), r);
+check('parts', s1.segments.map((s) => s.beats).join() === '4,8,4,4,12', s1.segments.map((s) => s.beats).join());
+check('total is the loop', s1.total === 32);
+check('parts on the grid', s1.segments.every((s, i) => i === 0 || Math.abs(s.from % 500) < 1e-9));
+check('parts are in order and touch', s1.segments.every((s, i) => i === 0 || Math.abs(s.from - s1.segments[i - 1].to) < 1e-9) && s1.segments[0].from === 0 && s1.segments.at(-1).to === 16000);
+// too short: a cut one beat after another: the weaker goes
+const s2 = segmentsOf([{ t: 4000, v: 10 }, { t: 4500, v: 90 }, { t: 9000, v: 30 }], r);
+check('short part merged', s2.segments.every((s) => s.beats >= 2), s2.segments.map((s) => s.beats).join());
+check('strong cut stays', s2.segments.some((s) => Math.abs(s.from - 4500) < 1e-6) || s2.segments.some((s) => Math.abs(s.to - 4500) < 1e-6));
+// no cuts, or only off the grid: one part
+check('no cuts is one part', segmentsOf([], r).segments.length === 1);
+check('off grid cuts are not used', segmentsOf([{ t: 1250, v: 99 }, { t: 3750, v: 99 }], r).segments.length === 1);
+// taps: no even beats, one part
+check('taps: one part', segmentsOf(mk(4, 12), { ...r, anchors: [0, 400, 1000] }).segments.length === 1);
+// many cuts: at most 9 parts, all at least 2 beats
+const many = Array.from({ length: 15 }, (_, i) => ({ t: (2 + 2 * i) * 500, v: 30 + i }));
+const s3 = segmentsOf(many, r);
+check('at most 9 parts', s3.segments.length <= 9 && s3.segments.length >= 2, String(s3.segments.length));
+check('each part >= 2 beats', s3.segments.every((s) => s.beats >= 2));
+check('total kept', s3.total === 32);
+// a loop that starts off the grid starts at its first hit
+const s4 = segmentsOf(mk(8), { ...r, in: 130 });
+check('starts at the first hit', s4.segments[0].from === 500);
+
+// orders
+check('orderCount', orderCount(1) === 1 && orderCount(4) === 24 && orderCount(6) === 720);
+check('arrangement 0 is as shot', arrangement(5, 0).join() === '0,1,2,3,4');
+check('arrangement last is reversed', arrangement(4, 23).join() === '3,2,1,0');
+for (const k of [2, 3, 4, 5, 6]) {
+  const n = orderCount(k), seen = new Set(), starts = new Set();
+  for (let p = 0; p < n; p++) { const a = arrangement(k, rankOfPass(k, p)); seen.add(a.join()); starts.add(a[0]); if (new Set(a).size !== k) check('order is a permutation', false); }
+  check(`all ${n} orders come before one repeats (k=${k})`, seen.size === n);
+  check(`passes start with different parts (k=${k})`, starts.size === k);
+  check(`stride coprime (k=${k})`, strideFor(n) >= 1 && strideFor(n) < Math.max(2, n));
+}
+check('pass 0 is as shot', arrangement(6, rankOfPass(6, 0)).join() === '0,1,2,3,4,5');
+check('negative pass works', arrangement(4, rankOfPass(4, -1)).length === 4);
+// consecutive passes: different
+let same = 0; for (let p = 0; p < 50; p++) if (arrangement(6, rankOfPass(6, p)).join() === arrangement(6, rankOfPass(6, p + 1)).join()) same++;
+check('consecutive passes differ', same === 0);
+
+// clipTimeIn: parts 0 (0..2000, 4 beats), 1 (2000..6000, 8 beats) played 1 then 0
+const segs = [{ from: 0, to: 2000, beats: 4 }, { from: 2000, to: 6000, beats: 8 }];
+check('time in order 1,0 at 0', clipTimeIn(segs, [1, 0], 0) === 2000);
+check('time in order 1,0 at 4', clipTimeIn(segs, [1, 0], 4) === 4000);
+check('time in order 1,0 at 8', clipTimeIn(segs, [1, 0], 8) === 0);
+check('time in order 1,0 at 10', clipTimeIn(segs, [1, 0], 10) === 1000);
+check('time in as shot', clipTimeIn(segs, [0, 1], 6) === 3000);
+
+
+// trimLoop: a cut just before the end of the loop, or just after the start, is where the loop ends / starts
+const rl = { in: 0, out: 16000, grid: { start: 0, period: 500, every: 1 }, source: 'audio' };
+check('cut 1 beat before the end: loop ends there', trimLoop([{ t: 15020, v: 50 }], rl).out === 15000);
+check('cut 1 beat after the start: loop starts there', trimLoop([{ t: 520, v: 50 }], rl).in === 500);
+check('cuts far from the ends: nothing', trimLoop([{ t: 8020, v: 50 }], rl) === rl);
+check('off-grid cut near the end: nothing', trimLoop([{ t: 15250, v: 50 }], rl) === rl);
+check('taps: nothing', trimLoop([{ t: 15020, v: 50 }], { ...rl, anchors: [0, 500, 1000, 1500, 2000, 2600] }).out === 16000);
+const tl = trimLoop([{ t: 520, v: 50 }, { t: 15020, v: 50 }], rl);
+check('both ends', tl.in === 500 && tl.out === 15000 && Math.abs((tl.out - tl.in) / 500 - 29) < 1e-9);
+check('parts of a trimmed loop add up', segmentsOf([{ t: 8020, v: 60 }], tl).total === 29);
+
+// the 47 seconds
+check('novelty number', NOVELTY_SEC === 47);
+check('6 parts of an 8 s loop are fresh for long', freshFor(6, 8).enough && freshFor(6, 8).orders === 720);
+check('1 part is not', !freshFor(1, 8).enough);
+
+// the real scan, when there is one: parts are found where the clips are cut on the music
+const file = new URL('../clips/clips.full.json', import.meta.url);
+if (existsSync(file)) {
+  const db = JSON.parse(readFileSync(file, 'utf8')).clips; let multi = 0, parts = 0;
+  for (const c of Object.values(db)) {
+    const rr = c.rhythms[c.active], cs = findCuts(c.picture.times, c.picture.motion), sg = segmentsOf(cs, rr);
+    if (!sg.segments.every((s) => s.beats >= 1 && s.to > s.from)) check('real parts valid', false, c.file);
+    if (sg.segments.length > 1) { multi++; parts += sg.segments.length; }
+  }
+  check('real: some clips have parts', multi >= 5, String(multi));
+  console.log(`real clips: ${multi} of ${Object.keys(db).length} are made of several parts (${parts} parts)`);
+}
+console.log(`${ok} checks passed`);

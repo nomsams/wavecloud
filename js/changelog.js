@@ -9,6 +9,8 @@ export const CHANGELOG = [
       'The next clip is chosen to fit: its first picture joins the last one before it, its colours look alike, its pace suits how loud the song is, and its tempo needs the least speeding up. Fast clips are cut in on the beat, calm ones fade in.',
       'A clip is not played over and over: it stays for a few bars (a busy loop for fewer, a calm clip longer; 2 bars at least, never more than the Cut setting, or what you set for that clip) and the next one is cut in on the first beat of a bar, starting from its own beginning.',
       'Play behind the bars: the clips can fill the whole backdrop in place of the cover, with the bars and effects drawn over them.',
+      'A clip that is cut into several shots on the beat is treated as several parts: each time through the loop the parts come in another order (4 parts: 24 orders, 6 parts: 720), so a short clip feels long; the same footage in the same order is kept away for 47 seconds, about how long a person looks at one screen before switching. A blink of black (about a quarter of a beat, the technique some of the clips use themselves) hides every cut and every change of clip. A loop that would end or start right at a cut inside the clip is trimmed to it, so there is one jump instead of two.',
+      'Video clips fill the backdrop in place of the cover by default; plain GIFs stay on the floor.',
       'Every clip is labelled SFW or NSSFW (videos are NSSFW unless set otherwise in the clip lab); Show can be set to SFW only.',
     ],
   },

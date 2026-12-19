@@ -1,0 +1,120 @@
+// The cuts inside a clip. A clip that is made of several shots (a cut every few beats, on the music) is really several small clips: cut at the
+// cuts, each part can be played in another order, and the loop feels longer than it is. With k parts there are k! orders (4 parts: 24, 6 parts: 720).
+// Pure functions (no page, no files). tools/test-clipcuts.mjs tests them; the lab shows them, the dancer plays them (js/gifdancer.js).
+import { hitTimes } from './clipgrid.js';
+
+/** How long a person keeps their eyes on one thing on a screen before switching, on average: 47 seconds (Gloria Mark, UC Irvine, measured 2020; it was 2.5
+ *  minutes in 2003). The number used here as the time after which the same footage in the same order may come back: a clip is
+ *  rearranged so that, before an order repeats, more than this has passed. (A figure from interviews, not a law: use it as a rule of thumb.) */
+export const NOVELTY_SEC = 47;
+export const MAX_PARTS = 9;
+
+const med = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[s.length >> 1] : 0; };
+
+/** The hard cuts of a clip: pictures where the picture changes at once (a big jump in the movement that the pictures before and after do not have),
+ *  not fast movement. Returns [{t (ms), v (how big the jump is)}]. */
+export function findCuts(times, motion, { ratio = 6, floor = 25, iso = 2.5 } = {}) {
+  const m = med(motion) + 1e-6, out = [];
+  for (let i = 1; i < motion.length - 1; i++) {
+    const v = motion[i], nb = Math.max(motion[i - 1], motion[i + 1]);
+    if (v > ratio * m && v > floor && v >= motion[i - 1] && v >= motion[i + 1] && v > iso * nb) out.push({ t: times[i], v });
+  }
+  return out;
+}
+
+/** The parts of a loop: its cuts that fall on the beat grid (within `tol` of a beat), moved exactly onto it, with parts of at least `minBeats` beats
+ *  (weaker cuts give way) and at most MAX_PARTS parts. A part is {from, to (ms of the clip), beats}. The first part starts at the first hit.
+ *  A rhythm made from taps (anchors) has no even beats, so it is one part. */
+export function segmentsOf(cuts, rhythm, { tol = 0.15, minBeats = 2 } = {}) {
+  const P = rhythm.grid.period, hits = hitTimes(rhythm);
+  const first = hits[0] ?? rhythm.in, out = rhythm.out;
+  const whole = () => ({ segments: [{ from: first, to: out, beats: Math.max(1, Math.round((out - first) / P)) }], total: Math.max(1, Math.round((out - first) / P)) });
+  if (rhythm.anchors?.length || rhythm.grid.every !== 1 && rhythm.grid.every !== 2 && rhythm.grid.every !== 4 && rhythm.grid.every !== 0.5) return whole();
+  const g0 = rhythm.grid.start, idx = (t) => Math.round((t - g0) / P), at = (k) => g0 + k * P;
+  const k0 = idx(first), k1 = Math.round((out - g0) / P);
+  let cs = [];
+  for (const c of cuts || []) {
+    if (!(c.t > first && c.t < out)) continue;
+    const k = idx(c.t), ph = Math.abs(c.t - at(k));
+    if (ph > tol * P || k <= k0 || k >= k1) continue;
+    if (cs.length && cs[cs.length - 1].k === k) { if (c.v > cs[cs.length - 1].v) cs[cs.length - 1] = { k, v: c.v }; } else cs.push({ k, v: c.v });
+  }
+  cs.sort((a, b) => a.k - b.k);
+  const bounds = () => [k0, ...cs.map((c) => c.k), k1];
+  for (let guard = 0; guard < 200; guard++) {                         // parts that are too short, or too many: the weakest cut next to them goes
+    const b = bounds(); let bad = -1;
+    for (let i = 0; i + 1 < b.length; i++) if (b[i + 1] - b[i] < minBeats) { bad = i; break; }
+    if (bad < 0 && cs.length + 1 > MAX_PARTS) { bad = -2; }
+    if (bad === -1) break;
+    if (bad === -2) { let w = 0; cs.forEach((c, i) => { if (c.v < cs[w].v) w = i; }); cs.splice(w, 1); continue; }
+    const left = bad - 1, right = bad;                               // the cut before the part (index bad-1) and the cut after it (index bad)
+    const drop = left < 0 ? right : right >= cs.length ? left : cs[left].v <= cs[right].v ? left : right;
+    cs.splice(drop, 1);
+  }
+  const b = bounds(), segments = [];
+  for (let i = 0; i + 1 < b.length; i++) segments.push({ from: i === 0 ? first : at(b[i]), to: i + 2 === b.length ? out : at(b[i + 1]), beats: b[i + 1] - b[i] });
+  return { segments, total: segments.reduce((s, x) => s + x.beats, 0) };
+}
+
+/** how many orders k parts can be played in */
+export const orderCount = (k) => { let n = 1; for (let i = 2; i <= k; i++) n *= i; return n; };
+
+const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+/** the step between the orders of two passes in a row: about 0.618 of all of them (so every pass starts with something else) and with no
+ *  common factor, so that no order comes back before all the others have been played */
+export function strideFor(n) {
+  if (n <= 2) return 1;
+  const g = Math.round(n * 0.6180339887);
+  for (let d = 0; d < n; d++) for (const s of [g + d, g - d]) if (s > 0 && s < n && gcd(s, n) === 1) return s;
+  return 1;
+}
+
+/** the order (a list of part numbers) with this rank among all k! orders (rank 0 = as shot) */
+export function arrangement(k, rank) {
+  const pool = Array.from({ length: k }, (_, i) => i), out = [];
+  let r = ((rank % orderCount(k)) + orderCount(k)) % orderCount(k);
+  for (let i = k; i >= 1; i--) { const f = orderCount(i - 1), d = Math.floor(r / f); r %= f; out.push(pool.splice(d, 1)[0]); }
+  return out;
+}
+
+/** the rank of the order used on the `pass`-th time through the loop: pass 0 is as shot; then orders that are all different until all k! have been played */
+export function rankOfPass(k, pass) {
+  const n = orderCount(k), p = ((pass % n) + n) % n;
+  return (p * strideFor(n)) % n;
+}
+
+/** the time in the clip (ms) at `pos` beats into a loop made of the parts in this order */
+export function clipTimeIn(segments, order, pos) {
+  let acc = 0;
+  for (const i of order) {
+    const s = segments[i];
+    if (pos < acc + s.beats) return s.from + ((pos - acc) / s.beats) * (s.to - s.from);
+    acc += s.beats;
+  }
+  const s = segments[order[order.length - 1]];
+  return s.to;
+}
+
+/** How long the loop lasts before an order comes back, in seconds: k! passes of the loop of `loopSec` seconds, and whether that is more than the 47 seconds. */
+export function freshFor(k, loopSec) {
+  const sec = orderCount(k) * loopSec;
+  return { orders: orderCount(k), seconds: sec, enough: sec >= NOVELTY_SEC };
+}
+
+/** A loop that ends (or starts) right next to a cut inside the clip shows two jumps in a row: the cut, then the jump back. So an end of the loop
+ *  that has a cut within `within` beats of it is moved onto the cut (which sits exactly on the beat grid): the loop ends on the last picture of
+ *  the shot, or starts on the first picture of a shot, and the jump back is the only one. Returns the rhythm with the new `in` / `out`
+ *  (the same rhythm when there is nothing to do, a rhythm of taps, or a grid that is not every beat). */
+export function trimLoop(cuts, rhythm, { within = 2, tol = 0.15 } = {}) {
+  if (!cuts?.length || rhythm.anchors?.length || rhythm.grid.every !== 1) return rhythm;
+  const P = rhythm.grid.period, g0 = rhythm.grid.start, hits = hitTimes(rhythm);
+  if (hits.length < 6) return rhythm;
+  const onGrid = (t) => { const k = Math.round((t - g0) / P), s = g0 + k * P; return Math.abs(t - s) <= tol * P ? s : null; };
+  const first = hits[0], sorted = [...cuts].sort((a, b) => a.t - b.t);
+  let inn = rhythm.in, out = rhythm.out;
+  const early = sorted.find((c) => c.t > first && c.t <= first + within * P && onGrid(c.t) != null);        // a cut just after the start: start from it
+  if (early) inn = onGrid(early.t);
+  const late = sorted.find((c) => c.t >= out - within * P && c.t < out && onGrid(c.t) != null && onGrid(c.t) > (early ? inn : first) + 4 * P);   // a cut just before the end: end at it
+  if (late) out = onGrid(late.t);
+  return inn === rhythm.in && out === rhythm.out ? rhythm : { ...rhythm, in: inn, out };
+}

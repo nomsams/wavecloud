@@ -4,6 +4,7 @@
 import { RATE } from '../fly/features.js';
 import { impactOf } from './giftime.js';
 import { gridFromBeats, gridFromImpacts, makeRhythm } from './clipgrid.js';
+import { findCuts } from './clipcuts.js';
 import { SIDE, lumaOf, signature, lookOf, motionOfPictures, blackRuns, revealScore, scratchScore, cutsOf, paceOf, splitBeats } from './clipstyle.js';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -121,7 +122,7 @@ export async function analyseClip({ src, file = '', size = 0, onStep = () => {} 
       look: Object.fromEntries(Object.entries(look).map(([k, v]) => [k, r3(v)])), pace: r3(pace),
       style: { reveal: r3(revealScore(lumas)), scratch: r3(scratchScore(lumas, motion)), cuts: cuts.map((i) => Math.round(times[i])), black: black.runs.map(([a, b]) => [Math.round(times[a]), Math.round(times[Math.min(b, times.length - 1)])]), blackFraction: r3(black.fraction) },
       sound: { has: sound.has, music, rms: r3(sound.rms), beats: sound.beats, grid: audioGrid ? { start: Math.round(audioGrid.start), period: r2(audioGrid.period) } : null },
-      picture: { step: r2(step), t0: Math.round(times[0]), times: times.map(Math.round), motion: Array.from(motion, r2), impact: Array.from(impact, r3), grid: visualGrid ? { start: Math.round(visualGrid.start), period: r2(visualGrid.period), strength: r3(visualGrid.strength) } : null, peaks },
+      picture: { step: r2(step), t0: Math.round(times[0]), cuts: findCuts(times, motion).map((c) => ({ t: Math.round(c.t), v: r2(c.v) })), times: times.map(Math.round), motion: Array.from(motion, r2), impact: Array.from(impact, r3), grid: visualGrid ? { start: Math.round(visualGrid.start), period: r2(visualGrid.period), strength: r3(visualGrid.strength) } : null, peaks },
       edges: { first, last }, loopEdges,
       rhythms, active: 0,
       content: 'nssfw',                                      // 'sfw' | 'nssfw': set in the lab; the app can show SFW only
