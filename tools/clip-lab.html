@@ -89,7 +89,7 @@
         <button id="mute" title="Sound on or off (M)">🔊</button>
         <select id="speed" title="speed of playback"><option value="1">1×</option><option value="0.5">½×</option><option value="0.25">¼×</option></select>
         <label><input id="loopOn" type="checkbox" checked> loop in↔out</label>
-        <label>latency <input id="lat" type="number" value="0" step="10"> ms</label>
+        <label title="How much later you HEAR the sound than you see the picture (Bluetooth headphones, speakers, a slow sound card: 50 to 300 ms). The waveform and the green kick ticks are drawn where you hear them, and taps are moved back by it. The file itself is in sync: this is only about your equipment.">sound delay <input id="lat" type="number" value="0" step="10" min="0" max="1000"> ms</label>
         <button id="refit" title="Make the grid from the taps">Grid from taps</button><button id="clearTaps">Clear taps</button>
       </div>
     </section>
@@ -362,6 +362,9 @@ function drawLanes(c, B, LANE, H) {
   (c.picture.cuts || []).forEach((k, i) => mark('cuts', i, k.t, { pill: k.hand ? '#ff5fb8' : '#c2478f', line: 'rgba(255,102,204,.3)' }, y2));
 }
 // the waveform of the clip's own sound under the timeline, on the same time scale
+const latMs = () => Math.max(0, Number($('lat').value) || 0);
+try { const v = localStorage.getItem('wavecloud.lab.delay'); if (v !== null) $('lat').value = v; } catch { /* no storage */ }
+$('lat').oninput = () => { try { localStorage.setItem('wavecloud.lab.delay', String(latMs())); } catch { /* no storage */ } draw(); };
 const wave = { file: null, peaks: null, loading: false, gain: 1, bands: null };
 const BANDS = [{ k: 'high', col: '120,190,255', f: [['highpass', 2500]] }, { k: 'mid', col: '110,210,120', f: [['highpass', 160], ['lowpass', 2500]] }, { k: 'low', col: '255,95,95', f: [['lowpass', 160], ['lowpass', 160]] }];
 // the sound split in three, like the DJ mode does: low (kick, bass), mid (voice, tone), high (hats, air): per millisecond the loudest sample of each
@@ -393,9 +396,9 @@ function drawWave(c, WF, H) {
   const p = wave.peaks, W = line.width, dpr = devicePixelRatio, y0 = H - WF, mid = y0 + WF / 2, amp = WF / 2 - 3 * dpr;
   g.fillStyle = 'rgba(0,0,0,.32)'; g.fillRect(0, y0, W, WF); g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(0, y0, W, 1);
   // as in the DJ screen (Serato style): one column per pixel, its height is the loudness, its colour tells what is in it (red = kick and bass, yellow and green = tone, blue = hats), and a brighter core grows with the bass
-  const B = wave.bands, max = (q, a, b) => { let m = 0; for (let k = Math.max(0, a); k < b && k < q.p.length; k++) if (q.p[k] > m) m = q.p[k]; return m * q.gain; };
+  const LAT = latMs(), B = wave.bands, max = (q, a, b) => { let m = 0; for (let k = Math.max(0, a); k < b && k < q.p.length; k++) if (q.p[k] > m) m = q.p[k]; return m * q.gain; };
   for (let x = 0; x < W; x++) {
-    const a = Math.floor(view.a + (x / W) * span()), b = Math.max(a + 1, Math.floor(view.a + ((x + 1) / W) * span()));
+    const a = Math.floor(view.a + (x / W) * span() - LAT), b = Math.max(a + 1, Math.floor(view.a + ((x + 1) / W) * span() - LAT));
     if (a >= p.length) break; const m = max({ p, gain: wave.gain }, a, b); if (m <= 0) continue;
     let h = Math.max(0.5 * dpr, m * amp);
     if (!B) { g.fillStyle = 'rgba(79,209,197,.9)'; g.fillRect(x, mid - h, 1, h * 2); continue; }
@@ -403,9 +406,9 @@ function drawWave(c, WF, H) {
     g.fillStyle = `hsl(${hue},85%,44%)`; g.fillRect(x, mid - h, 1, h * 2);
     const core = Math.max(0, Math.min(1, lo)) * h * 0.75; if (core > 0.5 * dpr) { g.fillStyle = `hsl(${hue},90%,68%)`; g.fillRect(x, mid - core, 1, core * 2); }
   }
-  g.fillStyle = '#6c6'; for (const bt of c.sound.beats) if (bt >= view.a && bt <= view.b) g.fillRect(xOf(bt) - 1, y0, 2, 7 * dpr);
-  g.font = `${9 * dpr}px system-ui`; g.fillStyle = '#9aa'; g.fillText(wave.bands ? 'SOUND  ' : 'SOUND', 6 * dpr, y0 + 11 * dpr);
-  if (wave.bands) { let x = 6 * dpr + g.measureText('SOUND  ').width; for (const [t, col] of [['kick / bass', '255,95,95'], ['tone', '230,220,80'], ['hats', '120,190,255']]) { g.fillStyle = `rgb(${col})`; g.fillText(t, x, y0 + 11 * dpr); x += g.measureText(t + '  ').width; } }
+  g.fillStyle = '#6c6'; for (const bt0 of c.sound.beats) { const bt = bt0 + LAT; if (bt >= view.a && bt <= view.b) g.fillRect(xOf(bt) - 1, y0, 2, 7 * dpr); }
+  g.font = `${9 * dpr}px system-ui`; g.fillStyle = '#9aa'; const sl = LAT ? `SOUND (as heard, +${LAT} ms)  ` : 'SOUND  '; g.fillText(sl, 6 * dpr, y0 + 11 * dpr);
+  if (wave.bands) { let x = 6 * dpr + g.measureText(sl).width; for (const [t, col] of [['kick / bass', '255,95,95'], ['tone', '230,220,80'], ['hats', '120,190,255']]) { g.fillStyle = `rgb(${col})`; g.fillText(t, x, y0 + 11 * dpr); x += g.measureText(t + '  ').width; } }
 }
 // the filmstrip: single frames, when zoomed in far enough. A second, hidden video is moved from frame to frame and each picture is kept.
 const film = { cache: new Map(), queue: [], busy: false, v: null, file: null };
@@ -450,7 +453,7 @@ function draw() {
   const parts = partsOf(c, r), used = new Set(parts ? parts.segments.slice(1).map((s) => Math.round(s.from)) : []);
   motionCurve(c, Hb, T);
   if (parts && parts.segments.length > 1) { g.fillStyle = '#f6c'; g.font = `${10 * devicePixelRatio}px system-ui`; parts.segments.forEach((s, i) => { if (i > 0 && s.from >= view.a && s.from <= view.b) g.fillRect(xOf(s.from) - 1, 0, 3, H * 0.6); if (s.to >= view.a && s.from <= view.b) g.fillText(String(i + 1), Math.max(xOf(s.from), 0) + 5, H * 0.74); }); }
-  g.fillStyle = '#6c6'; for (const b of c.sound.beats) if (b >= view.a && b <= view.b) g.fillRect(xOf(b) - 1, T + (Hb - T) * 0.03, 2, (Hb - T) * 0.14);
+  g.fillStyle = '#6c6'; for (const b0 of c.sound.beats) { const b = b0 + latMs(); if (b >= view.a && b <= view.b) g.fillRect(xOf(b) - 1, T + (Hb - T) * 0.03, 2, (Hb - T) * 0.14); }
   g.fillStyle = 'rgba(255,255,255,.3)'; for (const [a, b] of c.style.black) g.fillRect(xOf(a), H * 0.93, Math.max(2, xOf(b) - xOf(a)), H * 0.07);
   if (r) {
     g.fillStyle = 'rgba(255,59,59,.12)'; g.fillRect(xOf(r.in), 0, xOf(r.out) - xOf(r.in), H);
