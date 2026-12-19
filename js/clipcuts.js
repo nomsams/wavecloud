@@ -13,11 +13,12 @@ const med = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s
 
 /** The hard cuts of a clip: pictures where the picture changes at once (a big jump in the movement that the pictures before and after do not have),
  *  not fast movement. Returns [{t (ms), v (how big the jump is)}]. */
-export function findCuts(times, motion, { ratio = 6, floor = 25, iso = 2.5 } = {}) {
+export function findCuts(times, motion, { ratio = 6, floor = 25, iso = 2.5, threshold = null } = {}) {
   const m = med(motion) + 1e-6, out = [];
   for (let i = 1; i < motion.length - 1; i++) {
     const v = motion[i], nb = Math.max(motion[i - 1], motion[i + 1]);
-    if (v > ratio * m && v > floor && v >= motion[i - 1] && v >= motion[i + 1] && v > iso * nb) out.push({ t: times[i], v });
+    const big = threshold != null ? v > threshold : v > ratio * m && v > floor;        // with a threshold: the neighbouring pictures differ by more than X (mean grey step, 0..255)
+    if (big && v >= motion[i - 1] && v >= motion[i + 1] && (iso <= 1 || v > iso * nb)) out.push({ t: times[i], v });
   }
   return out;
 }
@@ -54,6 +55,25 @@ export function segmentsOf(cuts, rhythm, { tol = 0.15, minBeats = 2 } = {}) {
   const b = bounds(), segments = [];
   for (let i = 0; i + 1 < b.length; i++) segments.push({ from: i === 0 ? first : at(b[i]), to: i + 2 === b.length ? out : at(b[i + 1]), beats: b[i + 1] - b[i] });
   return { segments, total: segments.reduce((s, x) => s + x.beats, 0) };
+}
+
+/** The parts of a loop when the cuts do NOT follow the beat (a cut grid of its own): every cut is kept where it is, parts of at least `minBeats` beats (the weaker
+ *  cut next to a too short part gives way, a cut you set by hand has v = 999 and stays), at most MAX_PARTS. The length of a part in beats is not a whole number then. */
+export function segmentsFree(cuts, rhythm, { minBeats = 1 } = {}) {
+  const P = rhythm.grid.period, first = hitTimes(rhythm)[0] ?? rhythm.in, out = rhythm.out, min = minBeats * P;
+  let cs = (cuts || []).filter((c) => c.t > first + min * 0.99 && c.t < out - min * 0.99).map((c) => ({ t: c.t, v: c.v ?? 0 })).sort((a, b) => a.t - b.t);
+  for (let guard = 0; guard < 200; guard++) {
+    const b = [first, ...cs.map((c) => c.t), out]; let bad = -1;
+    for (let i = 0; i + 1 < b.length; i++) if (b[i + 1] - b[i] < min * 0.99) { bad = i; break; }
+    if (bad < 0 && cs.length + 1 > MAX_PARTS) bad = -2;
+    if (bad === -1) break;
+    if (bad === -2) { let w = 0; cs.forEach((c, i) => { if (c.v < cs[w].v) w = i; }); cs.splice(w, 1); continue; }
+    const left = bad - 1, right = bad;
+    cs.splice(left < 0 ? right : right >= cs.length ? left : cs[left].v <= cs[right].v ? left : right, 1);
+  }
+  const b = [first, ...cs.map((c) => c.t), out], segments = [];
+  for (let i = 0; i + 1 < b.length; i++) segments.push({ from: b[i], to: b[i + 1], beats: (b[i + 1] - b[i]) / P });
+  return { segments, total: (out - first) / P };
 }
 
 /** how many orders k parts can be played in */
@@ -105,11 +125,11 @@ export function freshFor(k, loopSec) {
  *  that has a cut within `within` beats of it is moved onto the cut (which sits exactly on the beat grid): the loop ends on the last picture of
  *  the shot, or starts on the first picture of a shot, and the jump back is the only one. Returns the rhythm with the new `in` / `out`
  *  (the same rhythm when there is nothing to do, a rhythm of taps, or a grid that is not every beat). */
-export function trimLoop(cuts, rhythm, { within = 2, tol = 0.15 } = {}) {
-  if (!cuts?.length || rhythm.anchors?.length || rhythm.grid.every !== 1) return rhythm;
+export function trimLoop(cuts, rhythm, { within = 2, tol = 0.15, free = false } = {}) {
+  if (!cuts?.length || (!free && (rhythm.anchors?.length || rhythm.grid.every !== 1))) return rhythm;
   const P = rhythm.grid.period, g0 = rhythm.grid.start, hits = hitTimes(rhythm);
   if (hits.length < 6) return rhythm;
-  const onGrid = (t) => { const k = Math.round((t - g0) / P), s = g0 + k * P; return Math.abs(t - s) <= tol * P ? s : null; };
+  const onGrid = (t) => { if (free) return t; const k = Math.round((t - g0) / P), s = g0 + k * P; return Math.abs(t - s) <= tol * P ? s : null; };
   const first = hits[0], sorted = [...cuts].sort((a, b) => a.t - b.t);
   let inn = rhythm.in, out = rhythm.out;
   const early = sorted.find((c) => c.t > first && c.t <= first + within * P && onGrid(c.t) != null);        // a cut just after the start: start from it
@@ -117,4 +137,18 @@ export function trimLoop(cuts, rhythm, { within = 2, tol = 0.15 } = {}) {
   const late = sorted.find((c) => c.t >= out - within * P && c.t < out && onGrid(c.t) != null && onGrid(c.t) > (early ? inn : first) + 4 * P);   // a cut just before the end: end at it
   if (late) out = onGrid(late.t);
   return inn === rhythm.in && out === rhythm.out ? rhythm : { ...rhythm, in: inn, out };
+}
+
+/** The loop and its parts for a clip, the way the player and the lab both make them: `mode` 'beat' (cuts that sit on the beat grid are used, moved onto it)
+ *  or 'own' (the clip's own cut grid: every cut where it is, beat or not). @returns { rhythm (with the loop trimmed to the cuts at its ends), parts } */
+export function partsFor(cuts, rhythm, mode = 'beat') {
+  const free = mode === 'own', r = trimLoop(cuts, rhythm, { free });
+  return { rhythm: r, parts: free ? segmentsFree(cuts, r) : segmentsOf(cuts, r) };
+}
+
+/** how many of the cuts sit on the beat grid (within a sixth of a beat) */
+export function onBeatCount(cuts, rhythm, tol = 0.17) {
+  const P = rhythm.grid.period, g0 = rhythm.grid.start; let n = 0;
+  for (const c of cuts || []) { const k = Math.round((c.t - g0) / P); if (Math.abs(c.t - (g0 + k * P)) <= tol * P) n++; }
+  return n;
 }

@@ -47,7 +47,7 @@
   #tl { display: flex; flex-direction: column; gap: 3px; }
   #tlbar { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; } #tlbar .sp { flex: 1; }
   canvas { display: block; width: 100%; border-radius: 7px; background: var(--card); touch-action: none; }
-  #line { height: 132px; cursor: crosshair; } #map { height: 16px; cursor: pointer; }
+  #line { height: 176px; cursor: crosshair; touch-action: none; } #map { height: 16px; cursor: pointer; }
   .legend span { margin-right: 9px; } .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 3px; vertical-align: -1px; }
   dialog { background: var(--card); color: var(--txt); border: 1px solid var(--line); border-radius: 12px; max-width: min(900px, 92vw); max-height: 86vh; overflow: auto; }
   dialog::backdrop { background: rgba(0,0,0,.6); }
@@ -105,10 +105,14 @@
       <div class="box"><h2>Loop <span class="stat" id="beats"></span></h2>
         <div class="row"><label>in <input id="in" type="number" step="10"></label><button id="inHere">= now</button><label>out <input id="out" type="number" step="10"></label><button id="outHere">= now</button><button id="snap" title="Make the loop a whole number of beats">Whole beats</button><button id="cutHere" title="Mark a cut at the picture on screen (C)">✂ cut here</button><button id="cutDel" title="Remove the cut nearest to the picture on screen">✂ remove</button><label title="How many bars the mixer keeps this clip before it cuts to the next (empty: as suits the clip)">plays <input id="hold" type="number" min="1" max="64" placeholder="auto"> bars</label></div>
       </div>
-      <div class="box"><h2>Try it at a song's tempo</h2>
+      <div class="box"><h2>Cuts <span class="stat" id="cutinfo"></span></h2>
+        <div class="row"><label title="Orange line on the timeline: how much neighbouring pictures differ. A cut is a peak above this level.">cut where pictures differ by more than <input id="cutX" type="range" min="4" max="120" step="1" value="25" style="width:110px"> <b id="cutXv">25</b></label><label title="A cut must stand out from the pictures next to it (fast movement does not)"><input id="cutIso" type="checkbox" checked> not fast movement</label><button id="findCuts" title="Find the cuts again with this level (cuts you set by hand stay)">Find cuts</button></div>
+        <div class="row"><label title="Beat grid: only cuts that sit on the beat make parts. Their own cut grid: every cut is kept where it is, on the beat or not">parts follow <select id="cutMode"><option value="beat">the beat grid</option><option value="own">their own cut grid</option></select></label></div>
+      </div>
+      <details class="box"><summary style="cursor:pointer;font-size:10.5px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em;font-weight:700">Try it at a song's tempo</summary>
         <div class="row"><label>Song <input id="songBpm" type="number" value="124" min="60" max="200"> BPM</label><button id="prev">▶ Loop + click</button><label>click <input id="clickShift" type="number" value="0" step="10"> ms</label></div>
         <div class="stat" id="prevInfo">Played faster or slower so that its beats land on the click (the clip's own sound is off meanwhile).</div>
-      </div>
+      </details>
       <div class="box"><h2>This clip <span class="stat" id="chk"></span></h2><div class="row"><button id="checked" title="You have gone through this clip: grid, beat, cuts">✓ Checked</button><button id="nextUn" title="Next clip you have not checked (N)">Next unchecked</button><label>content <select id="content"><option value="nssfw">NSSFW</option><option value="sfw">SFW</option></select></label><button id="allNs" title="Mark every clip NSSFW">all NSSFW</button><button id="allSfw" title="Mark every clip SFW">all SFW</button></div><div class="stat" id="facts" style="margin-top:4px"></div></div>
     </section>
   </div>
@@ -131,9 +135,9 @@
       <button id="zin" title="Zoom in (+ or wheel)">＋</button><button id="zout" title="Zoom out (−)">－</button><button id="zfit" title="Whole clip (F)">Fit</button><button id="zloop" title="Zoom to the loop (L)">Loop</button>
       <label><input id="follow" type="checkbox" checked> follow</label>
       <span class="stat" id="zinfo"></span><span class="sp"></span>
-      <span class="legend stat"><span><i style="background:#4aa8ff"></i>picture hits</span><span><i style="background:#6c6"></i>sound beats</span><span><i style="background:#fc9"></i>hits</span><span><i style="background:#ff3b3b"></i>loop</span><span><i style="background:#b6f"></i>taps</span><span><i style="background:#f6c"></i>cuts</span></span>
+      <span class="legend stat"><span><i style="background:#4aa8ff"></i>picture hits</span><span><i style="background:#6c6"></i>sound beats</span><span><i style="background:#fc9"></i>hits</span><span><i style="background:#ff3b3b"></i>loop</span><span><i style="background:#b6f"></i>taps</span><span><i style="background:#ffaa3c"></i>change between pictures</span><span><i style="background:#f6c"></i>cuts</span></span>
     </div>
-    <canvas id="line" title="Click: move. Wheel: zoom. Shift+wheel or drag the strip below: scroll. Drag a red end: loop in/out. Alt+click: grid start here"></canvas>
+    <canvas id="line" title="Top strips: TAPS and CUTS (click: add, hold: move, right-click: remove). Click below: move. Wheel: zoom. Shift+wheel or drag the strip below: scroll. Drag a red end: loop in/out. Alt+click: grid start here"></canvas>
     <canvas id="map" title="The whole clip: drag to scroll"></canvas>
   </section>
 </main>
@@ -143,7 +147,7 @@
 import { analyseClip, edgesOf, openVideo } from '../js/clipscan.js';
 import { shiftStart, stretch, spacing, addTap, autoLoop, makeRhythm, hitTimes, loopBeats, gridFromBeats } from '../js/clipgrid.js';
 import { joinScore, loopScore } from '../js/clipstyle.js';
-import { trimLoop, segmentsOf, orderCount, freshFor, NOVELTY_SEC } from '../js/clipcuts.js';
+import { partsFor, onBeatCount, findCuts, orderCount, freshFor, NOVELTY_SEC } from '../js/clipcuts.js';
 import { distanceMatrix, layout, fit, tree, nearest, stress, dotColour, bpmOf as clipBpm } from '../js/clipmap.js';
 
 const $ = (id) => document.getElementById(id), KEY = 'wavecloud.cliplab.v1';
@@ -197,6 +201,9 @@ async function scan(file) {
   if (keep?.edited) { r.rhythms = keep.rhythms; r.active = keep.active; r.edited = true; }
   if (keep?.content) r.content = keep.content;
   if (keep?.checked) r.checked = true;
+  if (keep?.cutMode) r.cutMode = keep.cutMode;
+  if (keep?.picture?.cutsIgnored) r.picture.cutsIgnored = keep.picture.cutsIgnored;
+  if (keep?.picture?.cutX != null) { r.picture.cutX = keep.picture.cutX; r.picture.cutIso = keep.picture.cutIso; }
   if (keep?.edited && keep.picture?.cuts) r.picture.cuts = keep.picture.cuts;       // a scan never throws away what you set by hand
   db.clips[file] = r; remember(); paintList();
 }
@@ -218,6 +225,11 @@ function open(file) {
   show(); fitView();
   vid.addEventListener('loadedmetadata', () => { const r = R(); if (r) vid.currentTime = r.in / 1000; }, { once: true });
 }
+function previewCuts() {
+  const c = rec(); if (!c) return; $('cutXv').textContent = cutX();
+  $('cutinfo').textContent = c.picture.motion ? `${findCuts(c.picture.times, c.picture.motion, cutOpts()).length} at this level, ${(c.picture.cuts || []).length} now` : 'no movement data: scan this clip';
+  if (typeof draw === 'function') draw();
+}
 function show() {
   const c = rec(), r = R();
   $('tabs').innerHTML = '';
@@ -234,14 +246,17 @@ function show() {
   $('facts1').textContent = `${c.rhythms.length} · ${r ? r.source : ''}`;
   $('facts').innerHTML = `${(c.duration / 1000).toFixed(1)} s · ${c.w}×${c.h} · pace ${f(c.pace)} · loops on itself ${Math.round(loopScore(c) * 100)} %<br>hue ${f(c.look.hue)} sat ${f(c.look.sat)} bright ${f(c.look.val)} contrast ${f(c.look.contrast)}<br>reveal ${f(c.style.reveal)} · scratch ${f(c.style.scratch)} · cuts ${c.style.cuts.length} · black ${Math.round(c.style.blackFraction * 100)} %<br>sound: ${c.sound.music ? 'music, ' + c.sound.beats.length + ' beats' + (c.sound.grid ? ' (' + Math.round(bpmOf(c.sound.grid.period)) + ' BPM)' : '') : c.sound.has ? 'no clear beat' : 'none'} · picture grid: ${c.picture.grid ? Math.round(bpmOf(c.picture.grid.period)) + ' BPM' : 'none'}<br>${partsText(c, r)}`;
   $('checked').classList.toggle('on', !!c.checked); $('chk').textContent = `${Object.values(db.clips).filter((x) => x.checked).length} / ${files.length} checked`;
+  $('cutMode').value = c.cutMode || 'beat'; $('cutX').value = c.picture.cutX ?? 25; $('cutIso').checked = c.picture.cutIso !== false; previewCuts();
   $('tapinfo').textContent = taps.length ? `${taps.length} taps` : ''; draw();
 }
-function partsOf(c, r) { return r ? segmentsOf(c.picture.cuts || [], trimLoop(c.picture.cuts || [], r)) : null; }
+function partsOf(c, r) { return r ? partsFor(c.picture.cuts || [], r, c.cutMode).parts : null; }
 function partsText(c, r) {
-  const p = partsOf(c, r); if (!p) return '';
-  const rt = trimLoop(c.picture.cuts || [], r), trim = rt === r ? '' : `loop trimmed to the cuts (start +${Math.round((rt.in - r.in) / r.grid.period)}, end −${Math.round((r.out - rt.out) / r.grid.period)} beats) · `;
-  const k = p.segments.length, loopSec = (p.total * r.grid.period) / 1000, f = freshFor(k, loopSec), t = f.seconds >= 7200 ? 'hours' : f.seconds >= 120 ? Math.round(f.seconds / 60) + ' min' : Math.round(f.seconds) + ' s';
-  return trim + (k === 1 ? `cuts: ${(c.picture.cuts || []).length} found, none on the beat: one part` : `${k} parts (${p.segments.map((s) => s.beats).join(' + ')} beats) → ${f.orders} orders, ${t} before an order repeats ${f.enough ? '✓' : '(under ' + NOVELTY_SEC + ' s)'}`);
+  if (!r) return '';
+  const cuts = c.picture.cuts || [], { rhythm: rt, parts: p } = partsFor(cuts, r, c.cutMode), on = onBeatCount(cuts, r), own = c.cutMode === 'own', P = r.grid.period;
+  const trim = rt === r ? '' : `loop trimmed to the cuts (start +${+((rt.in - r.in) / P).toFixed(1)}, end −${+((r.out - rt.out) / P).toFixed(1)} beats) · `;
+  const k = p.segments.length, loopSec = (p.total * P) / 1000, f = freshFor(k, loopSec), t = f.seconds >= 7200 ? 'hours' : f.seconds >= 120 ? Math.round(f.seconds / 60) + ' min' : Math.round(f.seconds) + ' s';
+  const head = `${cuts.length} cuts, ${on} on the beat · `, hint = !own && cuts.length - on >= 2 ? ' · many cuts are off the beat: try "their own cut grid" in Cuts' : '';
+  return head + trim + (k === 1 ? `one part${own ? '' : ' (only cuts on the beat count)'}` : `${k} parts (${p.segments.map((s) => +s.beats.toFixed(1)).join(' + ')} beats) → ${f.orders} orders, ${t} before an order repeats ${f.enough ? '✓' : '(under ' + NOVELTY_SEC + ' s)'}`) + hint;
 }
 function set(next, edited = true) { const c = rec(); c.rhythms[c.active] = { ...R(), ...next, label: next.label ?? R().label }; if (edited) c.edited = true; remember(); show(); paintList(); }
 
@@ -259,25 +274,45 @@ function ruler(H) {
   g.font = `${10 * devicePixelRatio}px system-ui`; g.fillStyle = '#777'; g.strokeStyle = '#2c2c32'; g.lineWidth = 1;
   for (let t = Math.ceil(view.a / step) * step; t < view.b; t += step) { const x = Math.round(xOf(t)) + 0.5; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); g.fillText(`${+(t / 1000).toFixed(3)}s`, x + 3, 11 * devicePixelRatio); }
 }
+const cutX = () => Number($('cutX').value), cutOpts = () => ({ threshold: cutX(), iso: $('cutIso').checked ? 2.5 : 1 });
+function motionCurve(c, H, T) {
+  const m = c.picture.motion; if (!m?.length) return;
+  const mx = Math.max(60, ...m), y = (v) => H - (v / mx) * (H - T) * 0.9 - 2;
+  g.strokeStyle = 'rgba(255,170,60,.85)'; g.lineWidth = Math.max(1, devicePixelRatio); g.beginPath();
+  c.picture.times.forEach((t, i) => { const X = xOf(t); i ? g.lineTo(X, y(m[i])) : g.moveTo(X, y(m[i])); }); g.stroke();
+  g.setLineDash([6 * devicePixelRatio, 4 * devicePixelRatio]); g.strokeStyle = 'rgba(255,170,60,.9)'; g.beginPath(); g.moveTo(0, y(cutX())); g.lineTo(line.width, y(cutX())); g.stroke(); g.setLineDash([]);
+}
+function pill(x, y, h, fill, hot) {
+  const w = 14 * devicePixelRatio; g.fillStyle = fill; g.beginPath(); if (g.roundRect) g.roundRect(x - w / 2, y, w, h, w * 0.35); else g.rect(x - w / 2, y, w, h); g.fill();
+  if (hot) { g.strokeStyle = '#fff'; g.lineWidth = 2 * devicePixelRatio; g.stroke(); }
+}
+function drawLanes(c, LANE, H) {
+  const W = line.width, dpr = devicePixelRatio;
+  g.fillStyle = 'rgba(255,255,255,.05)'; g.fillRect(0, 0, W, LANE * 2); g.fillStyle = 'rgba(255,255,255,.09)'; g.fillRect(0, LANE, W, 1); g.fillRect(0, LANE * 2, W, 1);
+  g.font = `${9 * dpr}px system-ui`; g.fillStyle = '#7d7d8a'; g.fillText('TAPS · click: add · hold: move · right-click: remove', 6 * dpr, LANE * 0.66); g.fillText('CUTS · click: add · hold: move · right-click: remove', 6 * dpr, LANE * 1.66);
+  const mark = (lane, i, t, fill, y0) => { if (t < view.a - 200 || t > view.b + 200) return; const hot = hover && hover.lane === lane && hover.i === i; g.fillStyle = hot ? 'rgba(255,255,255,.5)' : fill.line; g.fillRect(xOf(t) - 0.5, y0, 1, H - y0); pill(xOf(t), y0 + 2 * dpr, LANE - 4 * dpr, fill.pill, hot); };
+  taps.forEach((t, i) => mark('taps', i, t, { pill: '#b66cff', line: 'rgba(182,108,255,.35)' }, 0));
+  (c.picture.cuts || []).forEach((k, i) => mark('cuts', i, k.t, { pill: k.hand ? '#ff5fb8' : '#c2478f', line: 'rgba(255,102,204,.3)' }, LANE));
+}
 function draw() {
   const W = (line.width = Math.max(10, line.clientWidth * devicePixelRatio)), H = (line.height = line.clientHeight * devicePixelRatio);
   g.clearRect(0, 0, W, H);
   const c = rec(); if (!c) return;
   ruler(H);
-  const r = R(), top = Math.max(...c.picture.impact, 1e-9), bw = Math.max(1.5, (c.picture.step / span()) * W);
-  g.fillStyle = '#4aa8ff'; c.picture.times.forEach((t, i) => { if (t < view.a - 50 || t > view.b + 50) return; const h = (c.picture.impact[i] / top) * H * 0.55; g.fillRect(xOf(t), H - h, bw, h); });
+  const r = R(), top = Math.max(...c.picture.impact, 1e-9), bw = Math.max(1.5, (c.picture.step / span()) * W), LANE = LANE_CSS * devicePixelRatio, T = LANE * 2;
+  g.fillStyle = '#4aa8ff'; c.picture.times.forEach((t, i) => { if (t < view.a - 50 || t > view.b + 50) return; const h = (c.picture.impact[i] / top) * (H - T) * 0.55; g.fillRect(xOf(t), H - h, bw, h); });
   const parts = partsOf(c, r), used = new Set(parts ? parts.segments.slice(1).map((s) => Math.round(s.from)) : []);
-  g.fillStyle = 'rgba(255,102,204,.55)'; for (const k of c.picture.cuts || []) if (k.t >= view.a && k.t <= view.b) g.fillRect(xOf(k.t) - 1, 0, 2, H * 0.1);
+  motionCurve(c, H, T);
   if (parts && parts.segments.length > 1) { g.fillStyle = '#f6c'; g.font = `${10 * devicePixelRatio}px system-ui`; parts.segments.forEach((s, i) => { if (i > 0 && s.from >= view.a && s.from <= view.b) g.fillRect(xOf(s.from) - 1, 0, 3, H * 0.6); if (s.to >= view.a && s.from <= view.b) g.fillText(String(i + 1), Math.max(xOf(s.from), 0) + 5, H * 0.74); }); }
-  g.fillStyle = '#6c6'; for (const b of c.sound.beats) if (b >= view.a && b <= view.b) g.fillRect(xOf(b) - 1, H * 0.12, 2, H * 0.16);
+  g.fillStyle = '#6c6'; for (const b of c.sound.beats) if (b >= view.a && b <= view.b) g.fillRect(xOf(b) - 1, T + (H - T) * 0.03, 2, (H - T) * 0.14);
   g.fillStyle = 'rgba(255,255,255,.3)'; for (const [a, b] of c.style.black) g.fillRect(xOf(a), H * 0.93, Math.max(2, xOf(b) - xOf(a)), H * 0.07);
   if (r) {
     g.fillStyle = 'rgba(255,59,59,.12)'; g.fillRect(xOf(r.in), 0, xOf(r.out) - xOf(r.in), H);
     g.fillStyle = '#ff3b3b'; g.fillRect(xOf(r.in) - 1, 0, 3, H); g.fillRect(xOf(r.out) - 1, 0, 3, H);
     g.fillStyle = 'rgba(255,204,153,.22)'; const P = r.grid.period; for (let t = r.grid.start + Math.floor((view.a - r.grid.start) / P) * P; t < view.b; t += P) if (t >= view.a) g.fillRect(xOf(t), 0, 1, H);
-    g.fillStyle = '#fc9'; for (const t of hitTimes(r)) if (t >= view.a && t <= view.b) g.fillRect(xOf(t) - 1, H * 0.3, 3, H * 0.4);
+    g.fillStyle = '#fc9'; for (const t of hitTimes(r)) if (t >= view.a && t <= view.b) g.fillRect(xOf(t) - 1, T + (H - T) * 0.2, 3, (H - T) * 0.4);
   }
-  g.fillStyle = '#b6f'; for (const t of taps) if (t >= view.a && t <= view.b) g.fillRect(xOf(t) - 1, H * 0.1, 3, H * 0.8);
+  drawLanes(c, LANE, H);
   g.fillStyle = '#fff'; g.fillRect(xOf(vid.currentTime * 1000), 0, 2, H);
   $('zinfo').textContent = `${(view.a / 1000).toFixed(2)}–${(view.b / 1000).toFixed(2)} s of ${(dur() / 1000).toFixed(1)} s · ${(dur() / span()).toFixed(1)}×`;
   const MW = (map.width = Math.max(10, map.clientWidth * devicePixelRatio)), MH = (map.height = map.clientHeight * devicePixelRatio);
@@ -286,15 +321,52 @@ function draw() {
   mg.fillStyle = '#fff'; mg.fillRect(((vid.currentTime * 1000) / dur()) * MW, 0, 2, MH);
 }
 const msAt = (e) => { const b = line.getBoundingClientRect(); return clamp(view.a + ((e.clientX - b.left) / b.width) * span(), 0, dur()); };
-let drag = null;
+let drag = null, hover = null;
+// the two strips on top of the timeline: TAPS and CUTS. Click on empty: add one (and hold to move it), click on one and hold: move it, right-click on one: remove it.
+const LANE_CSS = 24, HIT = 12;
+const laneOf = (e) => { const y = e.clientY - line.getBoundingClientRect().top; return y < LANE_CSS ? 'taps' : y < 2 * LANE_CSS ? 'cuts' : null; };
+const listOf = (lane) => (lane === 'taps' ? taps : rec().picture.cuts || (rec().picture.cuts = []));
+const timeOf = (lane, x) => (lane === 'taps' ? x : x.t);
+function nearestMark(lane, e) {
+  const bx = line.getBoundingClientRect(), px = e.clientX - bx.left; let best = -1, bd = HIT;
+  listOf(lane).forEach((x, i) => { const d = Math.abs(((timeOf(lane, x) - view.a) / span()) * bx.width - px); if (d <= bd) { bd = d; best = i; } });
+  return best;
+}
+const tapInfo = () => { $('tapinfo').textContent = taps.length ? `${taps.length} taps` : ''; };
+function finishEdit() {
+  if (drag.lane === 'taps') { taps.sort((a, b) => a - b); tapInfo(); draw(); }
+  else { const c = rec(); c.picture.cuts.sort((a, b) => a.t - b.t); c.edited = true; remember(); show(); }
+}
 line.onpointerdown = (e) => {
-  if (!cur || !rec()) return; line.setPointerCapture(e.pointerId); const ms = msAt(e), r = R(), px = (x) => Math.abs(((x - view.a) / span()) * line.clientWidth - (e.clientX - line.getBoundingClientRect().left)) < 8;
+  if (!cur || !rec() || e.button !== 0) return; line.setPointerCapture(e.pointerId);
+  const lane = laneOf(e);
+  if (lane) {
+    let i = nearestMark(lane, e);
+    if (i < 0) { const t = Math.round(msAt(e)); if (lane === 'taps') taps.push(t); else listOf('cuts').push({ t, v: 999, hand: true }); i = listOf(lane).length - 1; }
+    drag = { lane, i }; hover = { lane, i }; tapInfo(); draw(); return;
+  }
+  const ms = msAt(e), r = R(), px = (x) => Math.abs(((x - view.a) / span()) * line.clientWidth - (e.clientX - line.getBoundingClientRect().left)) < 8;
   if (e.altKey && r) { set({ grid: { ...r.grid, start: Math.round(ms) }, source: 'hand' }); return; }
   drag = r && px(r.in) ? 'in' : r && px(r.out) ? 'out' : 'seek';
   if (drag === 'seek') vid.currentTime = ms / 1000;
 };
-line.onpointermove = (e) => { if (!drag) return; const ms = Math.round(msAt(e)); if (drag === 'seek') vid.currentTime = ms / 1000; else set({ [drag]: ms }); };
-line.onpointerup = () => { drag = null; };
+line.onpointermove = (e) => {
+  if (drag?.lane) { const ms = Math.round(msAt(e)), list = listOf(drag.lane); if (drag.lane === 'taps') list[drag.i] = ms; else Object.assign(list[drag.i], { t: ms, v: 999, hand: true }); draw(); return; }
+  if (drag) { const ms = Math.round(msAt(e)); if (drag === 'seek') vid.currentTime = ms / 1000; else set({ [drag]: ms }); return; }
+  if (!rec()) return;
+  const lane = laneOf(e), i = lane ? nearestMark(lane, e) : -1, was = hover ? hover.lane + hover.i : '';
+  hover = i >= 0 ? { lane, i } : null; line.style.cursor = lane ? (i >= 0 ? 'grab' : 'copy') : 'crosshair';
+  if ((hover ? hover.lane + hover.i : '') !== was) draw();
+};
+line.onpointerup = () => { if (drag?.lane) finishEdit(); drag = null; };
+line.onpointerleave = () => { if (hover && !drag) { hover = null; draw(); } };
+line.oncontextmenu = (e) => {
+  const lane = laneOf(e); if (!lane || !rec()) return; e.preventDefault();
+  const i = nearestMark(lane, e); if (i < 0) return;
+  if (lane === 'taps') { taps.splice(i, 1); hover = null; tapInfo(); draw(); return; }
+  const c = rec(), k = c.picture.cuts.splice(i, 1)[0]; if (!k.hand) (c.picture.cutsIgnored ||= []).push(Math.round(k.t));       // an automatic cut that you removed stays removed when the cuts are found again
+  hover = null; c.edited = true; remember(); show();
+};
 line.onwheel = (e) => {
   e.preventDefault();
   if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) { const d = ((e.deltaX || e.deltaY) / line.clientWidth) * span(); zoomTo(view.a + d, view.b + d); }
@@ -332,6 +404,14 @@ $('snap').onclick = () => { const r = R(), n = Math.max(1, Math.round((r.out - r
 $('label').onchange = () => set({ label: $('label').value });
 $('cutHere').onclick = () => { const c = rec(); if (!c) return; c.picture.cuts = c.picture.cuts || []; c.picture.cuts.push({ t: Math.round(vid.currentTime * 1000), v: 999, hand: true }); c.picture.cuts.sort((a, b) => a.t - b.t); c.edited = true; remember(); show(); };
 $('cutDel').onclick = () => { const c = rec(); if (!c?.picture.cuts?.length) return; const t = vid.currentTime * 1000; let bi = 0; c.picture.cuts.forEach((k, i) => { if (Math.abs(k.t - t) < Math.abs(c.picture.cuts[bi].t - t)) bi = i; }); c.picture.cuts.splice(bi, 1); c.edited = true; remember(); show(); };
+$('cutX').oninput = previewCuts; $('cutIso').onchange = previewCuts;
+$('findCuts').onclick = () => {
+  const c = rec(); if (!c?.picture.motion) { msg('No movement data: scan this clip first'); return; }
+  const hand = (c.picture.cuts || []).filter((k) => k.hand), ign = c.picture.cutsIgnored || [];
+  const auto = findCuts(c.picture.times, c.picture.motion, cutOpts()).map((k) => ({ t: Math.round(k.t), v: Math.round(k.v * 100) / 100 })).filter((k) => !hand.some((h) => Math.abs(h.t - k.t) < 100) && !ign.some((t) => Math.abs(t - k.t) < 60));
+  c.picture.cuts = [...auto, ...hand].sort((a, b) => a.t - b.t); c.picture.cutX = cutX(); c.picture.cutIso = $('cutIso').checked; c.edited = true; remember(); show(); msg(`${auto.length} cuts found, ${hand.length} of yours kept`);
+};
+$('cutMode').onchange = () => { rec().cutMode = $('cutMode').value; remember(); show(); };
 $('checked').onclick = () => { const c = rec(); if (!c) return; c.checked = !c.checked; remember(); show(); paintList(); };
 function nextUnchecked() { const i = files.findIndex((f) => f.file === cur), order = [...files.slice(i + 1), ...files.slice(0, i + 1)]; const n = order.find((f) => db.clips[f.file] && !db.clips[f.file].checked); if (n) open(n.file); else msg('All clips are checked'); }
 $('nextUn').onclick = nextUnchecked;
@@ -353,7 +433,7 @@ $('clearTaps').onclick = () => { taps = []; $('tapinfo').textContent = ''; draw(
 $('refit').onclick = () => {
   if (taps.length < 3) { msg('Tap at least 3 times'); return; }
   const fit = gridFromBeats(taps); if (!fit) return;
-  set({ grid: { start: fit.start, period: fit.period, every: 1 }, source: 'tap', label: 'taps' }); taps = []; $('tapinfo').textContent = `grid from taps: ${Math.round(bpmOf(fit.period))} BPM`;
+  set({ grid: { start: fit.start, period: fit.period, every: 1 }, source: 'tap', label: 'taps' }); $('tapinfo').textContent = `${taps.length} taps · grid from taps: ${Math.round(bpmOf(fit.period))} BPM`;
 };
 
 // ---- the loop at a song's tempo, with a click

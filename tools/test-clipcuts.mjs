@@ -1,5 +1,5 @@
 // Tests of js/clipcuts.js: finding cuts, parts on the grid, orders. Run: node tools/test-clipcuts.mjs
-import { trimLoop, findCuts, segmentsOf, orderCount, arrangement, rankOfPass, strideFor, clipTimeIn, freshFor, NOVELTY_SEC } from '../js/clipcuts.js';
+import { segmentsFree, partsFor, onBeatCount, trimLoop, findCuts, segmentsOf, orderCount, arrangement, rankOfPass, strideFor, clipTimeIn, freshFor, NOVELTY_SEC } from '../js/clipcuts.js';
 import { readFileSync, existsSync } from 'node:fs';
 
 let ok = 0;
@@ -76,6 +76,32 @@ check('taps: nothing', trimLoop([{ t: 15020, v: 50 }], { ...rl, anchors: [0, 500
 const tl = trimLoop([{ t: 520, v: 50 }, { t: 15020, v: 50 }], rl);
 check('both ends', tl.in === 500 && tl.out === 15000 && Math.abs((tl.out - tl.in) / 500 - 29) < 1e-9);
 check('parts of a trimmed loop add up', segmentsOf([{ t: 8020, v: 60 }], tl).total === 29);
+
+
+// findCuts with a threshold X: neighbouring pictures that differ by more than X (and stand out from what is around them)
+const tms = Array.from({ length: 40 }, (_, i) => i * 33), mot = tms.map(() => 2); mot[10] = 40; mot[20] = 18; mot[30] = 60; mot[31] = 50;
+check('threshold 30: the 40 and the 60/50 pair (60 is the peak)', JSON.stringify(findCuts(tms, mot, { threshold: 30, iso: 1 }).map((c) => c.t)) === JSON.stringify([330, 990]));
+check('threshold 10: also the 18', findCuts(tms, mot, { threshold: 10, iso: 1 }).length === 3);
+check('threshold 50: only the 60', findCuts(tms, mot, { threshold: 50, iso: 1 }).map((c) => c.t).join() === '990');
+check('fast movement (60 next to 50) is not a cut when it must stand out', findCuts(tms, mot, { threshold: 30, iso: 2.5 }).map((c) => c.t).join() === '330');
+
+// the cut grid of its own: cuts that do not follow the beat
+const rf = { in: 0, out: 16000, grid: { start: 0, period: 500, every: 1 }, source: 'audio' };
+const off = [{ t: 3230, v: 50 }, { t: 7810, v: 70 }, { t: 12090, v: 40 }];
+check('beat mode: off-beat cuts are ignored', segmentsOf(off, rf).segments.length === 1);
+const fr = segmentsFree(off, rf);
+check('own grid: every cut is kept where it is', fr.segments.length === 4 && fr.segments[1].from === 3230 && fr.segments[2].from === 7810 && fr.segments[3].from === 12090);
+check('own grid: the parts add up to the loop', Math.abs(fr.segments.reduce((s, x) => s + x.beats, 0) - fr.total) < 1e-9 && fr.total === 32);
+check('own grid: beats are not whole numbers', Math.abs(fr.segments[0].beats - 6.46) < 1e-9);
+check('own grid: too close cut gives way to the stronger', segmentsFree([{ t: 5000, v: 30 }, { t: 5300, v: 80 }], rf).segments.map((s) => s.from).join() === '0,5300');
+check('own grid: a cut set by hand (999) stays', segmentsFree([{ t: 5000, v: 999 }, { t: 5300, v: 80 }], rf).segments[1].from === 5000);
+check('own grid: at most MAX_PARTS parts', segmentsFree(Array.from({ length: 20 }, (_, i) => ({ t: 800 * (i + 1), v: i })), rf).segments.length === 9);
+check('own grid: works for taps (anchors) too', segmentsFree(off, { ...rf, anchors: [0, 500, 1100, 1500, 2100, 2500] }).segments.length >= 2);
+check('own grid: the order maths still plays through', (() => { const k = fr.segments.length, o = arrangement(k, 5); return Math.abs(clipTimeIn(fr.segments, o, 0) - fr.segments[o[0]].from) < 1e-9; })());
+const pf = partsFor(off, rf, 'own'), pb = partsFor(off, rf, 'beat');
+check('partsFor own / beat', pf.parts.segments.length === 4 && pb.parts.segments.length === 1);
+check('own grid trims the loop to a cut near the end', partsFor([{ t: 15180, v: 70 }], rf, 'own').rhythm.out === 15180 && partsFor([{ t: 15180, v: 70 }], rf, 'beat').rhythm.out === 16000);
+check('on the beat count', onBeatCount([{ t: 1010 }, { t: 1260 }, { t: 3000 }], rf) === 2);
 
 // the 47 seconds
 check('novelty number', NOVELTY_SEC === 47);
