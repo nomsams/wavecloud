@@ -8,6 +8,7 @@ import { artReady, drawBackdrop, drawWindowWave, drawWindowSpectro, getAccent } 
 import { DiscoEngine, drawDisco } from './disco.js';
 import { BAR_STYLES, BAR_PLACES, BAR_COLOURS } from './bars.js';
 import { Dancer } from './dancer.js';
+import { GifDancer } from './gifdancer.js';
 import { clamp, toast } from './util.js';
 
 const WINDOW_SEC = 18;       // waveform: seconds visible
@@ -55,8 +56,32 @@ export class SheetStage {
     loader.addEventListener('peaks', (e) => { if (this.track && e.detail.track.id === this.track.id) this.refresh(); });
     loader.addEventListener('progress', (e) => { if (this.track && e.detail.track.id === this.track.id && this.msg.classList.contains('on')) this.updateMsg(); });
     this.dancer = document.getElementById('discoDance') ? new Dancer({ stage: this, player, onChange: () => this.onChange() }) : null;
+    this.gifs = document.getElementById('discoGif') ? new GifDancer({ stage: this, player, onChange: () => this.onChange() }) : null;
     this.buildBars();
+    this.closePanelsOnOutsideTap();
     this.syncTabs();
+  }
+
+  /** a tap anywhere outside the settings panels of Disco mode (dancer, GIF, bars) closes them; a drag (moving a dancer, scrolling) does not */
+  closePanelsOnOutsideTap() {
+    const panels = () => [this.barsPanel, this.dancer?.panel, this.gifs?.panel].filter(Boolean);
+    const keep = '.dancer-panel, #discoBars, #discoDanceSet, #discoGifSet';           // the panels, and the gears that open and close them themselves
+    let down = null;
+    document.addEventListener('pointerdown', (e) => {
+      down = panels().some((p) => !p.hidden) && !e.target.closest(keep) ? { x: e.clientX, y: e.clientY, id: e.pointerId } : null;
+    }, true);
+    document.addEventListener('pointerup', (e) => {
+      if (!down || down.id !== e.pointerId) return;
+      const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y) > 10;
+      down = null;
+      if (moved) return;
+      for (const p of panels()) p.hidden = true;
+      // the tap only closes the panels: what is under the finger (a link, a button) does not get it
+      const eat = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
+      document.addEventListener('click', eat, { capture: true, once: true });
+      setTimeout(() => document.removeEventListener('click', eat, true), 450);
+    }, true);
+    document.addEventListener('pointercancel', () => { down = null; }, true);
   }
 
   // ---------- the frequency bars: how they look and where they stand ----------
@@ -64,8 +89,9 @@ export class SheetStage {
     const panel = this.barsPanel = document.getElementById('barsPanel');
     const rows = [['barStyle', 'Style', BAR_STYLES], ['barPlace', 'Place', BAR_PLACES], ['barColor', 'Colours', BAR_COLOURS]];
     panel.innerHTML = rows.map(([key, label, list]) => `<div class="bars-row" role="group" aria-label="${label}"><span>${label}</span>${list.map(([v, name]) => `<button data-key="${key}" data-v="${v}">${name}</button>`).join('')}</div>`).join('');
-    document.getElementById('discoBars').addEventListener('click', () => { panel.hidden = !panel.hidden; if (this.dancer) this.dancer.panel.hidden = true; });
-    document.getElementById('discoDanceSet')?.addEventListener('click', () => { panel.hidden = true; });
+    document.getElementById('discoBars').addEventListener('click', () => { panel.hidden = !panel.hidden; if (this.dancer) this.dancer.panel.hidden = true; if (this.gifs) this.gifs.panel.hidden = true; });
+    document.getElementById('discoDanceSet')?.addEventListener('click', () => { panel.hidden = true; if (this.gifs) this.gifs.panel.hidden = true; });
+    document.getElementById('discoGifSet')?.addEventListener('click', () => { panel.hidden = true; if (this.dancer) this.dancer.panel.hidden = true; });
     panel.addEventListener('click', (e) => {
       const b = e.target.closest('[data-key]');
       if (!b) return;
@@ -102,6 +128,7 @@ export class SheetStage {
     this.sheetEl.classList.toggle('dj', this.mode === 'dj');
     if (this.linkBtn) this.syncLink();
     this.dancer?.sync();
+    this.gifs?.sync();
     if (this.mode !== 'disco') this.barsPanel.hidden = true;
   }
 
@@ -291,6 +318,7 @@ export class SheetStage {
       }
       drawDisco(this.discoCanvas, this.disco, now, this.barLook(now));
       this.dancer?.draw(now);
+      this.gifs?.draw(now);
       const txt = this.disco.bpm ? `${Math.round(this.disco.bpm)} BPM` : '';
       if (txt !== this.bpmText) { this.bpmText = txt; this.bpmEl.textContent = txt; }
     }

@@ -32,3 +32,10 @@ SOFTWARE.
 The dancer in Disco mode follows the idea and the sprite sheet layout of [FAOSDance](https://github.com/DeflatedPickle/FAOSDance)
 (MIT License, Copyright (c) 2018 DeflatedPickle). No code or pictures were copied from it. The built-in character is WaveCloud's own;
 FL-Chan belongs to Image-Line and is not included.
+
+## GIFs on the beat
+
+The idea of retiming a GIF to a tempo is shared by [gif-to-the-beat](https://github.com/cadon0/gif-to-the-beat) (MIT, cadon0),
+[gifsync](https://github.com/Septem151/gifsync) (MIT, Septem151) and [gifsync](https://github.com/p3zo/gifsync) (AGPL-3.0, p3zo; marking the "hit"
+frames of a GIF and easing between them). [gifbit](https://github.com/PeterPorzuczek/gifbit) (no licence) inspired the small spring on every beat.
+`js/gifdancer.js`, `js/giftime.js` and `js/gifdecode.js` were written for WaveCloud from the descriptions of these ideas; no code was copied from any of them.

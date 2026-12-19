@@ -2,6 +2,17 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.34.0', date: '2026-12-19', title: 'GIFs that dance on the beat',
+    items: [
+      'New GIF button in Disco mode: your GIFs dance to the song like the ones under an Instagram comment. Add GIFs (or a whole folder, or drop them on the picture); they stay on this device.',
+      'A GIF is not played at its own speed. It is retimed to the song\'s beat grid, so its hits land on the beats and it keeps up when the tempo changes. One loop takes 1, 2, 4, 8 or 16 beats, picked from the GIF\'s own length and the tempo (or choose it yourself).',
+      'The hits are found from where the GIF moves most, a frame that was held long in the original is still held long, and Feel decides whether it lingers on the hits or snaps through them. Hits land and Timing nudge it by ear.',
+      'With several GIFs it can switch to the next every 8, 16 or 32 bars. Drag a GIF anywhere; the size and the bounce on the beat are in the gear.',
+      'Swipe left or right on the full player (or on the mini bar) to go to the next or the previous song.',
+      'The settings panels in Disco mode (dancer, GIF, bars) close when you tap anywhere outside them. That tap only closes the panel; dragging a dancer or scrolling does not.',
+    ],
+  },
+  {
     v: '3.33.0', date: '2026-12-14', title: 'More dances, picked by energy',
     items: [
       'The dancer has 17 new moves: twist, shuffle, stomp, clap overhead, robot, sprinkler, a rolling arm wave and hardstyle stomp, and nine cute ones: bunny hops, cat paw, shy wiggle, penguin waddle, sparkle hands, tiptoe, hands on cheeks, a heart at the chin and a wave hello.',
