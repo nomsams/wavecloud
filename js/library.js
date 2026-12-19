@@ -95,8 +95,13 @@ export async function loadLibrary() {
   return new Library(tracks, source);
 }
 
+/** the R tag: songs in Russian. Cyrillic in the title, artist or album, or one of the titles written in Latin letters that were named by hand */
+const RUSSIAN_TITLES = new Set(['mtea yalbo', 'malo mtea yalbo', 'metro 2034', 'metro', 'bmw', 'bmw(2)', 'dalonobojshik(1)', 'dalnobojshik', 'dalonobojshik', 'nam vse ravno', 'dolphin', 'ahegao hardstyle']);
+export const isRussian = (t) => /[\u0400-\u04FF]/.test(`${t.title} ${t.artist} ${t.album}`) || RUSSIAN_TITLES.has(String(t.title).toLowerCase().replace(/\s*\(\d+\)$/, '').trim()) || RUSSIAN_TITLES.has(String(t.title).toLowerCase().trim());
+
 export class Library {
   constructor(tracks, source) {
+    for (const t of tracks) if (isRussian(t) && !(t.tags || []).includes('R')) t.tags = [...(t.tags || []), 'R'];
     this.tracks = tracks;
     this.source = source;
     this.byId = new Map(tracks.map((t) => [t.id, t]));

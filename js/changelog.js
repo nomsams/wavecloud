@@ -2,6 +2,17 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.45.0', date: '2026-12-20', title: 'R tag, choose next, new standard look, symbols',
+    items: [
+      'R tag for songs in Russian, with an R switch on the Stream page: off, and only the other tracks play.',
+      'Queue: Choose next opens a search where a song goes next or last.',
+      'The Hero buttons (Easy, Hard) no longer show in the other views, and the queue sits below the bass and dancer buttons.',
+      'Reeded glass is stronger (frosted, blurred, a faint veil) and now off by default; a Circles switch turns off the kick ring, the burst and the droplets.',
+      'Things that rise: a Symbols mode (stars, hearts, spades, clubs, sparkles...), and they rise even when the bouncing layers are off.',
+      'A new standard look, put back once on every device: see the README.',
+    ],
+  },
+  {
     v: '3.44.0', date: '2026-12-19', title: 'Reeded glass, no blinds, slower calm parts',
     items: [
       'The clip backdrop is now seen through fluted glass with horizontal flutes (many thin strips), very subtle: it softens the rough pictures and gives a little mystery. On by default, can be turned off.',

@@ -36,6 +36,9 @@ const plTracks = (p) => p.tracks.map(T).filter(Boolean);
 const viewEl = $('#view'), sheet = $('#sheet');
 const enc = encodeURIComponent;
 const isDesktop = () => matchMedia('(min-width: 900px)').matches;
+/** the songs that may be played from the whole library: without the R ones (Russian) when that is switched off */
+const isR = (t) => (t.tags || []).includes('R');
+const pool = () => (Prefs.get('hideR') ? lib.tracks.filter((t) => !isR(t)) : lib.tracks);
 const T = (id) => lib.get(id) || allLocal().find((t) => t.id === id) || null;
 let newIds = new Set();            // tracks added since your last visit (marked "New")
 let newBannerHidden = false;
@@ -161,7 +164,7 @@ function hydrate(root) {
         const t = T(c.dataset.id);
         if (!t) return;
         if (player.track?.id === t.id) player.seekFrac(f);
-        else player.play(t, { queue: view.tracks.length ? view.tracks : lib.tracks, at: t.duration ? f * t.duration : 0, atFrac: t.duration ? 0 : f });
+        else player.play(t, { queue: view.tracks.length ? view.tracks : pool(), at: t.duration ? f * t.duration : 0, atFrac: t.duration ? 0 : f });
       },
     });
   });
@@ -207,10 +210,13 @@ function renderHome() {
   if (!lib.tracks.length) return setView(emptyHTML(), [], 'home');
   const recent = Prefs.get('recent').map(T).filter(Boolean).slice(0, 12);
   const sort = Prefs.get('sort'), tag = lib.tags.some((g) => g.name === Prefs.get('tag')) ? Prefs.get('tag') : '';
-  let list = tag ? lib.tracks.filter((t) => (t.tags || []).includes(tag)) : lib.tracks;
+  const hideR = !!Prefs.get('hideR') && tag !== 'R', base = hideR ? lib.tracks.filter((t) => !isR(t)) : lib.tracks;
+  let list = tag ? base.filter((t) => (t.tags || []).includes(tag)) : base;
   list = sortTracks(list, sort);
-  let html = head('Stream', `${list.length} of ${lib.tracks.length} track${lib.tracks.length > 1 ? 's' : ''}`, playButtons) + newBannerHTML() + '<div id="installSlot"></div>';
+  let html = head('Stream', `${list.length} of ${lib.tracks.length} track${lib.tracks.length > 1 ? 's' : ''}${hideR ? ' · R hidden' : ''}`, playButtons) + newBannerHTML() + '<div id="installSlot"></div>';
+  const nR = lib.tracks.filter(isR).length;
   html += `<div class="filters"><label>Sort <select id="sortSel">${SORTS.map(([v, l]) => `<option value="${v}"${v === sort ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+    ${nR ? `<button class="tchip rchip${Prefs.get('hideR') ? '' : ' on'}" data-act="toggle-r" aria-pressed="${!Prefs.get('hideR')}" title="R = songs in Russian (${nR}). On: they play with the rest. Off: only the other tracks play">R <small>${nR}</small></button>` : ''}
     ${lib.tags.length ? `<div class="tagchips"><button class="tchip${tag ? '' : ' on'}" data-act="tag-filter" data-tag="">All</button>${lib.tags.map((g) => `<button class="tchip${g.name === tag ? ' on' : ''}" data-act="tag-filter" data-tag="${esc(g.name)}">#${esc(g.name)} <small>${g.count}</small></button>`).join('')}</div>` : ''}</div>`;
   if (recent.length > 1 && !tag) html += `<h2 class="sec">Recently played</h2><div class="hscroll">${recent.map(tileHTML).join('')}</div>`;
   html += `<h2 class="sec">${tag ? '#' + esc(tag) : sort === 'time' ? 'Latest' : 'All tracks'}</h2>${listHTML(list, 'No tracks with this tag.')}`;
@@ -243,7 +249,7 @@ function renderSearch(q) {
 }
 function renderResults(q) {
   io.disconnect(); visible.clear();
-  const res = q.trim() ? lib.search(q) : [];
+  const res = q.trim() ? lib.search(q).filter((t) => !Prefs.get('hideR') || !isR(t)) : [];
   view.tracks = res;
   const box = $('#results');
   if (!box) return;
@@ -471,7 +477,7 @@ function renderTrack(id, startAt) {
     ${more.length ? `<h2 class="sec">More tracks</h2>${listHTML(more)}` : ''}`, more, 'home');
   const v = new Viz($('#heroViz'), {
     loader, player,
-    onPlayAt: (tr, at, frac) => player.play(tr, { queue: lib.tracks, at, atFrac: at ? 0 : frac }),
+    onPlayAt: (tr, at, frac) => player.play(tr, { queue: pool(), at, atFrac: at ? 0 : frac }),
   });
   v.setTrack(t);
   heroViz = v;
@@ -557,7 +563,7 @@ let raf = 0;
 const stage = new SheetStage({ loader, player, onChange: () => schedule() });
 const immersive = new Immersive({ sheet, stage, player, button: $('#fullBtn'), onChange: () => schedule(), onFull: () => syncWake() });
 const dj = new DJ(player, loader);
-dj.library = () => lib.tracks;
+dj.library = () => pool();
 initDjUi({ dj, player, loader, stage, getTrack: (id) => T(id) });
 const flyPage = initFlyPage({ player, dj, library: () => lib.tracks, onToggle: () => { syncChrome(); syncWake(); } });
 const ctl = initController({ player, loader, library: () => lib.tracks, dj });
@@ -726,6 +732,19 @@ function openNameModal(title, value, form, extra = '') {
   setTimeout(() => { const i = $('#pl-name'); i?.focus(); i?.select(); }, 60);
 }
 
+/** choose the next song (or one for the end of the queue) from the whole library */
+function openQueuePicker() {
+  openModal(`<div class="modal-head"><h3>Choose the next track</h3><button class="icon-btn" data-act="close-modal" aria-label="Close">${I.close}</button></div>
+    <input id="pick-q" class="pick-q" type="search" placeholder="Search your tracks" autocomplete="off"><div id="pickList" class="pick-list"></div>`, 'pl pick');
+  renderPicker('');
+  setTimeout(() => $('#pick-q')?.focus(), 60);
+}
+function renderPicker(q) {
+  const box = $('#pickList'); if (!box) return;
+  const hide = !!Prefs.get('hideR'), list = (q.trim() ? lib.search(q) : lib.tracks).filter((t) => !hide || !isR(t)).slice(0, 80);
+  box.innerHTML = list.map((t) => `<div class="pick-row"><span class="q-art">${coverHTML(t)}</span><span class="q-text"><b>${esc(t.title)}</b><small>${esc(t.artist || 'Unknown artist')}${isR(t) ? ' · R' : ''}</small></span><button class="btn small primary" data-act="pick-next" data-id="${esc(t.id)}">Next</button><button class="btn small" data-act="pick-end" data-id="${esc(t.id)}">Last</button></div>`).join('') || '<p class="empty-note">No tracks found.</p>';
+}
+
 function openAddToPlaylist(tid) {
   const t = T(tid);
   if (!t) return;
@@ -830,13 +849,13 @@ document.addEventListener('click', async (e) => {
     case 'play-card': {
       const t = T(id); if (!t) return;
       if (player.track?.id === t.id) player.toggle();
-      else player.play(t, { queue: t.local ? allLocal() : view.tracks.length ? view.tracks : lib.tracks });
+      else player.play(t, { queue: t.local ? allLocal() : view.tracks.length ? view.tracks : pool() });
       break;
     }
     case 'hero-play': {
       const t = T(viewEl.dataset.heroId); if (!t) return;
       if (player.track?.id === t.id) player.toggle();
-      else player.play(t, { queue: lib.tracks, at: Number(viewEl.dataset.heroStart) || 0 });
+      else player.play(t, { queue: pool(), at: Number(viewEl.dataset.heroStart) || 0 });
       break;
     }
     case 'play-all': player.playAll(view.tracks, false); break;
@@ -851,6 +870,10 @@ document.addEventListener('click', async (e) => {
     case 'like': if (T(id)?.local) { toast('Likes are for songs in the library'); break; } toggleLike(id); break;
     case 'tag-filter': Prefs.set('tag', a.dataset.tag || ''); if (parseHash().parts.length) location.hash = '#/'; else renderHome(); break;
     case 'share': if (T(id)?.local) { toast('Files from this device cannot be shared'); break; } openShare(id); break;
+    case 'toggle-r': Prefs.set('hideR', !Prefs.get('hideR')); toast(Prefs.get('hideR') ? 'R off: only the other tracks play' : 'R on: Russian tracks play too', 1800); renderHome(); break;
+    case 'queue-pick': openQueuePicker(); break;
+    case 'pick-next': { const t = T(id); if (t) { player.addNext(t); a.textContent = '✓ Next'; a.disabled = true; } break; }
+    case 'pick-end': { const t = T(id); if (t) { player.enqueue(t); a.textContent = '✓ Added'; a.disabled = true; } break; }
     case 'queue-add': { const t = T(id); if (t) player.addNext(t); break; }
     case 'add-to-playlist': if (T(id)?.local) { toast('Playlists are for songs in the library'); break; } openAddToPlaylist(id); break;
     case 'pl-toggle': plToggle(a.dataset.pl, id); break;
@@ -914,6 +937,7 @@ document.addEventListener('input', (e) => {
   if (t.id === 'vol') player.setVolume(Number(t.value));
   else if (t.id === 'q') onSearchInput(t.value, 'top');
   else if (t.id === 'q2') onSearchInput(t.value, 'view');
+  else if (t.id === 'pick-q') renderPicker(t.value);
   else if (t.classList?.contains('eq-slider')) eqSlide(t);
 });
 document.addEventListener('change', (e) => {

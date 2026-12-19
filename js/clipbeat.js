@@ -12,7 +12,7 @@ const COLOURS = [PINK, VIOLET, CYAN, WARM];
 const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${clamp(a).toFixed(3)})`;
 
 /** the layers of each mode */
-export const MODES = { off: [], soft: ['hearts', 'rings', 'stars'], full: ['hearts', 'rings', 'grid', 'stars', 'bars'] };
+export const MODES = { off: [], rise: ['hearts'], soft: ['hearts', 'rings', 'stars'], full: ['hearts', 'rings', 'grid', 'stars', 'bars'] };
 
 /** a push on the beat that dies away: 1 on the beat, about 0.1 at three quarters of a beat after it */
 export const kick = (b) => Math.exp(-5 * frac(b));
@@ -57,11 +57,19 @@ function heartPath(g, x, y, s, tilt) {
   g.closePath(); g.restore();
 }
 /** the shape that rises instead of a heart: a heart, a diamond, a note, a glow dot */
-export const SHAPES = ['heart', 'diamond', 'note', 'dot', 'none'];
+export const SHAPES = ['heart', 'diamond', 'note', 'dot', 'symbols', 'none'];
+/** the mix of fun symbols that 'symbols' picks from, one for each rising thing */
+export const SYMBOLS = ['heart', 'star', 'spade', 'club', 'diamond', 'sparkle', 'note', 'bolt', 'flower', 'dot'];
 function shapePath(g, shape, x, y, s, tilt) {
   if (shape === 'heart') return heartPath(g, x, y, s, tilt);
   g.save(); g.translate(x, y); g.rotate(tilt); g.scale(s, s); g.beginPath();
-  if (shape === 'diamond') { g.moveTo(0, -0.8); g.lineTo(0.55, 0); g.lineTo(0, 0.8); g.lineTo(-0.55, 0); g.closePath(); }
+  if (shape === 'star') { for (let i = 0; i < 10; i++) { const r = i % 2 ? 0.4 : 0.95, a = -Math.PI / 2 + i * Math.PI / 5; g[i ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r); } g.closePath(); }
+  else if (shape === 'spade') { g.moveTo(0, -0.95); g.bezierCurveTo(-1.1, -0.1, -0.7, 0.75, 0, 0.35); g.bezierCurveTo(0.7, 0.75, 1.1, -0.1, 0, -0.95); g.moveTo(0, 0.2); g.lineTo(-0.3, 1); g.lineTo(0.3, 1); g.closePath(); }
+  else if (shape === 'club') { for (const [cx, cy] of [[0, -0.5], [-0.46, 0.15], [0.46, 0.15]]) { g.moveTo(cx + 0.4, cy); g.arc(cx, cy, 0.4, 0, Math.PI * 2); } g.moveTo(0, 0); g.lineTo(-0.3, 1); g.lineTo(0.3, 1); g.closePath(); }
+  else if (shape === 'sparkle') { g.moveTo(0, -1); g.quadraticCurveTo(0, 0, 0.35, 0); g.quadraticCurveTo(0, 0, 0, 1); g.quadraticCurveTo(0, 0, -0.35, 0); g.quadraticCurveTo(0, 0, 0, -1); g.moveTo(-0.8, 0); g.quadraticCurveTo(0, 0, 0.8, 0); g.closePath(); }
+  else if (shape === 'bolt') { g.moveTo(0.25, -1); g.lineTo(-0.55, 0.15); g.lineTo(-0.05, 0.15); g.lineTo(-0.25, 1); g.lineTo(0.6, -0.2); g.lineTo(0.08, -0.2); g.closePath(); }
+  else if (shape === 'flower') { for (let i = 0; i < 5; i++) { const a = i * Math.PI * 2 / 5 - Math.PI / 2, cx = Math.cos(a) * 0.45, cy = Math.sin(a) * 0.45; g.moveTo(cx + 0.33, cy); g.arc(cx, cy, 0.33, 0, Math.PI * 2); } g.moveTo(0.18, 0); g.arc(0, 0, 0.18, 0, Math.PI * 2); }
+  else if (shape === 'diamond') { g.moveTo(0, -0.8); g.lineTo(0.55, 0); g.lineTo(0, 0.8); g.lineTo(-0.55, 0); g.closePath(); }
   else if (shape === 'note') { g.ellipse(0, 0.55, 0.45, 0.32, -0.4, 0, Math.PI * 2); g.moveTo(0.4, 0.5); g.lineTo(0.4, -0.9); g.lineTo(0.95, -0.5); }
   else g.arc(0, 0, 0.5, 0, Math.PI * 2);
   g.restore();
@@ -102,7 +110,9 @@ export function drawBeat(g, mode, b, { level = 1, bands = null, shape = 'heart',
     for (let i = 0; i < (light ? 6 : 12); i++) {
       const h = heartAt(i, b); if (h.alpha <= 0.02) continue;
       g.shadowColor = rgba(h.colour, h.alpha * lv); g.fillStyle = rgba(h.colour, h.alpha * 0.45 * lv); g.strokeStyle = rgba(h.colour, h.alpha * 0.9 * lv); g.lineWidth = Math.max(1.2, m / 350);
-      shapePath(g, shape, h.x * W, h.y * H, h.size * W * h.pop, h.tilt); g.fill(); g.stroke();
+      const sh = shape === 'symbols' ? (SYMBOLS[Math.floor(rnd(i * 5.3 + 1.1) * SYMBOLS.length)]) : shape;
+      if (sh === 'heart') heartPath(g, h.x * W, h.y * H, h.size * W * h.pop, h.tilt); else shapePath(g, sh, h.x * W, h.y * H, h.size * W * h.pop, h.tilt);
+      g.fill(); g.stroke();
     }
     g.shadowBlur = 0;
   }

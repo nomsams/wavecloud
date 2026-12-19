@@ -197,13 +197,13 @@ export function drawDisco(canvas, eng, now, look = {}) {
   if (flash > 0.004) { g.fillStyle = acc(flash.toFixed(3)); g.fillRect(0, 0, w, h); }
   if (eng.melodyFlash > 0.05) { g.fillStyle = `rgba(255,255,255,${(0.06 * eng.melodyFlash).toFixed(3)})`; g.fillRect(0, 0, w, h); }
   const cx = w / 2;
-  if (k > 0.02) {
+  if (k > 0.02 && look.ring !== false) {
     const rad = h * (0.16 + 0.34 * k), cy0 = h * 0.4, grad = g.createRadialGradient(cx, cy0, 0, cx, cy0, rad);
     grad.addColorStop(0, acc((0.4 * k).toFixed(3))); grad.addColorStop(1, acc(0));
     g.fillStyle = grad; g.fillRect(cx - rad, cy0 - rad, rad * 2, rad * 2);
   }
   const age = t - eng.ringAt;
-  if (age < 0.55) {
+  if (age < 0.55 && look.ring !== false) {
     g.strokeStyle = acc(((1 - age / 0.55) * 0.8).toFixed(3)); g.lineWidth = 3 * dpr;
     g.beginPath(); g.arc(cx, h * 0.4, h * (0.05 + age * 0.85), 0, Math.PI * 2); g.stroke();
   }
@@ -228,7 +228,7 @@ export function drawDisco(canvas, eng, now, look = {}) {
 
   // sparkles for melodic hits: they pop beyond the end of the bar that triggered them
   const bars = plan.runs[0].bars;
-  for (const s of look.style === 'off' ? [] : eng.sparkles) {
+  for (const s of look.style === 'off' || look.ring === false ? [] : eng.sparkles) {
     const a = (t - s.t) / s.life;
     if (a >= 1) continue;
     const bar = bars[Math.min(bars.length - 1, Math.floor(s.x * bars.length))], far = Math.min(1, s.level) * bar.len + h * (0.03 + 0.07 * a);

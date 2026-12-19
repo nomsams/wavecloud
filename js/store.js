@@ -5,7 +5,7 @@ import { CONFIG } from './config.js';
 const PREF_KEY = 'wavecloud.prefs.v1';
 const defaults = {
   theme: 'red', themeV: 1, volume: 0.9, shuffle: false, repeat: 'off', bass: false,
-  likes: [], recent: [], saveData: false, viz: 'art', stage: 'wave', last: null, sort: 'time', tag: '', playlists: [], wake: 'off', logo: 'cloud', eq: null, haptic: true, alerts: false, seenVersion: '', barExtras: 'on', dancer: false, dancerLook: '', dancerStage: 'auto', barStyle: 'tubes', barPlace: 'mirror', barColor: 'synth', barsV: 1, idleFull: true, beatNudge: 0, dancerMove: 'auto', dancerSpeed: 1, dancerSize: 1, dancerReflect: true, dancerTint: true, dancerPos: null, gif: false, gifCur: '', gifSwitch: 16, gifFeel: 'even', gifShift: 0, gifSize: 1, gifBounce: true, gifLoops: {}, gifPos: null, djStyle: 'wave', djLength: 'normal', djEndless: true, taste: {},
+  likes: [], recent: [], saveData: false, viz: 'art', stage: 'wave', last: null, sort: 'time', tag: '', playlists: [], wake: 'off', logo: 'cloud', eq: null, haptic: true, alerts: false, seenVersion: '', barExtras: 'on', barRing: 'on', hideR: false, dancer: false, dancerLook: '', dancerStage: 'auto', barStyle: 'tubes', barPlace: 'mirror', barColor: 'synth', barsV: 1, idleFull: true, beatNudge: 0, dancerMove: 'auto', dancerSpeed: 1, dancerSize: 1, dancerReflect: true, dancerTint: true, dancerPos: null, gif: false, gifCur: '', gifSwitch: 16, gifFeel: 'even', gifShift: 0, gifSize: 1, gifBounce: true, gifLoops: {}, gifPos: null, djStyle: 'wave', djLength: 'normal', djEndless: true, taste: {},
 };
 let prefs = { ...defaults };
 try {
@@ -18,6 +18,8 @@ try {
   if ((had.barsV || 0) < 2) { if (!had.barPlace || had.barPlace === 'ring') had.barPlace = 'mirror'; had.barsV = 2; }
   // the look asked for: no frequency bars, no hearts, no bouncing layers over the back, no black between cuts (set once; each can be turned on again)
   if ((had.presetV || 0) < 1) { had.barStyle = 'off'; had.gifBeat = 'off'; had.gifShape = 'none'; had.gifBars = false; had.gifBlack = 'off'; had.presetV = 1; }
+  // the standard look (settings picked earlier are put back to it once): clips from the small pictures, cuts after up to 16 bars on the hits, rising dots, no bounce layers, no jumping bars, full power, one bar shortest, no glass, a very subtle neon glow, no black cuts, slow motion on all, any clip, NSSFW
+  if ((had.presetV || 0) < 2) { Object.assign(had, { gifHq: false, gifContent: 'nssfw', gifSwitch: 16, gifFeel: 'smooth', gifBeat: 'off', gifShape: 'dot', gifBars: false, gifLight: 'off', gifShot: 'bar', gifGlass: false, gifGlow: true, gifBlack: 'off', gifSlow: 'all', gifMother: 'off', presetV: 2 }); }
   if (!had.gifContentV) { if (had.gifCur) had.gifContent = 'nssfw'; had.gifContentV = 2; }
   prefs = { ...defaults, ...had };
 } catch { /* ignore */ }

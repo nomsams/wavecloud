@@ -191,6 +191,6 @@ export function drawReeded(g, c, W, H, x0, y0, w, h, { t = 0, strength = 0.5, li
     let dy = d0, sy0 = sy;                                                                                    // each flute is a little lens: the middle is magnified, the edges squeezed, one smooth bend
     for (const [fd, fs] of light || dh < 7 ? [[1, 1]] : LENS) { const hd = dh * fd, hs = sh * fs; g.drawImage(c, sx, sy0, sw, hs, x0, dy, w, hd + 0.5); dy += hd; sy0 += hs; }
   }
-  g.fillStyle = 'rgba(255,255,255,.022)';                                                                      // the edge of each flute catches a little light
+  g.fillStyle = 'rgba(255,255,255,.05)';                                                                      // the edge of each flute catches a little light
   for (let i = 1; i < n; i++) g.fillRect(0, Math.round((i * H) / n), W, Math.max(1, Math.round(H / 700)));
 }

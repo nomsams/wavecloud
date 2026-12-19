@@ -426,7 +426,7 @@ export class GifDancer {
       <label class="tick">Rearrange the parts of a clip <input data-k="shuffle" type="checkbox"></label>
       <label class="tick" title="The backdrop plays the video itself, as sharp as the video is. Off (the default): the small kept pictures, lighter on a phone and on the battery">Sharp backdrop, plays the video (heavier) <input data-k="hq" type="checkbox"></label>
       <label>Bouncing layers over the back <select data-k="beat"><option value="soft">Soft: hearts, rings, stars</option><option value="full">Full: and grid floor, bars</option><option value="off">Off</option></select></label>
-      <label>Things that rise <select data-k="shape"><option value="heart">Hearts</option><option value="diamond">Diamonds</option><option value="note">Notes</option><option value="dot">Glow dots</option><option value="none">None</option></select></label>
+      <label>Things that rise <select data-k="shape"><option value="heart">Hearts</option><option value="diamond">Diamonds</option><option value="note">Notes</option><option value="dot">Glow dots</option><option value="symbols">Symbols: stars, hearts, spades, clubs…</option><option value="none">None</option></select></label>
       <label class="tick">Bars that jump at the bottom (Full) <input data-k="jbars" type="checkbox"></label>
       <label title="Less CPU and memory: smaller kept pictures, two clips in memory, no soft glows, fewer hearts and stars, no scan-line grade, no sharp backdrop video. On by default.">Light mode <select data-k="light"><option value="on">On: saves memory and CPU</option><option value="off">Off: sharper</option></select></label>
       <label title="A clip that is cut into parts: the shortest time one shot stays on. One bar: short shots are joined and every cut falls on beat 1.">Shortest shot <select data-k="shot"><option value="bar">One bar (cuts on beat 1)</option><option value="beats2">Two beats</option><option value="off">As cut</option></select></label>
@@ -851,22 +851,23 @@ export class GifDancer {
     this.canvasOut.style.opacity = out ? (1 - outP).toFixed(3) : '0'; this.canvasOut.style.transform = `scale(${(1 - 0.1 * outP).toFixed(3)})`;
     if (live && this.shownId !== live.item.id) { this.shownId = live.item.id; this.fillPanel(); }
   }
-/** the clip through reeded glass, kept faint (strength 0.3): the strips are drawn at half size and scaled up smooth (which also softens the roughness of the small pictures), with a hair of blur where the browser can (not in light mode) */
+/** the clip through reeded, frosted glass (strength 0.65): the strips are drawn at half size and scaled up smooth (which also softens the roughness of the small pictures), with a hair of blur where the browser can (not in light mode) */
   glassDraw(g, c, W, H, x0, y0, w, h) {
-    const sw = Math.max(2, Math.round(W / 2)), sh = Math.max(2, Math.round(H / 2)), s = (this.glassC ||= document.createElement('canvas'));
+    const f = this.light ? 3 : 2, sw = Math.max(2, Math.round(W / f)), sh = Math.max(2, Math.round(H / f)), s = (this.glassC ||= document.createElement('canvas'));
     if (s.width !== sw || s.height !== sh) { s.width = sw; s.height = sh; }
     const sg = s.getContext('2d'); sg.clearRect(0, 0, sw, sh); sg.imageSmoothingQuality = 'high';
-    drawReeded(sg, c, sw, sh, x0 / 2, y0 / 2, w / 2, h / 2, { t: performance.now() / 1000, strength: 0.3, light: this.light, lookH: H });
+    drawReeded(sg, c, sw, sh, x0 / f, y0 / f, w / f, h / f, { t: performance.now() / 1000, strength: 0.65, light: this.light, lookH: H });
     g.save(); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
-    if (!this.light && 'filter' in g) g.filter = `blur(${Math.max(0.5, W / 900).toFixed(1)}px)`;
-    g.drawImage(s, 0, 0, W, H); g.restore();
+    if (!this.light && 'filter' in g) g.filter = `blur(${Math.max(1.5, W / 320).toFixed(1)}px)`;
+    g.drawImage(s, 0, 0, W, H);
+    g.filter = 'none'; g.fillStyle = 'rgba(210,225,255,.045)'; g.fillRect(0, 0, W, H); g.restore();      // a faint cool veil: the glass itself
   }
 /** a very subtle neon bloom: the picture shrunk to a few pixels, tinted pink, and added back over itself, smoothed by the scaling (cheap: no blur filter) */
   glow(g, W, H, neon = true, haze = false) {
     const gw = Math.max(8, Math.round(W / 16)), gh = Math.max(8, Math.round(H / 16)), s = (this.glowC ||= document.createElement('canvas'));
     if (s.width !== gw || s.height !== gh) { s.width = gw; s.height = gh; }
     const sg = s.getContext('2d'); sg.globalCompositeOperation = 'source-over'; sg.imageSmoothingQuality = 'medium'; sg.drawImage(g.canvas, 0, 0, gw, gh);
-    if (haze) { g.save(); g.globalAlpha = 0.09; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(s, 0, 0, gw, gh, 0, 0, W, H); g.restore(); }      // the haze of the glass: the whole picture, very soft, laid faintly over itself
+    if (haze) { g.save(); g.globalAlpha = 0.22; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(s, 0, 0, gw, gh, 0, 0, W, H); g.restore(); }      // the haze of the glass: the whole picture, very soft, laid faintly over itself
     if (!neon) return;
     sg.globalCompositeOperation = 'multiply'; sg.fillStyle = 'rgb(255,150,215)'; sg.fillRect(0, 0, gw, gh);
     g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.13; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(s, 0, 0, gw, gh, 0, 0, W, H); g.restore();
@@ -889,7 +890,7 @@ export class GifDancer {
     sc.addColorStop(0, 'rgba(0,0,0,.32)'); sc.addColorStop(0.14, 'rgba(0,0,0,0)'); sc.addColorStop(0.5, 'rgba(0,0,0,0)'); sc.addColorStop(0.74, 'rgba(0,0,0,.5)'); sc.addColorStop(1, 'rgba(0,0,0,.85)');
     g.fillStyle = sc; g.fillRect(0, 0, W, H);
     if (Prefs.get('gifGrade') !== false && (Prefs.get('gifFx') || 'full') !== 'off' && !this.light) neonGrade(g);      // dark violet corners, fine scan lines, a little pink from below
-    const beatMode = Prefs.get('gifBeat') || 'soft';
+    const shapeSel = Prefs.get('gifShape') || 'heart', beatMode = (Prefs.get('gifBeat') || 'soft') !== 'off' ? (Prefs.get('gifBeat') || 'soft') : shapeSel !== 'none' ? 'rise' : 'off';      // with the layers off the rising things still rise
     if (at && !black && beatMode !== 'off') drawBeat(g, beatMode, at.b - (Prefs.get('gifShift') || 0), { level: 0.55 + 0.45 * Math.min(1, this.energy * 1.4), bands: this.stage.disco?.bands, shape: Prefs.get('gifShape') || 'heart', bars: Prefs.get('gifBars') !== false, light: this.light });   // hearts, rings, stars... that bounce with the beat
     g.restore();
   }
