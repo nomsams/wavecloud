@@ -334,10 +334,9 @@ body.is-playing .bass-btn.on .ic { animation: thump .45s ease-in-out infinite al
 /* GIFs that dance on the beat (js/gifdancer.js) */
 .gifdancer { position: absolute; left: 0; top: 0; z-index: 2; touch-action: none; cursor: grab; will-change: transform; }
 .gifdancer canvas { filter: drop-shadow(0 4px 14px rgba(0, 0, 0, .55)) drop-shadow(0 0 12px var(--accent-glow)); }       /* follows the picture, so a cut-out GIF gets no box */
-.gifdancer.solid { border-radius: 16px; }
-.gifdancer.solid canvas { border-radius: 16px; }
+.gifdancer canvas.solid { border-radius: 16px; }
 .gifdancer:active { cursor: grabbing; }
-.gifdancer canvas { display: block; width: 100%; height: 100%; }
+.gifdancer canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; }   /* two on top of each other while one GIF changes into the next */
 .gifdancer[hidden], .gifdancer-empty[hidden] { display: none !important; }
 .gifdancer-empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 12px; text-align: center; color: rgba(255, 255, 255, .8); font-size: 12px; font-weight: 700; border: 2px dashed rgba(255, 255, 255, .35); border-radius: 16px; background: rgba(0, 0, 0, .35); }
 .dancer-panel { pointer-events: auto; width: min(300px, calc(100vw - 32px)); max-height: 48vh; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid rgba(255, 255, 255, .2); border-radius: 14px; background: rgba(10, 10, 12, .92); color: #fff; font-size: 12px; font-weight: 600; }

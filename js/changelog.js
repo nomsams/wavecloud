@@ -2,6 +2,14 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.37.0', date: '2026-12-19', title: 'GIFs change smoothly, and hit where the motion lands',
+    items: [
+      'One GIF now melts into the next: the old one shrinks away while the new one grows in, and the box eases between their shapes. A GIF that is not ready yet is simply not shown yet, the old one keeps dancing until it is. There is no more "Loading…" message.',
+      'The next GIF is read about eight bars ahead of its turn, and the one after it is fetched too, so the change is never waiting for a download.',
+      'Hits are now found the way the "Visual Rhythm and Beat" research finds them: where a movement stops short (the pose arrives), not where it is fastest.',
+    ],
+  },
+  {
     v: '3.36.0', date: '2026-12-19', title: 'Downloaded once, kept until you clear it',
     items: [
       'Songs, covers, analysis files and the built-in GIFs are downloaded once and then played from the device. Nothing is checked or fetched again, and a GIF is no longer re-downloaded in the background every time it dances.',
