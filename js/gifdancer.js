@@ -9,7 +9,7 @@ import { decodeGif } from './gifdecode.js';
 import { FEELS, LOOP_CHOICES, cumulative, motionOf, impactOf, pickLoopBeats, suggestMarks, frameAt, phaseAt } from './giftime.js';
 import { clipTimeAt, hitTimes, frameAtMs } from './clipgrid.js';
 import { fitLoop, pickNext, transitionFor } from './clipmix.js';
-import { NOVELTY_SEC, trimLoop, segmentsOf, segmentsFree, arrangement, rankOfPass, clipTimeIn, orderCount } from './clipcuts.js';
+import { NOVELTY_SEC, cutModeOf, trimLoop, segmentsOf, segmentsFree, arrangement, rankOfPass, clipTimeIn, orderCount } from './clipcuts.js';
 import { readVideoLoop } from './clipvideo.js';
 import { VideoLayer } from './clipplay.js';
 import { drawBeat } from './clipbeat.js';
@@ -444,7 +444,7 @@ export class GifDancer {
   trimmed(item, r) {
     const cuts = item.clip?.picture?.cuts;
     if (!cuts?.length) return r;
-    const own = item.clip.cutMode === 'own', off = item.clip.cutOffset || 0, key = `${r.in}|${r.out}|${r.grid.start}|${r.grid.period}|${r.grid.every}|${r.anchors?.length || 0}|${cuts.length}|${cuts.reduce((s, c) => s + c.t, 0)}|${own}|${off}`;
+    const off = item.clip.cutOffset || 0, own = cutModeOf(cuts, r, item.clip.cutMode, off) === 'own', key = `${r.in}|${r.out}|${r.grid.start}|${r.grid.period}|${r.grid.every}|${r.anchors?.length || 0}|${cuts.length}|${cuts.reduce((s, c) => s + c.t, 0)}|${own}|${off}`;
     let e = this.trimCache.get(item.id);
     if (!e || e.key !== key) { e = { key, val: trimLoop(cuts, r, { free: own, offset: off }) }; this.trimCache.set(item.id, e); }
     return e.val;
@@ -453,7 +453,7 @@ export class GifDancer {
   partsOf(item, r) {
     const c = item.clip;
     if (!c?.picture?.cuts?.length || Prefs.get('gifShuffle') === false) return null;
-    const own = c.cutMode === 'own', off = c.cutOffset || 0, key = `${r.in}|${r.out}|${r.grid.start}|${r.grid.period}|${r.grid.every}|${r.anchors?.length || 0}|${c.picture.cuts.length}|${c.picture.cuts.reduce((s, k) => s + k.t, 0)}|${own}|${off}`;
+    const off = c.cutOffset || 0, own = cutModeOf(c.picture.cuts, r, c.cutMode, off) === 'own', key = `${r.in}|${r.out}|${r.grid.start}|${r.grid.period}|${r.grid.every}|${r.anchors?.length || 0}|${c.picture.cuts.length}|${c.picture.cuts.reduce((s, k) => s + k.t, 0)}|${own}|${off}`;
     let e = this.partsCache.get(item.id);
     if (!e || e.key !== key) { e = { key, val: own ? segmentsFree(c.picture.cuts, r) : segmentsOf(c.picture.cuts, r, { offset: off }) }; this.partsCache.set(item.id, e); }
     return e.val.segments.length > 1 ? e.val : null;

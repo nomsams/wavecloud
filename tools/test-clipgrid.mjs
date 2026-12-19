@@ -40,19 +40,11 @@ await test('editing: shift the start, change the tempo, change the spacing', () 
   assert.equal(G.spacing(g, 2).every, 2);
 });
 
-await test('a loop: whole beats (power of two), starting on a beat, the lead-in cropped away', () => {
-  const grid = { start: 1700, period: 500, every: 1 };                          // 1.7 s of nothing, then the rhythm; clip is 12 s long
-  const impacts = impulses(1700, 500, 20);
-  const l = G.autoLoop(grid, 12000, impacts);
-  assert.equal(l.beats, 16); near(l.in % 500, 200, 1, 'starts on a beat');
-  assert.ok(l.in >= 1700 - 1e-6 && l.out <= 12000 + 1e-6); near(l.out - l.in, 8000, 1e-6);
-});
-
-await test('a loop slides to where the clip is on the grid when the rhythm only starts later', () => {
-  const grid = { start: 0, period: 500, every: 1 };
-  const impacts = [...impulses(100, 360, 5, 0.9), ...impulses(2500, 500, 8)];      // an off-beat scramble first, then clean hits every 500
-  const l = G.autoLoop(grid, 6500, impacts);
-  assert.equal(l.beats, 8); assert.ok(l.in >= 2400, `starts at ${l.in}`);
+await test('a loop made from a grid is the whole clip, from the first beat to the last whole beat', () => {
+  const l = G.wholeLoop({ start: 1700, period: 500, every: 1 }, 12000);                // the grid starts at 1.7 s, the beats before it count too
+  near(l.in, 200, 1e-6); near(l.out - l.in, 11500, 1e-6); assert.equal(l.beats, 23); assert.ok(l.out <= 12000);
+  const s = G.wholeLoop({ start: 199, period: 460.98, every: 1 }, 29967); assert.equal(s.beats, 64); assert.ok(s.in === 199 && s.out <= 29967);
+  assert.equal(G.wholeLoop({ start: 0, period: 5000, every: 1 }, 3000).beats, 1);     // shorter than a beat: all of it
 });
 
 await test('hit times, marks and loop beats of a rhythm; every=2 and every=0.5', () => {
@@ -84,10 +76,7 @@ await test('makeRhythm: from a found grid to a ready rhythm in one go', () => {
   assert.equal(r.source, 'visual'); assert.equal(r.grid.every, 1); assert.ok(r.out > r.in); assert.equal(G.hitTimes(r)[0], r.in);
 });
 
-await test('autoLoop whole: all the bars the clip has; niceBpm: round unless that drifts', () => {
-  const grid = { start: 199, period: 460.98, every: 1 }, w = G.autoLoop(grid, 29967, [], { whole: true }), p = G.autoLoop(grid, 29967, []);
-  assert.equal(w.beats, 64); assert.equal(p.beats, 32); assert.ok(w.out <= 29967); assert.ok(w.in >= 199);
-  assert.equal(G.autoLoop({ start: 0, period: 500, every: 1 }, 3000, [], { whole: true }).beats, 4);        // a short clip: as before
+await test('niceBpm: round unless that drifts', () => {
   assert.equal(G.niceBpm(132.49, 14700), 132.5); assert.equal(G.niceBpm(178.92, 8000), 179); assert.equal(G.niceBpm(130.2, 29000), 130.2);
   assert.equal(G.niceBpm(120.02, 29000), 120); assert.equal(G.niceBpm(130.2, 3000), 130);
 });

@@ -130,20 +130,48 @@
   "altruisticbiodegradableequestrian.mp4": {
    "content": "nssfw",
    "active": 0,
-   "rhythms": [
-    {
-     "in": 7097.3099999999995,
-     "out": 23007.47,
-     "grid": {
-      "start": 7097.3099999999995,
-      "period": 1988.77,
-      "every": 1
-     },
-     "source": "visual",
-     "label": "picture grid"
-    }
-   ],
+   "rhythms": [],
    "cuts": [
+    {
+     "t": 833,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 1633,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 2400,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 3167,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 3967,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 4700,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 6300,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 7233,
+     "v": 999,
+     "hand": true
+    },
     {
      "t": 10000,
      "v": 999,

@@ -1,5 +1,5 @@
 // Tests of js/clipcuts.js: finding cuts, parts on the grid, orders. Run: node tools/test-clipcuts.mjs
-import { cutPhase, segmentsFree, partsFor, onBeatCount, trimLoop, findCuts, segmentsOf, orderCount, arrangement, rankOfPass, strideFor, clipTimeIn, freshFor, NOVELTY_SEC } from '../js/clipcuts.js';
+import { cutModeOf, cutRhythm, cutPhase, segmentsFree, partsFor, onBeatCount, trimLoop, findCuts, segmentsOf, orderCount, arrangement, rankOfPass, strideFor, clipTimeIn, freshFor, NOVELTY_SEC } from '../js/clipcuts.js';
 import { readFileSync, existsSync } from 'node:fs';
 
 let ok = 0;
@@ -133,5 +133,15 @@ if (existsSync(file)) {
   }
   check('real: some clips have parts', multi >= 5, String(multi));
   console.log(`real clips: ${multi} of ${Object.keys(db).length} are made of several parts (${parts} parts)`);
+}
+// cutModeOf: the beat grid unless the cuts do not follow it; cutRhythm: the period the cuts have of their own
+{
+  const r = { in: 0, out: 8000, grid: { start: 0, period: 500, every: 1 } };
+  const on = [1000, 1500, 2500, 3000, 4000].map((t) => ({ t })), off = [1130, 1760, 2290, 3080, 3610, 4400].map((t) => ({ t }));
+  check('auto: cuts on the beat -> beat grid', cutModeOf(on, r) === 'beat'); check('auto: cuts off the beat -> own grid', cutModeOf(off, r) === 'own');
+  check('set mode wins', cutModeOf(off, r, 'beat') === 'beat' && cutModeOf(on, r, 'own') === 'own'); check('too few cuts to tell', cutModeOf(off.slice(0, 3), r) === 'beat');
+  check('partsFor follows the automatic mode', partsFor(off, r).parts.segments.length > 1);
+  const melody = [800, 1580, 2360, 3140, 3920, 4700, 5480].map((t) => ({ t })), q = cutRhythm(melody);
+  check('cutRhythm period', Math.abs(q.period - 780) <= 12, q.period); check('cutRhythm fit', q.fit > 0.95); check('cutRhythm needs 5 cuts', cutRhythm(melody.slice(0, 4)) === null);
 }
 console.log(`${ok} checks passed`);

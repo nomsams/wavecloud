@@ -95,19 +95,12 @@ export function addTap(rhythm, ms, tolerance = 0.2) {
 export function refitFromTaps(rhythm) { const g = gridFromBeats(rhythm.anchors || []); return g ? { ...rhythm, grid: { start: g.start, period: g.period, every: 1 }, source: 'tap' } : rhythm; }
 
 // ---- the loop
-/** The part of a clip that is the loop: whole beats (1, 2, 4, 8, 16 or 32), starting on a beat, in the stretch where the clip is most
- *  clearly on the grid. Whatever is before it (a lead-in) or after it is cropped away.
- *  @param impacts [{t, w}]  @returns {in, out, beats} */
-export function autoLoop(grid, durationMs, impacts = [], { whole = false } = {}) {
-  const P = grid.period, room = Math.floor((durationMs - grid.start) / P + 0.02);
-  if (room < 1) return { in: 0, out: durationMs, beats: 1 };
-  // whole: as long as the clip allows, in whole bars of 4 beats (a clip that is all in time should give all of itself, not 32 beats of it)
-  let beats = 1; if (whole && room >= 8) beats = Math.min(Math.floor(room / 4) * 4, 128); else while (beats * 2 <= Math.min(room, 32)) beats *= 2;
-  const onGrid = (a, b) => impacts.reduce((s, h) => { if (h.t < a || h.t >= b) return s; const r = ((h.t - grid.start) / P) % 1, d = Math.min(r, 1 - r); return s + (d < 0.12 ? h.w : 0); }, 0);
-  let bestShift = 0, bestScore = -1;
-  for (let j = 0; j + beats <= room; j++) { const s = onGrid(grid.start + j * P, grid.start + (j + beats) * P); if (s > bestScore + 1e-9) { bestScore = s; bestShift = j; } }
-  const a = grid.start + bestShift * P;
-  return { in: a, out: a + beats * P, beats };
+/** The loop of a clip made from a grid: the whole clip, from the first beat on the grid to the last whole beat, nothing cropped. (It used to pick a window of 1, 2, 4 ... 32 beats
+ *  where the clip was most on the grid and throw the rest away; the loop is now only where the person puts its ends.) @returns {in, out, beats} */
+export function wholeLoop(grid, durationMs) {
+  const P = grid.period, first = ((grid.start % P) + P) % P, n = Math.floor((durationMs - first) / P + 0.02);
+  if (n < 1) return { in: 0, out: durationMs, beats: 1 };
+  return { in: first, out: first + n * P, beats: n };
 }
 
 /** a BPM that is as round as it can be (a whole number, else a half, else a tenth) without the grid drifting more than `maxMs` away from the real beats over `spanMs` of the clip */
@@ -115,9 +108,9 @@ export function niceBpm(bpm, spanMs, maxMs = 25) {
   for (const step of [1, 0.5, 0.1]) { const nb = Math.round(bpm / step) * step; if (nb > 0 && Math.abs(60000 / nb - 60000 / bpm) * (spanMs / (60000 / bpm)) <= maxMs) return Math.round(nb * 10) / 10; }
   return Math.round(bpm * 100) / 100;
 }
-/** a ready rhythm: the grid and the loop on it */
-export function makeRhythm(grid, durationMs, impacts, source, opts = {}) {
-  const loop = autoLoop(grid, durationMs, impacts, opts);
+/** a ready rhythm: the grid, and the whole clip as its loop */
+export function makeRhythm(grid, durationMs, impacts, source) {
+  const loop = wholeLoop(grid, durationMs);
   return { in: loop.in, out: loop.out, grid: { start: loop.in, period: grid.period, every: 1 }, source };
 }
 

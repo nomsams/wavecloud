@@ -98,7 +98,7 @@
     <section id="ctl">
       <div class="box"><h2>Rhythm <span class="stat" id="facts1"></span></h2>
         <div class="row" id="tabs"></div>
-        <div class="row"><button id="useSound">Sound's grid</button><button id="usePicture">Picture's grid</button><button id="auto">Auto loop</button><button id="addR">+ rhythm</button><button id="delR">Delete</button><input id="label" type="text" placeholder="name"></div>
+        <div class="row"><button id="useSound">Sound's grid</button><button id="usePicture">Picture's grid</button><button id="whole" title="Loop = the whole clip, from the first beat to the last whole beat of the grid (nothing is cropped unless you move the red ends)">Whole clip</button><button id="addR">+ rhythm</button><button id="delR">Delete</button><input id="label" type="text" placeholder="name"></div>
       </div>
       <div class="box"><h2>Grid</h2>
         <div class="row"><label>BPM <input id="bpm" type="number" step="0.1" min="30" max="400"></label><button id="half">÷2</button><button id="double">×2</button><button id="roundBpm" title="Round the BPM to a clean number (the nearest .5), keeping the middle of the loop in place">Round</button>
@@ -152,9 +152,9 @@
 <script type="module">
 import { analyseClip, edgesOf, openVideo, pictureAt } from '../js/clipscan.js';
 import { fitLoop, canSlow } from '../js/clipmix.js';
-import { shiftStart, stretch, spacing, addTap, autoLoop, makeRhythm, niceBpm, hitTimes, loopBeats, gridFromBeats } from '../js/clipgrid.js';
+import { shiftStart, stretch, spacing, addTap, wholeLoop, makeRhythm, niceBpm, hitTimes, loopBeats, gridFromBeats } from '../js/clipgrid.js';
 import { joinScore, loopScore, lumaOf } from '../js/clipstyle.js';
-import { partsFor, onBeatCount, cutPhase, findCuts, orderCount, freshFor, NOVELTY_SEC } from '../js/clipcuts.js';
+import { partsFor, onBeatCount, cutModeOf, cutRhythm, cutPhase, findCuts, orderCount, freshFor, NOVELTY_SEC } from '../js/clipcuts.js';
 import { distanceMatrix, layout, fit, tree, nearest, stress, dotColour, bpmOf as clipBpm } from '../js/clipmap.js';
 
 const $ = (id) => document.getElementById(id), KEY = 'wavecloud.cliplab.v1';
@@ -293,11 +293,12 @@ function partsOf(c, r) { return r ? partsFor(c.picture.cuts || [], r, c.cutMode,
 function partsText(c, r) {
   if (!r) return '';
   const coarse = c.picture.step > 150 ? `⚠ the pictures were read only every ${Math.round(c.picture.step)} ms, so cuts are missed: press Scan this (your rhythm, cuts and marks are kept)<br>` : '';
-  const cuts = c.picture.cuts || [], { rhythm: rt, parts: p } = partsFor(cuts, r, c.cutMode, c.cutOffset || 0), on = onBeatCount(cuts, r, undefined, c.cutOffset || 0), own = c.cutMode === 'own', P = r.grid.period;
+  const cuts = c.picture.cuts || [], { rhythm: rt, parts: p } = partsFor(cuts, r, c.cutMode, c.cutOffset || 0), on = onBeatCount(cuts, r, undefined, c.cutOffset || 0), own = cutModeOf(cuts, r, c.cutMode, c.cutOffset || 0) === 'own', P = r.grid.period;
   const trim = rt === r ? '' : `loop trimmed to the cuts (start +${+((rt.in - r.in) / P).toFixed(1)}, end −${+((r.out - rt.out) / P).toFixed(1)} beats) · `;
   const k = p.segments.length, loopSec = (p.total * P) / 1000, f = freshFor(k, loopSec), t = f.seconds >= 7200 ? 'hours' : f.seconds >= 120 ? Math.round(f.seconds / 60) + ' min' : Math.round(f.seconds) + ' s';
   const ph = cutPhase(cuts, r), late = !c.cutOffset && ph.n >= 3 && Math.abs(ph.offset) >= 25 && ph.spread < 40;
-  const head = `${cuts.length} cuts, ${on} on the beat${c.cutOffset ? ` (cuts sit ${c.cutOffset} ms after it)` : ''} · `, hint = late ? ` · the cuts sit ${ph.offset} ms after the beat: press Measure in Cuts` : !own && cuts.length - on >= 2 ? ' · many cuts are off the beat: try "their own cut grid" in Cuts' : '';
+  const cr = cutRhythm(cuts.filter((k) => k.hand).length >= 5 ? cuts.filter((k) => k.hand) : cuts), own0 = cr && cr.fit >= 0.7 ? ` · the cuts repeat every ${cr.period} ms (${(cr.period / P).toFixed(2)} beats, ${Math.round(cr.fit * 100)} % fit): their own rhythm` : '';
+  const head = `${cuts.length} cuts, ${on} on the beat${own0}${!c.cutMode && own ? ' · played on their own cut grid (automatic)' : ''}${c.cutOffset ? ` (cuts sit ${c.cutOffset} ms after it)` : ''} · `, hint = late ? ` · the cuts sit ${ph.offset} ms after the beat: press Measure in Cuts` : !own && cuts.length - on >= 2 ? ' · many cuts are off the beat: try "their own cut grid" in Cuts' : '';
   return coarse + head + trim + (k === 1 ? `one part${own ? '' : ' (only cuts on the beat count)'}` : `${k} parts (${p.segments.map((s) => +s.beats.toFixed(1)).join(' + ')} beats) → ${f.orders} orders, ${t} before an order repeats ${f.enough ? '✓' : '(under ' + NOVELTY_SEC + ' s)'}`) + hint;
 }
 function set(next, edited = true) { setTimeout(paintKick); checkpoint(); const c = rec(); c.rhythms[c.active] = { ...R(), ...next, label: next.label ?? R().label }; if (edited) c.edited = true; remember(); show(); paintList(); }
@@ -590,7 +591,7 @@ $('back').onclick = () => { vid.pause(); vid.currentTime -= 1 / 30; }; $('fwd').
 const impacts = () => { const c = rec(); return c.picture.times.map((t, i) => ({ t, w: c.picture.impact[i] })); };
 $('useSound').onclick = () => { setTapMode('beat'); const c = rec(); set({ ...makeRhythm({ ...c.sound.grid, every: 1 }, c.duration, impacts(), 'audio', { whole: true }), label: 'sound grid' }); };
 $('usePicture').onclick = () => { setTapMode('cuts'); const c = rec(); set({ ...makeRhythm({ ...c.picture.grid, every: 1 }, c.duration, impacts(), 'visual'), label: 'picture grid' }); };
-$('auto').onclick = () => { const c = rec(), r = R(), l = autoLoop(r.grid, c.duration, impacts()); set({ in: l.in, out: l.out, grid: { ...r.grid, start: l.in } }); };
+$('whole').onclick = () => { const c = rec(), r = R(), l = wholeLoop(r.grid, c.duration); set({ in: l.in, out: l.out, grid: { ...r.grid, start: r.grid.start } }); };
 $('bpm').onchange = () => { const r = R(); set({ grid: { ...r.grid, period: 60000 / Number($('bpm').value) }, source: 'hand' }); };
 $('roundBpm').onclick = () => {
   const r = R(); if (!r) return; const bpm = 60000 / r.grid.period, nb = niceBpm(bpm, rec().duration); if (Math.abs(nb - bpm) < 1e-6) { msg(bpm.toFixed(1) + ' BPM is already round'); return; }

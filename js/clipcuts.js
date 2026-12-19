@@ -141,9 +141,30 @@ export function trimLoop(cuts, rhythm, { within = 2, tol = 0.15, free = false, o
 
 /** The loop and its parts for a clip, the way the player and the lab both make them: `mode` 'beat' (cuts that sit on the beat grid are used, moved onto it)
  *  or 'own' (the clip's own cut grid: every cut where it is, beat or not). @returns { rhythm (with the loop trimmed to the cuts at its ends), parts } */
-export function partsFor(cuts, rhythm, mode = 'beat', offset = 0) {
-  const free = mode === 'own', r = trimLoop(cuts, rhythm, { free, offset });
+export function partsFor(cuts, rhythm, mode, offset = 0) {
+  const free = cutModeOf(cuts, rhythm, mode, offset) === 'own', r = trimLoop(cuts, rhythm, { free, offset });
   return { rhythm: r, parts: free ? segmentsFree(cuts, r) : segmentsOf(cuts, r, { offset }) };
+}
+
+/** Which cut grid a clip is played with: what was set ('beat' or 'own'), else automatic. Automatic: the beat grid, unless the cuts do not follow it (the editors of such clips
+ *  cut to the melody, not to the beat): with at least 4 cuts and fewer than 60 % of them on the beat, every cut is kept where it is ('own'). */
+export function cutModeOf(cuts, rhythm, mode, offset = 0) {
+  if (mode === 'beat' || mode === 'own') return mode;
+  const n = (cuts || []).length;
+  return n >= 4 && onBeatCount(cuts, rhythm, undefined, offset) < 0.6 * n ? 'own' : 'beat';
+}
+
+/** The rhythm the cuts have of their own, melody or not: the period (ms) at which they repeat best, and how well (0..1, 1 = every cut at the same place of the period).
+ *  Needs 5 cuts. @returns {period, fit, phase} or null */
+export function cutRhythm(cuts) {
+  const t = (cuts || []).map((c) => c.t).sort((a, b) => a - b); if (t.length < 5) return null;
+  const gaps = t.slice(1).map((x, i) => x - t[i]).sort((a, b) => a - b), mid = gaps[gaps.length >> 1];     // a period of half the usual gap would fit just as well: look around the usual gap
+  const min = Math.max(250, Math.round(mid * 0.75)), max = Math.min(4000, Math.round(mid * 1.6));
+  const R = (p) => { let x = 0, y = 0; for (const v of t) { const a = (2 * Math.PI * v) / p; x += Math.cos(a); y += Math.sin(a); } return { r: Math.hypot(x, y) / t.length, a: Math.atan2(y, x) }; };
+  let best = null; for (let p = min; p <= max; p += 2) { const q = R(p); if (!best || q.r > best.r + 1e-9) best = { period: p, ...q }; }
+  // the shortest period that is nearly as good (a period of 800 is also one of 1600: the cuts are every 800)
+  for (let p = min; p < best.period - 4; p += 2) { const q = R(p); if (q.r >= best.r - 0.012) { best = { period: p, ...q }; break; } }
+  return { period: best.period, fit: Math.round(best.r * 100) / 100, phase: Math.round(((((best.a / (2 * Math.PI)) % 1) + 1) % 1) * best.period) };
 }
 
 /** how many of the cuts sit on the beat grid (within a sixth of a beat) */
