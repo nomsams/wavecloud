@@ -369,6 +369,33 @@
    "cutX": 5,
    "cutIso": true
   },
+  "baggyhospitablecoyote.mp4": {
+   "content": "nssfw",
+   "active": 0,
+   "rhythms": [],
+   "cuts": [
+    {
+     "t": 1867,
+     "v": 37.12
+    },
+    {
+     "t": 2267,
+     "v": 34.4
+    },
+    {
+     "t": 6267,
+     "v": 33.2
+    },
+    {
+     "t": 6833,
+     "v": 30.96
+    },
+    {
+     "t": 7500,
+     "v": 33.85
+    }
+   ]
+  },
   "boringzanysolitaire.mp4": {
    "content": "nssfw",
    "active": 0,

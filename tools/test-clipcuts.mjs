@@ -127,7 +127,8 @@ const file = new URL('../clips/clips.full.json', import.meta.url);
 if (existsSync(file)) {
   const db = JSON.parse(readFileSync(file, 'utf8')).clips; let multi = 0, parts = 0;
   for (const c of Object.values(db)) {
-    const rr = c.rhythms[c.active], cs = findCuts(c.picture.times, c.picture.motion), sg = segmentsOf(cs, rr);
+    const rr = c.rhythms[c.active || 0]; if (!rr) continue;                                  // a clip whose rhythm was deleted in the lab
+    const cs = findCuts(c.picture.times, c.picture.motion), sg = segmentsOf(cs, rr);
     if (!sg.segments.every((s) => s.beats >= 1 && s.to > s.from)) check('real parts valid', false, c.file);
     if (sg.segments.length > 1) { multi++; parts += sg.segments.length; }
   }
