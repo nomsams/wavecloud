@@ -1,0 +1,80 @@
+// The cut fly: a small spiking net that watches how much a clip's picture changes from one picture to the next and says where the cuts are.
+// Same family as the beat fly (fly/net.js): leaky neurons that spike, delays, a loop, adaptation-free and tiny. What it sees per picture:
+// how big the jump is against the clip's own pace and against its neighbourhood (so a cut inside fast movement counts, a calm clip's small
+// cuts count), how sharp it is against the pictures before and after, and how long a picture is. What it says: how likely a cut is here (0..1).
+// Weights come from fly/cut.json (made by train/cutfly.mjs). Pure functions, no page: tools/test-cutfly.mjs tests them.
+export const FEATS = 5, DELAYS = [0, 1, 2, 3], THETA = 0.5, SLOPE = 6;
+const sigmoid = (x) => 1 / (1 + Math.exp(-x));
+const median = (a) => { const s = Float64Array.from(a).sort(); return s.length ? s[s.length >> 1] : 0; };
+
+/** the inputs of every picture of a clip: motion (mean grey step to the picture before, one per picture), step (ms between pictures) -> Float32Array(n * FEATS) */
+export function features(motion, step = 40, reach = 12) {
+  const n = motion.length, out = new Float32Array(n * FEATS), m = median(motion) + 0.5;
+  for (let i = 0; i < n; i++) {
+    const v = motion[i], lo = Math.max(0, i - reach), hi = Math.min(n, i + reach + 1), lm = median(motion.slice(lo, hi)) + 0.5;
+    const prev = i > 0 ? motion[i - 1] : v, next = i < n - 1 ? motion[i + 1] : v;
+    const at = i * FEATS;
+    out[at] = Math.log1p(v / m) / 3;                                              // against the pace of the whole clip
+    out[at + 1] = Math.log1p(v / lm) / 3;                                         // against the half second around it
+    out[at + 2] = Math.log1p(v / 10) / 2.5;                                       // how big in itself
+    out[at + 3] = Math.max(-1.5, Math.min(2.5, Math.log((v + 1) / (Math.max(prev, next) + 1)) / 1.5));   // how sharp: a cut is alone, movement is not
+    out[at + 4] = step / 80;
+  }
+  return out;
+}
+
+/** the net, one picture at a time. weights: { WA [A][F], bA, aA, WU [D][W][A], bW, aW, loop [W][W], oW [W], oA [A], bo } as flat arrays (the shapes in info) */
+export function makeEye({ info, weights }) {
+  const { A, W } = info, w = (k) => Float64Array.from(weights[k].data);
+  const WA = w('WA'), bA = w('bA'), aA = w('aA').map(sigmoid), WU = w('WU'), bW = w('bW'), aW = w('aW').map(sigmoid), loop = w('loop'), oW = w('oW'), oA = w('oA'), bo = w('bo')[0];
+  const vA = new Float64Array(A), sA = Array.from({ length: DELAYS.length }, () => new Float64Array(A)), vW = new Float64Array(W), sW = new Float64Array(W), sWprev = new Float64Array(W);
+  return {
+    A, W,
+    reset() { vA.fill(0); vW.fill(0); sW.fill(0); for (const s of sA) s.fill(0); },
+    /** @param u FEATS inputs of one picture  @returns how likely a cut is here, 0 to 1 */
+    step(u) {
+      const last = sA[DELAYS.length - 1]; sA.pop(); sA.unshift(last);               // sA[d] = the spikes d pictures ago (sA[0] is written now)
+      const now = sA[0];
+      for (let a = 0; a < A; a++) {
+        let I = bA[a]; for (let f = 0; f < FEATS; f++) I += WA[a * FEATS + f] * u[f];
+        const reset = sA[1] ? sA[1][a] : 0;
+        vA[a] = aA[a] * vA[a] * (1 - reset) + (1 - aA[a]) * I; now[a] = vA[a] > THETA ? 1 : 0;
+      }
+      sWprev.set(sW);
+      let z = bo;
+      for (let k = 0; k < W; k++) {
+        let I = bW[k];
+        for (let d = 0; d < DELAYS.length; d++) { const s = sA[DELAYS[d]], at = (d * W + k) * A; for (let a = 0; a < A; a++) if (s[a]) I += WU[at + a]; }
+        for (let m = 0; m < W; m++) if (sWprev[m]) I += loop[k * W + m];
+        vW[k] = aW[k] * vW[k] * (1 - sWprev[k]) + (1 - aW[k]) * I; sW[k] = vW[k] > THETA ? 1 : 0;
+        if (sW[k]) z += oW[k];
+      }
+      for (let a = 0; a < A; a++) if (now[a]) z += oA[a];
+      return sigmoid(z);
+    },
+  };
+}
+
+/** how likely a cut is at every picture of a clip */
+export function cutCurve(eye, motion, step) {
+  const u = features(motion, step), n = motion.length, p = new Float64Array(n); eye.reset();
+  for (let i = 0; i < n; i++) p[i] = eye.step(u.subarray(i * FEATS, (i + 1) * FEATS));
+  return p;
+}
+
+/** the pictures where the curve peaks above `level`; two peaks closer than `gap` pictures: the higher one */
+export function pickPeaks(p, level = 0.5, gap = 2) {
+  const out = [];
+  for (let i = 1; i < p.length - 1; i++) {
+    if (!(p[i] >= level && p[i] >= p[i - 1] && p[i] > p[i + 1])) continue;
+    const last = out[out.length - 1];
+    if (last != null && i - last < gap) { if (p[i] > p[last]) out[out.length - 1] = i; } else out.push(i);
+  }
+  return out;
+}
+
+/** the cuts of a clip (the fly's own level is info.level; a higher one finds fewer, a lower one more). @returns [{ t (ms), v (the jump), p }] */
+export function flyCuts(eye, times, motion, step, level = 0.5, gap = 2) {
+  const p = cutCurve(eye, motion, step);
+  return pickPeaks(p, level, gap).map((i) => ({ t: times[i], v: motion[i], p: Math.round(p[i] * 1000) / 1000 }));
+}

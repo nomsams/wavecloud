@@ -1,0 +1,77 @@
+// node tools/test-cutfly.mjs - the cut fly (fly/eye.js) and its learning (train/snn.mjs, train/cutfly.mjs)
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { FEATS, features, makeEye, cutCurve, pickPeaks, flyCuts } from '../fly/eye.js';
+import { init, zeros, forward, backward } from '../train/snn.mjs';
+import { rng, loadClips, match, score } from '../train/cutfly.mjs';
+import * as clipcuts from '../js/clipcuts.js';
+const awaitable = clipcuts;
+
+let ran = 0;
+const test = async (name, fn) => { await fn(); ran++; console.log('ok  ', name); };
+const jsonOf = (P, A, W) => ({ info: { A, W }, weights: Object.fromEntries(Object.entries(P).map(([k, v]) => [k, { data: Array.from(v) }])) });
+
+await test('learning: the gradient of every weight matches a numerical one (smooth spikes)', () => {
+  const rand = rng(7), A = 6, W = 5, n = 40, P = init(A, W, rand);
+  const u = new Float32Array(n * FEATS).map(() => rand() * 1.4 - 0.2), y = new Float64Array(n).map((_, i) => (i % 9 === 4 ? 1 : 0)), wt = new Float64Array(n).map(() => 0.5 + rand());
+  P.bo[0] = -0.5;
+  const lossOf = () => { const F = forward(P, A, W, u, n, true); let l = 0; for (let t = 0; t < n; t++) l += wt[t] * -(y[t] * Math.log(F.p[t] + 1e-9) + (1 - y[t]) * Math.log(1 - F.p[t] + 1e-9)); return l; };
+  const G = zeros(A, W); backward(P, G, A, W, u, n, forward(P, A, W, u, n, true), y, wt);
+  let worst = 0, big = 0;
+  for (const k of Object.keys(P)) for (let i = 0; i < P[k].length; i++) {
+    const keep = P[k][i], h = 1e-5; P[k][i] = keep + h; const a = lossOf(); P[k][i] = keep - h; const b = lossOf(); P[k][i] = keep;
+    const num = (a - b) / (2 * h); if (Math.abs(num) < 1e-6) continue; big++;
+    worst = Math.max(worst, Math.abs(num - G[k][i]) / (Math.abs(num) + Math.abs(G[k][i])));
+  }
+  assert.ok(big > 100, 'too few gradients to check: ' + big); assert.ok(worst < 5e-3, 'worst relative error ' + worst);
+});
+
+await test('the fly in the page (fly/eye.js) gives the curve the learning code gave (hard spikes)', () => {
+  const rand = rng(3), A = 8, W = 6, n = 300, P = init(A, W, rand);
+  for (let i = 0; i < P.WA.length; i++) P.WA[i] *= 2;                                     // so that something spikes
+  P.bA.fill(0.45); P.bW.fill(0.15); for (let i = 0; i < P.oW.length; i++) P.oW[i] *= 4; for (let i = 0; i < P.oA.length; i++) P.oA[i] *= 4;
+  const motion = Float64Array.from({ length: n }, (_, i) => 3 + 2 * rand() + (i % 37 === 20 ? 50 : 0)), u = features(motion, 40);
+  const a = forward(P, A, W, u, n).p, b = cutCurve(makeEye(jsonOf(P, A, W)), motion, 40);
+  let worst = 0; for (let i = 0; i < n; i++) worst = Math.max(worst, Math.abs(a[i] - b[i]));
+  assert.ok(worst < 1e-9, 'differ by ' + worst);
+  assert.ok(new Set(Array.from(a, (x) => x.toFixed(6))).size > 5, 'the net did nothing');
+});
+
+await test('features: finite, FEATS per picture, and a lone jump is sharper than the same jump inside movement', () => {
+  const calm = Float64Array.from({ length: 60 }, (_, i) => (i === 30 ? 40 : 3)), busy = Float64Array.from({ length: 60 }, (_, i) => (i === 30 ? 40 : 35));
+  const a = features(calm, 40), b = features(busy, 40);
+  assert.equal(a.length, 60 * FEATS); assert.ok(a.every(Number.isFinite) && b.every(Number.isFinite));
+  assert.ok(a[30 * FEATS + 3] > b[30 * FEATS + 3] + 0.5); assert.ok(a[30 * FEATS] > b[30 * FEATS]);
+});
+
+await test('peaks: above the level, local maxima only, two close ones give the higher', () => {
+  const p = Float64Array.from([0, .1, .9, .2, 0, 0, .6, .7, 0, 0, .3, 0, .95, 0]);
+  assert.deepEqual(pickPeaks(p, 0.5), [2, 7, 12]); assert.deepEqual(pickPeaks(p, 0.5, 1), [2, 7, 12]); assert.deepEqual(pickPeaks(p, 0.2), [2, 7, 10, 12]);
+});
+
+await test('matching: one picture of slack, each cut found once', () => {
+  assert.deepEqual(match([10, 20, 31], [10, 21, 40]), { tp: 3 - 1, fp: 1, fn: 1 });
+  assert.deepEqual(match([10, 11], [10]), { tp: 1, fp: 1, fn: 0 }); assert.ok(Math.abs(score({ tp: 8, fp: 2, fn: 2 }).f - 0.8) < 1e-9);
+});
+
+const shipped = new URL('../fly/cut.json', import.meta.url);
+if (fs.existsSync(shipped)) {
+  const J = JSON.parse(fs.readFileSync(shipped, 'utf8'));
+  await test('the trained fly (fly/cut.json): finds three lone cuts in calm footage and none in calm footage without them', () => {
+    const rand = rng(11), n = 400, calm = Float64Array.from({ length: n }, () => 2 + 3 * rand()), cut = Float64Array.from(calm); for (const i of [90, 200, 310]) cut[i] = 45 + 10 * rand();
+    const eye = makeEye(J), times = Array.from(cut, (_, i) => i * 40), found = flyCuts(eye, times, cut, 40, J.info.level).map((c) => c.t / 40);
+    assert.deepEqual(found.filter((i) => [90, 200, 310].some((c) => Math.abs(c - i) <= 1)).length, 3, 'found ' + found);
+    assert.equal(flyCuts(eye, times, calm, 40, J.info.level).length, 0);
+  });
+  await test('the trained fly: on the clips it learnt from it is at least as good as the cut finder as it was', () => {
+    const clips = loadClips(); if (!clips.length) return;
+    const { findCuts } = awaitable; let fly = { tp: 0, fp: 0, fn: 0 }, old = { tp: 0, fp: 0, fn: 0 };
+    const eye = makeEye(J), add = (a, b) => ({ tp: a.tp + b.tp, fp: a.fp + b.fp, fn: a.fn + b.fn });
+    for (const c of clips) {
+      const truth = []; for (let i = 0; i < c.n; i++) if (c.y[i]) truth.push(i);
+      fly = add(fly, match(pickPeaks(cutCurve(eye, c.m, c.step), J.info.level), truth)); old = add(old, match(findCuts(c.t, c.m).map((x) => c.t.indexOf(x.t)), truth));
+    }
+    assert.ok(score(fly).f >= score(old).f, `fly ${score(fly).f} < ${score(old).f}`);
+  });
+}
+console.log(`${ran} checks passed`);

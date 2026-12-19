@@ -39,7 +39,7 @@
   #transport { flex: none; display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
   #ctl { overflow: auto; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding-right: 4px; }
   .box { background: var(--card); border-radius: 9px; padding: 6px 9px; } .box h2 { font-size: 10.5px; margin: 0 0 4px; color: var(--dim); text-transform: uppercase; letter-spacing: .06em; font-weight: 600; }
-  .row { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; } .row + .row { margin-top: 5px; }
+  .row { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; } .row + .row { margin-top: 5px; } .row[hidden] { display: none; }
   button { background: #2a2a31; color: var(--txt); border: 1px solid var(--line); border-radius: 7px; padding: 3px 8px; font: inherit; cursor: pointer; }
   button:hover { background: #34343c; } button.on { background: var(--acc); border-color: var(--acc); } button.go { background: var(--acc); border-color: var(--acc); font-weight: 700; } button:disabled { opacity: .4; cursor: default; }
   input[type=number], input[type=text], select { background: #222; color: var(--txt); border: 1px solid var(--line); border-radius: 6px; padding: 3px 5px; font: inherit; }
@@ -112,6 +112,7 @@
       </div>
       <div class="box"><h2>Cuts <span class="stat" id="cutinfo"></span></h2>
         <div class="row"><label title="Orange line on the timeline: how much neighbouring pictures differ. A cut is a peak above this level.">cut where pictures differ by more than <input id="cutX" type="range" min="4" max="120" step="1" value="25" style="width:110px"> <b id="cutXv">25</b></label><label title="A cut must stand out from the pictures next to it (fast movement does not)"><input id="cutIso" type="checkbox" checked> not fast movement</label><button id="findCuts" title="Find the cuts again with this level (cuts you set by hand stay)">Find cuts</button></div>
+        <div class="row" id="flyRow" hidden><button id="flyCuts" class="go" title="The cut fly (fly/cut.json) looks at how the picture changes and says where the cuts are: in fast movement too, and with the pace of this clip in mind. Cuts you set by hand stay, cuts you ignored stay out.">Fly finds cuts</button><label title="Pink line on the timeline: how sure the fly is that there is a cut here. A cut is a peak above this level: lower finds more, higher fewer.">fly: cut where it is more than <input id="flyLevel" type="range" min="5" max="95" step="1" value="50" style="width:110px"> <b id="flyLevelV">50</b> %</label><span class="stat" id="flyInfo"></span></div>
         <div class="row"><label title="The editors of these clips cut a little AFTER the kick. Tell where: parts then start at the cut, which sits this many ms after a beat"><span>cuts sit</span> <input id="cutOff" type="number" step="5" placeholder="0" style="width:58px"> ms after the beat</label><button id="cutMeasure" title="Measure it from the cuts you have">Measure</button><button id="snapCuts" title="Move every cut to the exact frame change: between the last picture of the old shot and the first of the new one">Snap to frame change</button></div>
         <div class="row"><label title="Beat grid: only cuts that sit on the beat make parts. Their own cut grid: every cut is kept where it is, on the beat or not">parts follow <select id="cutMode"><option value="beat">the beat grid</option><option value="own">their own cut grid</option></select></label></div>
       </div>
@@ -152,6 +153,7 @@
 <script type="module">
 import { analyseClip, edgesOf, openVideo, pictureAt } from '../js/clipscan.js';
 import { fitLoop, canSlow } from '../js/clipmix.js';
+import { makeEye, cutCurve, pickPeaks } from '../fly/eye.js';
 import { clipId } from '../js/clipid.js';
 import { shiftStart, stretch, spacing, addTap, wholeLoop, completeRhythm, makeRhythm, niceBpm, hitTimes, loopBeats, gridFromBeats } from '../js/clipgrid.js';
 import { joinScore, loopScore, lumaOf } from '../js/clipstyle.js';
@@ -269,6 +271,7 @@ function open(file) {
 function previewCuts() {
   const c = rec(); if (!c) return; $('cutXv').textContent = cutX();
   $('cutinfo').textContent = c.picture.motion ? `${findCuts(c.picture.times, c.picture.motion, cutOpts()).length} at this level, ${(c.picture.cuts || []).length} now` : 'no movement data: scan this clip';
+  if (typeof eye !== 'undefined' && eye) { $('flyLevelV').textContent = Math.round(flyLevel() * 100); $('flyInfo').textContent = c.picture.motion ? `${flyPicks(c).length} found by the fly` : ''; }
   if (typeof draw === 'function') draw();
 }
 function show() {
@@ -287,7 +290,7 @@ function show() {
   $('facts1').textContent = `${c.rhythms.length} · ${r ? r.source : ''}`;
   $('facts').innerHTML = `${(c.duration / 1000).toFixed(1)} s · ${c.w}×${c.h} · pace ${f(c.pace)} · loops on itself ${Math.round(loopScore(c) * 100)} %<br>hue ${f(c.look.hue)} sat ${f(c.look.sat)} bright ${f(c.look.val)} contrast ${f(c.look.contrast)}<br>reveal ${f(c.style.reveal)} · scratch ${f(c.style.scratch)} · cuts ${c.style.cuts.length} · black ${Math.round(c.style.blackFraction * 100)} %<br>sound: ${c.sound.music ? 'music, ' + c.sound.beats.length + ' beats' + (c.sound.grid ? ' (' + Math.round(bpmOf(c.sound.grid.period)) + ' BPM)' : '') : c.sound.has ? 'no clear beat' : 'none'} · picture grid: ${c.picture.grid ? Math.round(bpmOf(c.picture.grid.period)) + ' BPM' : 'none'}<br>${partsText(c, r)}`;
   $('checked').classList.toggle('on', !!c.checked); $('chk').textContent = `${Object.values(db.clips).filter((x) => x.checked).length} / ${files.length} checked`;
-  updateHist(); $('cutOff').value = c.cutOffset ?? ''; $('slow').value = c.slow ? '1' : ''; paintSlow(); $('cutMode').value = c.cutMode || 'beat'; $('cutX').value = c.picture.cutX ?? 25; $('cutIso').checked = c.picture.cutIso !== false; previewCuts();
+  updateHist(); $('cutOff').value = c.cutOffset ?? ''; $('slow').value = c.slow ? '1' : ''; paintSlow(); $('cutMode').value = c.cutMode || 'beat'; $('cutX').value = c.picture.cutX ?? 25; $('cutIso').checked = c.picture.cutIso !== false; $('flyLevel').value = Math.round((c.picture.flyLevel ?? flyBase) * 100); previewCuts();
   tapInfo(); draw();
 }
 function partsOf(c, r) { return r ? partsFor(c.picture.cuts || [], r, c.cutMode, c.cutOffset || 0).parts : null; }
@@ -333,12 +336,24 @@ function ruler(H) {
   for (let t = Math.ceil(view.a / step) * step; t < view.b; t += step) { const x = Math.round(xOf(t)) + 0.5; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); g.fillText(`${+(t / 1000).toFixed(3)}s`, x + 3, 11 * devicePixelRatio); }
 }
 const cutX = () => Number($('cutX').value), cutOpts = () => ({ threshold: cutX(), iso: $('cutIso').checked ? 2.5 : 1 });
+// the cut fly: its curve (how sure it is of a cut at each picture) is drawn under the movement, and its peaks above the level are the cuts it finds
+let eye = null, flyBase = 0.5, flyMemo = null;
+try { const r = await fetch('../fly/cut.json', { cache: 'no-cache' }); if (r.ok) { const j = await r.json(); eye = makeEye(j); flyBase = j.info.level ?? 0.5; $('flyRow').hidden = false; } } catch { /* no fly yet */ }
+const flyLevel = () => Number($('flyLevel').value) / 100;
+const flyCurve = (c) => { if (!eye || !c.picture.motion?.length) return null; if (flyMemo?.m !== c.picture.motion) flyMemo = { m: c.picture.motion, p: cutCurve(eye, c.picture.motion, c.picture.step) }; return flyMemo.p; };
+const flyPicks = (c) => { const p = flyCurve(c); return p ? pickPeaks(p, flyLevel()).map((i) => ({ t: c.picture.times[i], v: c.picture.motion[i] })) : []; };
 function motionCurve(c, H, T) {
   const m = c.picture.motion; if (!m?.length) return;
   const mx = Math.max(60, ...m), y = (v) => H - (v / mx) * (H - T) * 0.9 - 2;
   g.strokeStyle = 'rgba(255,170,60,.85)'; g.lineWidth = Math.max(1, devicePixelRatio); g.beginPath();
   c.picture.times.forEach((t, i) => { const X = xOf(t); i ? g.lineTo(X, y(m[i])) : g.moveTo(X, y(m[i])); }); g.stroke();
   g.setLineDash([6 * devicePixelRatio, 4 * devicePixelRatio]); g.strokeStyle = 'rgba(255,170,60,.9)'; g.beginPath(); g.moveTo(0, y(cutX())); g.lineTo(line.width, y(cutX())); g.stroke(); g.setLineDash([]);
+  const fp = flyCurve(c);
+  if (fp) {                                                                            // the fly's curve, 0 to 1, and its level
+    const fy = (p) => H - p * (H - T) * 0.9 - 2; g.strokeStyle = 'rgba(255,90,200,.9)'; g.lineWidth = Math.max(1, devicePixelRatio); g.beginPath();
+    c.picture.times.forEach((t, i) => { const X = xOf(t); i ? g.lineTo(X, fy(fp[i])) : g.moveTo(X, fy(fp[i])); }); g.stroke();
+    g.setLineDash([2 * devicePixelRatio, 4 * devicePixelRatio]); g.beginPath(); g.moveTo(0, fy(flyLevel())); g.lineTo(line.width, fy(flyLevel())); g.stroke(); g.setLineDash([]);
+  }
 }
 function pill(x, y, h, fill, hot) {
   const w = 14 * devicePixelRatio; g.fillStyle = fill; g.beginPath(); if (g.roundRect) g.roundRect(x - w / 2, y, w, h, w * 0.35); else g.rect(x - w / 2, y, w, h); g.fill();
@@ -639,6 +654,14 @@ $('findCuts').onclick = async () => {
   const auto = findCuts(c.picture.times, c.picture.motion, cutOpts()).map((k) => ({ t: Math.round(k.t), v: Math.round(k.v * 100) / 100 })).filter((k) => !hand.some((h) => Math.abs(h.t - k.t) < 100) && !ign.some((t) => Math.abs(t - k.t) < 60));
   msg('Looking at the frames around each cut…'); const moved = await refineCuts(auto);
   c.picture.cuts = [...auto, ...hand].sort((a, b) => a.t - b.t); c.picture.cutX = cutX(); c.picture.cutIso = $('cutIso').checked; c.edited = true; remember(); show(); msg(`${auto.length} cuts found (${moved} moved to the frame change), ${hand.length} of yours kept`);
+};
+$('flyLevel').oninput = previewCuts;
+$('flyCuts').onclick = async () => {
+  const c = rec(); if (!c?.picture.motion || !eye) { msg('No movement data: scan this clip first'); return; } checkpoint();
+  const hand = (c.picture.cuts || []).filter((k) => k.hand), ign = c.picture.cutsIgnored || [];
+  const auto = flyPicks(c).map((k) => ({ t: Math.round(k.t), v: Math.round(k.v * 100) / 100 })).filter((k) => !hand.some((h) => Math.abs(h.t - k.t) < 100) && !ign.some((t) => Math.abs(t - k.t) < 60));
+  msg('Looking at the frames around each cut…'); const moved = await refineCuts(auto);
+  c.picture.cuts = [...auto, ...hand].sort((a, b) => a.t - b.t); c.picture.flyLevel = flyLevel(); c.edited = true; remember(); show(); msg(`${auto.length} cuts found by the fly (${moved} moved to the frame change), ${hand.length} of yours kept`);
 };
 $('cutOff').onchange = () => { checkpoint(); const v = Math.round(Number($('cutOff').value)), c = rec(); if (v) c.cutOffset = v; else delete c.cutOffset; c.edited = true; remember(); show(); };
 $('cutMeasure').onclick = () => {
