@@ -1,5 +1,5 @@
 // Tests of js/clipcuts.js: finding cuts, parts on the grid, orders. Run: node tools/test-clipcuts.mjs
-import { segmentsFree, partsFor, onBeatCount, trimLoop, findCuts, segmentsOf, orderCount, arrangement, rankOfPass, strideFor, clipTimeIn, freshFor, NOVELTY_SEC } from '../js/clipcuts.js';
+import { cutPhase, segmentsFree, partsFor, onBeatCount, trimLoop, findCuts, segmentsOf, orderCount, arrangement, rankOfPass, strideFor, clipTimeIn, freshFor, NOVELTY_SEC } from '../js/clipcuts.js';
 import { readFileSync, existsSync } from 'node:fs';
 
 let ok = 0;
@@ -103,6 +103,20 @@ check('partsFor own / beat', pf.parts.segments.length === 4 && pb.parts.segments
 check('own grid trims the loop to a cut near the end', partsFor([{ t: 15180, v: 70 }], rf, 'own').rhythm.out === 15180 && partsFor([{ t: 15180, v: 70 }], rf, 'beat').rhythm.out === 16000);
 check('on the beat count', onBeatCount([{ t: 1010 }, { t: 1260 }, { t: 3000 }], rf) === 2);
 
+// cuts that sit a little after the kick (the editors of these clips do that): an offset moves the grid the cuts are measured against
+const ro = { in: 0, out: 16000, grid: { start: 0, period: 500, every: 1 }, source: 'audio' };
+const late = [{ t: 2070, v: 50 }, { t: 6070, v: 50 }, { t: 10070, v: 50 }];                 // 70 ms after beats 4, 12, 20
+check('late cuts are off the beat grid (0.14 beat is outside 0.15? no: just inside) with no offset', segmentsOf(late, ro).segments.length === 4);
+const late2 = late.map((c) => ({ ...c, t: c.t + 40 }));                                      // 110 ms after = 0.22 beat: too far
+check('cuts 0.22 beat late are ignored without an offset', segmentsOf(late2, ro).segments.length === 1);
+const so = segmentsOf(late2, ro, { offset: 110 });
+check('with the offset they are parts, and the parts start exactly at the cut', so.segments.length === 4 && so.segments[1].from === 2110 && so.segments[2].from === 6110 && so.segments[3].from === 10110, JSON.stringify(so.segments.map((s) => s.from)));
+check('the lengths are whole beats', so.segments.every((s) => Number.isInteger(s.beats)) && so.total === 32);
+check('onBeatCount with the offset', onBeatCount(late2, ro) === 0 && onBeatCount(late2, ro, 0.17, 110) === 3);
+check('cutPhase finds the offset', cutPhase(late2, ro).offset === 110 && cutPhase(late2, ro).spread === 0);
+check('cutPhase: before the beat is negative', cutPhase([{ t: 1920 }, { t: 3925 }, { t: 5915 }], ro).offset < 0);
+check('cutPhase of nothing', cutPhase([], ro).n === 0);
+check('trimLoop with the offset moves the end to the cut', trimLoop([{ t: 15110, v: 70 }], ro, { offset: 110 }).out === 15110 && trimLoop([{ t: 15110, v: 70 }], ro).out === 16000);
 // the 47 seconds
 check('novelty number', NOVELTY_SEC === 47);
 check('6 parts of an 8 s loop are fresh for long', freshFor(6, 8).enough && freshFor(6, 8).orders === 720);

@@ -439,18 +439,18 @@ export class GifDancer {
   trimmed(item, r) {
     const cuts = item.clip?.picture?.cuts;
     if (!cuts?.length) return r;
-    const own = item.clip.cutMode === 'own', key = `${r.in}|${r.out}|${r.grid.start}|${r.grid.period}|${r.grid.every}|${r.anchors?.length || 0}|${cuts.length}|${cuts.reduce((s, c) => s + c.t, 0)}|${own}`;
+    const own = item.clip.cutMode === 'own', off = item.clip.cutOffset || 0, key = `${r.in}|${r.out}|${r.grid.start}|${r.grid.period}|${r.grid.every}|${r.anchors?.length || 0}|${cuts.length}|${cuts.reduce((s, c) => s + c.t, 0)}|${own}|${off}`;
     let e = this.trimCache.get(item.id);
-    if (!e || e.key !== key) { e = { key, val: trimLoop(cuts, r, { free: own }) }; this.trimCache.set(item.id, e); }
+    if (!e || e.key !== key) { e = { key, val: trimLoop(cuts, r, { free: own, offset: off }) }; this.trimCache.set(item.id, e); }
     return e.val;
   }
   /** the parts a clip is made of (cut on the beat grid), or null when it is one piece */
   partsOf(item, r) {
     const c = item.clip;
     if (!c?.picture?.cuts?.length || Prefs.get('gifShuffle') === false) return null;
-    const own = c.cutMode === 'own', key = `${r.in}|${r.out}|${r.grid.start}|${r.grid.period}|${r.grid.every}|${r.anchors?.length || 0}|${c.picture.cuts.length}|${c.picture.cuts.reduce((s, k) => s + k.t, 0)}|${own}`;
+    const own = c.cutMode === 'own', off = c.cutOffset || 0, key = `${r.in}|${r.out}|${r.grid.start}|${r.grid.period}|${r.grid.every}|${r.anchors?.length || 0}|${c.picture.cuts.length}|${c.picture.cuts.reduce((s, k) => s + k.t, 0)}|${own}|${off}`;
     let e = this.partsCache.get(item.id);
-    if (!e || e.key !== key) { e = { key, val: own ? segmentsFree(c.picture.cuts, r) : segmentsOf(c.picture.cuts, r) }; this.partsCache.set(item.id, e); }
+    if (!e || e.key !== key) { e = { key, val: own ? segmentsFree(c.picture.cuts, r) : segmentsOf(c.picture.cuts, r, { offset: off }) }; this.partsCache.set(item.id, e); }
     return e.val.segments.length > 1 ? e.val : null;
   }
   poseRhythm(item, gif, r0, at) {
