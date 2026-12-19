@@ -2,15 +2,19 @@
 // Trains the cut fly (fly/eye.js) on the cuts you set in the clip lab, and measures it on clips it has not seen.
 //   node train/cutfly.mjs --cv                    5 folds, clips left out: how good it is on clips it never saw (and the cut finder it has to beat)
 //   node train/cutfly.mjs --final                 trains on all the clips and writes fly/cut.json
+//   --extra            also feeds it the colour change, the change in one part of the screen and the grey histogram of every picture (node tools/picfeat.mjs makes them from the
+//                      small copies; clips/local/picfeat.json). Only the clips whose pictures it could pair with the lab's are used, for the fly and for the cut finder alike.
+//   --paired           the same clips as --extra but with the grey movement only (the fair baseline for it)
 //   options: --epochs=120 --A=20 --W=16 --aug=40 (made-up clips per epoch, spliced from the real ones) --seed=1 --lr=0.004
 // Reads clips/clips.full.json (the clips by id: motion of every picture, the cuts you set). No video, no name.
 import fs from 'node:fs';
-import { FEATS, features, makeEye, cutCurve, pickPeaks } from '../fly/eye.js';
+import { FEATS, setFeats, featsFor, features, makeEye, cutCurve, pickPeaks } from '../fly/eye.js';
 import { findCuts } from '../js/clipcuts.js';
 import { init, zeros, forward, backward, adam } from './snn.mjs';
 
 const arg = (k, d) => { const a = process.argv.find((x) => x.startsWith('--' + k + '=')); return a ? Number(a.split('=')[1]) : d; };
 const flag = (k) => process.argv.includes('--' + k);
+const XTRA = flag('extra'), PAIRED = flag('paired'), XN = ['chroma', 'block', 'hist'];
 const EPOCHS = arg('epochs', 120), A = arg('A', 20), W = arg('W', 16), AUG = arg('aug', 40), SEED = arg('seed', 1), LR = arg('lr', 0.004), POS = arg('pos', 6), DECAY = arg('decay', 1e-4);
 
 export function rng(seed) { let s = seed >>> 0 || 1; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
@@ -26,10 +30,16 @@ export function loadClips(file = new URL('../clips/clips.full.json', import.meta
       let pk = best; for (let i = Math.max(1, best - 2); i <= Math.min(n - 2, best + 2); i++) if (m[i] > m[pk]) pk = i;
       y[pk] = 1;
     }
-    out.push({ id, step: p.step, t, m, y, n, tuned: !!((p.cuts || []).some((k) => k.hand) || p.cutX != null) });
+    let x = null;
+    if (XTRA || PAIRED) {                                                                  // --paired: the same clips as --extra, without the extra inputs (to compare the two fairly)
+      const f = picfeat()[id]; if (!f || f.r < 0.95 || f.motion.length !== n) continue;
+      if (XTRA) x = XN.map((k) => Float64Array.from(f[k]));
+    }
+    out.push({ id, step: p.step, t, m, x, y, n, tuned: !!((p.cuts || []).some((k) => k.hand) || p.cutX != null) });
   }
   return out;
 }
+let pf = null; const picfeat = () => (pf ||= JSON.parse(fs.readFileSync(new URL('../clips/local/picfeat.json', import.meta.url), 'utf8')));
 const idxOf = (y) => { const r = []; for (let i = 0; i < y.length; i++) if (y[i]) r.push(i); return r; };
 
 /** Weights of the loss: a cut counts POS times; the picture next to a cut is left alone (the net may be a picture off); in a clip whose cuts you did not go over, a place
@@ -46,20 +56,21 @@ function splice(pool, rand) {
   const segs = [], jumps = [];
   for (const c of pool) {
     const cuts = idxOf(c.y); let from = 0;
-    for (const i of [...cuts, c.n]) { if (i - 2 - from >= 3) segs.push({ v: c.m.subarray(from, i - 1), step: c.step }); if (i < c.n) { jumps.push(c.m[i]); from = i + 2; } }
+    for (const i of [...cuts, c.n]) { if (i - 2 - from >= 3) segs.push({ v: c.m.subarray(from, i - 1), x: c.x && c.x.map((a) => a.subarray(from, i - 1)), step: c.step }); if (i < c.n) { jumps.push({ m: c.m[i], x: c.x && c.x.map((a) => a[i]) }); from = i + 2; } }
   }
   if (segs.length < 4 || !jumps.length) return null;
-  const target = 150 + Math.floor(rand() * 250), scale = Math.exp((rand() - 0.5) * 1.2), step = segs[Math.floor(rand() * segs.length)].step, v = [], y = [];
+  const target = 150 + Math.floor(rand() * 250), scale = Math.exp((rand() - 0.5) * 1.2), step = segs[Math.floor(rand() * segs.length)].step, v = [], y = [], xs = XTRA ? XN.map(() => []) : null;
   while (v.length < target) {
     const s = segs[Math.floor(rand() * segs.length)];
-    for (const x of s.v) { v.push(x * scale); y.push(0); }
-    v.push(jumps[Math.floor(rand() * jumps.length)] * (0.8 + rand() * 0.4)); y.push(1);
+    for (let k = 0; k < s.v.length; k++) { v.push(s.v[k] * scale); y.push(0); if (xs) xs.forEach((a, e) => a.push(s.x[e][k] * scale)); }
+    const j = jumps[Math.floor(rand() * jumps.length)], jit = 0.8 + rand() * 0.4;
+    v.push(j.m * jit); y.push(1); if (xs) xs.forEach((a, e) => a.push(j.x[e] * jit));
   }
   const m = Float64Array.from(v), t = Array.from(m, (_, i) => i * step);
-  return { id: 'made', step, t, m, y: Uint8Array.from(y), n: m.length, tuned: true };
+  return { id: 'made', step, t, m, x: xs && xs.map((a) => Float64Array.from(a)), y: Uint8Array.from(y), n: m.length, tuned: true };
 }
 
-function prepare(c) { c.u ||= features(c.m, c.step); c.wt ||= weightsOf(c); return c; }
+function prepare(c) { c.u ||= features(c.m, c.step, 12, c.x); c.wt ||= weightsOf(c); return c; }
 
 /** trains a net on `train` clips; returns the weights */
 export function train(train, rand, { epochs = EPOCHS, onEpoch } = {}) {
@@ -100,6 +111,7 @@ export const score = ({ tp, fp, fn }) => { const p = tp / Math.max(1, tp + fp), 
 const show = (name, r) => { const s = score(r); console.log(`  ${name.padEnd(34)} P ${s.p.toFixed(2)}  R ${s.r.toFixed(2)}  F1 ${s.f.toFixed(3)}   (found ${r.tp}, wrong ${r.fp}, missed ${r.fn})`); return s; };
 
 if (/[\\/]cutfly\.mjs$/.test(process.argv[1] || '')) {
+  if (XTRA) setFeats(featsFor(XN));
   const clips = loadClips(); clips.forEach(prepare);
   const total = clips.reduce((a, c) => a + idxOf(c.y).length, 0);
   console.log(`${clips.length} clips, ${clips.reduce((a, c) => a + c.n, 0)} pictures, ${total} cuts; net ${A} + ${W} neurons, ${EPOCHS} epochs, ${AUG} made-up clips per epoch`);
@@ -110,7 +122,7 @@ if (/[\\/]cutfly\.mjs$/.test(process.argv[1] || '')) {
       const tr = clips.filter((_, i) => i % K !== k), te = clips.filter((_, i) => i % K === k);
       const P = train(tr, rng(SEED * 100 + k)), eye = eyeOf(P);
       // the level is chosen on the clips it learnt from, never on the ones it is tested on
-      const curves = (set) => set.map((c) => ({ c, p: cutCurve(eye, c.m, c.step) }));
+      const curves = (set) => set.map((c) => ({ c, p: cutCurve(eye, c.m, c.step, c.x) }));
       const trc = curves(tr); let bl = 0.5, bf = -1;
       for (const L of levels) { const r = trc.reduce((a, { c, p }) => add(a, match(pickPeaks(p, L), idxOf(c.y))), { tp: 0, fp: 0, fn: 0 }); const f = score(r).f; if (f > bf) { bf = f; bl = L; } }
       for (const { c, p } of curves(te)) held.push({ c, p, level: bl });
@@ -131,7 +143,7 @@ if (/[\\/]cutfly\.mjs$/.test(process.argv[1] || '')) {
   if (flag('final')) {
     const P = train(clips, rng(SEED), { onEpoch: (e, l) => { if (e % 20 === 0) console.log(`  epoch ${e} loss ${l.toFixed(4)}`); } }), eye = eyeOf(P);
     const levels = [0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85, 0.92, 0.96]; let bl = 0.5, bf = -1;
-    for (const L of levels) { const r = clips.reduce((a, c) => add(a, match(pickPeaks(cutCurve(eye, c.m, c.step), L), idxOf(c.y))), { tp: 0, fp: 0, fn: 0 }); if (score(r).f > bf) { bf = score(r).f; bl = L; } }
+    for (const L of levels) { const r = clips.reduce((a, c) => add(a, match(pickPeaks(cutCurve(eye, c.m, c.step, c.x), L), idxOf(c.y))), { tp: 0, fp: 0, fn: 0 }); if (score(r).f > bf) { bf = score(r).f; bl = L; } }
     const out = weightsJson(P, { level: bl, trainedOn: clips.length, epochs: EPOCHS, seed: SEED });
     fs.writeFileSync(new URL('../fly/cut.json', import.meta.url), JSON.stringify(out) + '\n');
     console.log(`wrote fly/cut.json, level ${bl}, F1 on its own clips ${bf.toFixed(3)} (not a test: it learnt from them)`);
