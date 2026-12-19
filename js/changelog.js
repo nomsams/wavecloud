@@ -2,6 +2,13 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.40.2', date: '2026-12-19', title: 'Ready-made picture sheets, lighter big canvases',
+    items: [
+      'The picture sheets can be made on a computer (tools/build-sheets.mjs: one file, 17 MB for 38 clips) and put in your Dropbox: the list names the file, and the app installs the sheets from it, so a phone never has to play a clip through.',
+      'In light mode the whole-screen canvases are drawn at a pixel ratio of 1.5 at most, not 3: a phone had 1080 x 2400 pictures drawn every frame (about a quarter of the memory and work).',
+    ],
+  },
+  {
     v: '3.40.1', date: '2026-12-19', title: 'Fix: slow, and crashes with many clips',
     items: [
       'Every time a clip came in, its video was played through to make the small pictures (4 to 14 seconds of decoding each). The small pictures are now kept on the device as one picture sheet per clip: a clip loads in about a tenth of a second, no video is played while the song is on, and the clips that have no sheet are made ready in the background, one at a time (it says so under Clips from Dropbox).',

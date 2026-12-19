@@ -1,5 +1,6 @@
 // Canvas renderers: SoundCloud-style waveform bars and a log-frequency spectrogram.
 import { clamp } from './util.js';
+import { Prefs } from './store.js';
 
 let colors = { played: '#ff5500', unplayed: '#8a8f98' };
 export function readColors() {
@@ -14,7 +15,8 @@ export function readColors() {
 
 /** Size a canvas' backing store to its CSS box. Returns null if it is not laid out yet. */
 export function fit(canvas) {
-  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  // a phone has a pixel ratio of 2.75 to 3: a whole-screen canvas is then 1080 x 2400 and drawn every frame (10 MB each, and the bars, glows and the clip drawn on all of it). Light mode (the default) keeps the big ones at 1.5.
+  const big = canvas.clientWidth * canvas.clientHeight > 200000, dpr = Math.min(window.devicePixelRatio || 1, big && Prefs.get('gifLight') !== 'off' ? 1.5 : 3);
   const w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr);
   if (!w || !h) return null;
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }

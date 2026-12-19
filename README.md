@@ -400,6 +400,14 @@ about 350 to 400 KB each, 14 MB for 38 clips) with the times and the motion that
 played while the song is on. Clips that have no sheet yet are made ready in the background, one at a time, a pause between, and only while no clip is being read for the song
 (the line under *Clips from Dropbox* says "getting N clips ready to play"); only one video is played through at a time.
 
+**Ready-made sheets from your own Dropbox (nothing to play through on the phone):** `node tools/build-sheets.mjs` makes `clips/local/sheets.pack` on a computer, from the small copies and
+`clips/clips.json` (1 s a clip with ffmpeg; 38 clips = 17 MB, against 104 MB of videos). Upload that one file to your Dropbox, make a link for it, and give the link to the list:
+`node tools/dropbox-list.mjs --links=links.txt --sheets=<link of sheets.pack>`; upload the new `clips-list.json` over the old one (same name, so the link stays). From then on the app
+reads the pack named in the list, once, and installs the sheet of every clip that has none (the line under *Clips from Dropbox* says "getting the picture sheets"), before it
+would make any by playing the video. A sheet is only used when it was made for the same loop and the same file (the key holds the loop, the size of the file and light mode), so a
+clip whose rhythm you changed in the lab is read from its video again until the pack is made again. Checked against exact seeks into the videos: a picture of the sheet is the picture
+at the time it says (mean difference 5 of 255, the rest is the rounding to the nearest picture). Only the pack of your own clips goes in your own Dropbox, never in the repo.
+
 ## Your own clips from your own Dropbox (never GitHub)
 
 The clips of the clip lab are yours and stay off the repo. To have them on every device without copying files around:

@@ -37,5 +37,7 @@ if (unused.length) console.log(`Links with no clip of that name (ignored): ${unu
 if (!files.length) { console.error('Nothing to write.'); process.exit(1); }
 const out = path.join(ROOT, 'clips', 'local', LIST_NAME);
 fs.mkdirSync(path.dirname(out), { recursive: true });
-fs.writeFileSync(out, JSON.stringify({ version: 1, files }, null, 1) + '\n');
+const sheets = arg('sheets') ? parseFileLink(arg('sheets')) : null;                       // the link of sheets.pack (tools/build-sheets.mjs), uploaded to the Dropbox like the clips
+if (arg('sheets') && !sheets) { console.error('--sheets= has to be the Dropbox link of the file sheets.pack (…dropbox.com/scl/fi/…).'); process.exit(1); }
+fs.writeFileSync(out, JSON.stringify({ version: 1, ...(sheets ? { sheets } : {}), files }, null, 1) + '\n');
 console.log(`${files.length} clips, ${(files.reduce((s, f) => s + f.size, 0) / 1048576).toFixed(0)} MB -> ${out}\nUpload it to the Dropbox, make a link for it and paste that link in the app. It holds your links: keep it out of the repo (clips/local/ is ignored).`);

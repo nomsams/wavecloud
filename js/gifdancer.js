@@ -11,10 +11,10 @@ import { clipTimeAt, hitTimes, frameAtMs, clipRhythm, sameClip } from './clipgri
 import { openVideo } from './clipscan.js';
 import { fitLoop, pickNext, transitionFor, motherGroups, motherGraph, stepMother } from './clipmix.js';
 import { clipId } from './clipid.js';
-import { parseFileLink, labelOf, parseList, LIST_NAME, mb } from './dropbox.js';
+import { parseFileLink, labelOf, parseList, parseSheets, LIST_NAME, mb } from './dropbox.js';
 import { NOVELTY_SEC, cutModeOf, trimLoop, segmentsOf, segmentsFree, arrangement, rankOfPass, clipTimeIn, orderCount, phrases } from './clipcuts.js';
 import { readVideoLoop } from './clipvideo.js';
-import { openDb, sheetKey, saveSheet, loadSheet, hasSheet, dropSheet, freeFrames } from './framedb.js';
+import { openDb, sheetKey, saveSheet, loadSheet, hasSheet, dropSheet, freeFrames, parsePack, putSheet } from './framedb.js';
 import { VideoLayer } from './clipplay.js';
 import { drawBeat } from './clipbeat.js';
 import { joinScore } from './clipstyle.js';
@@ -210,12 +210,36 @@ export class GifDancer {
     const total = todo.reduce((s, f) => s + f.size, 0);
     if (!confirm(`Download ${todo.length} clips (${mb(total)}) from your Dropbox (${labelOf(link)})? They are stored on this device, once.`)) { this.fillPanel(); return; }
     if (typeof Prefs.get('clipsAuto') !== 'string') Prefs.set('clipsAuto', 'auto'); // agreed once: from now on new clips come by themselves (unless a mode was chosen in the panel)
-    await this.fetchDropbox(link, todo);
+    await this.fetchDropbox(link, todo); this.sheetsP = this.installSheets();
   }
   async dropboxList(link) {
     const res = await fetch(link, { mode: 'cors', redirect: 'follow', referrerPolicy: 'no-referrer', cache: 'no-store' });
     if (!res.ok) throw new Error(res.status);
-    return parseList(await res.json());
+    const json = await res.json();
+    this.dbx.sheetsUrl = parseSheets(json);                                                // the pack of picture sheets, if the list names one
+    return parseList(json);
+  }
+  /** The pack of picture sheets from the Dropbox (one file, made on a computer by tools/build-sheets.mjs): the clips that have no sheet here get theirs from it, so that no clip
+   *  has to be played through on this device. Light-mode sheets only (that is what the pack holds). */
+  async installSheets() {
+    const url = this.dbx.sheetsUrl;
+    if (!url || this.sheetsBusy || !this.light || Prefs.get('saveData') || navigator.onLine === false) return;
+    this.sheetsBusy = true;
+    try {
+      const want = [];
+      for (const it of this.items) if (it.kind === 'video' && it.clip && it.blob) { const r = clipRhythm(it.clip), key = sheetKey(r, it.blob.size, true); if (!(await hasSheet(it.id, key))) want.push({ it, key }); }
+      if (!want.length) return;
+      this.dbx.prep = 'getting the picture sheets'; this.dlog(`picture sheets: ${want.length} clips have none, fetching the pack…`); this.showDbx();
+      const res = await fetch(url, { mode: 'cors', redirect: 'follow', referrerPolicy: 'no-referrer' });
+      if (!res.ok) throw new Error(`Dropbox answered ${res.status}`);
+      const pack = parsePack(await res.arrayBuffer()); let n = 0;
+      for (const { it, key } of want) {
+        const id = await clipId(it.name), s = pack.sheets.find((x) => x.id === id && sheetKey({ in: x.in, out: x.out }, x.size, true) === key);
+        if (s) { await putSheet(it.id, key, s); n++; }
+      }
+      this.dlog(`picture sheets: ${n} of ${want.length} installed from the pack (${pack.sheets.length} in it)`);
+    } catch (e) { this.dlog(`picture sheets: ${e?.message || e}`); }
+    finally { this.sheetsBusy = false; this.dbx.prep = ''; this.showDbx(); }
   }
   /** one line of what the Dropbox clips are doing: kept (150 lines) and shown in the panel, so that a download that does not happen can be seen to not happen, and why */
   dlog(msg) { const d = this.dbx; d.log.push(`${new Date().toTimeString().slice(0, 8)} ${msg}`); if (d.log.length > 150) d.log.shift(); this.showDbx(); }
@@ -259,8 +283,8 @@ export class GifDancer {
       const list = await this.dropboxList(link), todo = list.filter((f) => !this.hasClip(f));
       this.dbx.total = list.length; this.dbx.here = list.length - todo.length; this.dbx.state = '';
       this.dlog(`the list has ${list.length} clips, ${this.dbx.here} are here, ${todo.length} to get (${mb(todo.reduce((s, f) => s + f.size, 0))})`);
-      if (!todo.length) return;
-      if (mode === 'auto') { if (nssfw === true) toast(`Getting the NSSFW clips from Dropbox (${mb(todo.reduce((s, f) => s + f.size, 0))}), once…`, 3600); await this.fetchDropbox(link, todo, true); }
+      if (!todo.length) { this.sheetsP = this.installSheets(); return; }
+      if (mode === 'auto') { if (nssfw === true) toast(`Getting the NSSFW clips from Dropbox (${mb(todo.reduce((s, f) => s + f.size, 0))}), once…`, 3600); await this.fetchDropbox(link, todo, true); this.sheetsP = this.installSheets(); }
       else { this.dbx.state = 'new clips wait (mode: only tell)'; this.dlog(this.dbx.state); toast(`${todo.length} new clips in your Dropbox (${mb(todo.reduce((s, f) => s + f.size, 0))}). GIF settings → Clips from Dropbox… gets them`, 5200); }
     } catch (e) { this.dbx.state = 'stopped'; this.dlog(`stopped: ${e?.message || e}`); }          // offline, or the list is not reachable now: the clips already here keep working
     finally { this.dbxBusy = false; }
@@ -590,6 +614,7 @@ export class GifDancer {
     if (this.preparing) return; this.preparing = true;
     try {
       const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      await wait(3000); await this.sheetsP;                                                // the sheets that come ready-made first: only what is still missing is played through here
       for (let guard = 0; guard < 400; guard++) {
         await wait(guard ? 1500 : 12000);
         if (document.hidden || Prefs.get('saveData')) continue;

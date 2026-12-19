@@ -32,4 +32,6 @@ export function parseList(json) {
   }
   return out.sort((a, b) => a.file.localeCompare(b.file, 'en'));
 }
+/** the link of the pack of picture sheets that the list names ("sheets": a Dropbox file link), as the address to fetch, or null */
+export function parseSheets(json) { return Array.isArray(json) ? null : parseFileLink(json?.sheets); }
 export const mb = (bytes) => (bytes / 1048576).toFixed(bytes < 10485760 ? 1 : 0) + ' MB';
