@@ -212,7 +212,7 @@ export class GifDancer {
     if (!todo.length) { toast('All the clips of the Dropbox folder are here', 2600); this.fillPanel(); return; }
     const total = todo.reduce((s, f) => s + f.size, 0);
     if (!confirm(`Download ${todo.length} clips (${mb(total)}) from your Dropbox (${labelOf(link)})? They are stored on this device, once.`)) { this.fillPanel(); return; }
-    Prefs.set('clipsAuto', true);                                                // agreed once: from now on new clips of that folder come by themselves
+    if (typeof Prefs.get('clipsAuto') !== 'string') Prefs.set('clipsAuto', 'auto'); // agreed once: from now on new clips come by themselves (unless a mode was chosen in the panel)
     await this.fetchDropbox(link, todo);
   }
   async dropboxList(link) {
@@ -231,12 +231,15 @@ export class GifDancer {
     }, 'from Dropbox', quiet);
   }
   /** Once the link is saved and the size was agreed to, every start looks at the folder's list and quietly fetches the clips that are not here yet (not on data saver, not offline). */
+  get dbxMode() { const v = Prefs.get('clipsAuto'); return v === true || v === 'auto' ? 'auto' : v === 'off' ? 'off' : 'ask'; }
   async autoDropbox() {
-    const link = Prefs.get('clipsLink');
-    if (!link || Prefs.get('clipsAuto') !== true || navigator.onLine === false || navigator.connection?.saveData) return;
+    const link = Prefs.get('clipsLink'), mode = this.dbxMode;
+    if (!link || mode === 'off' || navigator.onLine === false || (mode === 'auto' && navigator.connection?.saveData)) return;
     try {
       const todo = (await this.dropboxList(link)).filter((f) => !this.hasClip(f));
-      if (todo.length) await this.fetchDropbox(link, todo, true);
+      if (!todo.length) return;
+      if (mode === 'auto') await this.fetchDropbox(link, todo, true);
+      else toast(`${todo.length} new clips in your Dropbox (${mb(todo.reduce((s, f) => s + f.size, 0))}). GIF settings → Clips from Dropbox… gets them`, 5200);
     } catch { /* offline, or the folder is not reachable now: the clips already here keep working */ }
   }
   /** adds these clips ({file, size}), the bytes of each from getBlob(f) */
@@ -366,6 +369,7 @@ export class GifDancer {
         <button data-act="remove">Remove this one</button>
         <button data-act="home">Reset place</button>
       </div>
+      <label title="What happens at start when your Dropbox clip list (Clips from Dropbox…) has clips that are not on this device yet. Clips already here are never downloaded again.">Clips from Dropbox <select data-k="dbxmode"><option value="auto">Download new clips by themselves</option><option value="ask">Only tell me there are new ones</option><option value="off">Never, only with the button</option></select></label>
       <small data-k="info"></small>
       <small data-k="credit"></small>
       <input data-k="files" type="file" accept="image/gif,.gif,video/*" multiple hidden>
@@ -398,6 +402,7 @@ export class GifDancer {
       else if (k === 'fx') Prefs.set('gifFx', v);
       else if (k === 'slow') { Prefs.set('gifSlow', v); this.loops.clear(); this.segs.length = 0; }
       else if (k === 'mother') { Prefs.set('gifMother', v); this.segs.length = 0; }
+      else if (k === 'dbxmode') { Prefs.set('clipsAuto', v); toast(v === 'auto' ? 'New Dropbox clips are downloaded at start' : v === 'ask' ? 'You are told about new Dropbox clips' : 'No download at start', 2600); if (v === 'auto') this.autoDropbox(); }
       else if (k === 'beat') Prefs.set('gifBeat', v);
       else if (k === 'content') { Prefs.set('gifContent', v); this.segs.length = 0; }
       else if (k === 'hold') { const it = this.items.find((i) => i.id === this.shownId); if (it) { const m = { ...(Prefs.get('gifHold') || {}) }; if (v === 'auto') delete m[it.id]; else m[it.id] = Number(v); Prefs.set('gifHold', m); this.segs.length = 0; } }
@@ -453,6 +458,7 @@ export class GifDancer {
     q('black').value = Prefs.get('gifBlack') || 'cuts';
     q('fx').value = Prefs.get('gifFx') || 'full';
     q('slow').value = Prefs.get('gifSlow') || 'marked';
+    q('dbxmode').value = this.dbxMode;
     q('mother').value = Prefs.get('gifMother') === 'off' ? 'off' : 'on';
     q('hq').checked = Prefs.get('gifHq') === true;
     q('beat').value = Prefs.get('gifBeat') || 'soft';

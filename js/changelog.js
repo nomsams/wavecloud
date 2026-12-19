@@ -2,6 +2,12 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.38.1', date: '2026-12-19', title: 'Choose how Dropbox clips are downloaded',
+    items: [
+      'GIF settings → Clips from Dropbox: download new clips by themselves at start (the default once you have agreed to the first download), only get told when there are new ones, or never (only with the button). Clips already on the device are never downloaded again; data saver pauses the automatic mode.',
+    ],
+  },
+  {
     v: '3.38.0', date: '2026-12-19', title: 'Visual DJ: video clips with their own rhythm',
     items: [
       'Same source together: most clips are short pieces cut from longer videos, so the player now keeps to one source video for a few clips in a row (2 to 4, a source with one clip only plays it once) and then moves to another, the one it has not shown for longest. Say which clips belong together in the clip lab (Source: any short label; clips without one are grouped by a careful guess from size and look, which is only a guess). Turn it off with Same source together in the GIF panel.',
