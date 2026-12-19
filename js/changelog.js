@@ -2,6 +2,13 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.39.2', date: '2026-12-19', title: 'Dropbox clips: status and log',
+    items: [
+      'GIF settings → Clips from Dropbox now says how many of the clips are on this device ("12 of 38 · getting clip 13 of 38") and has a Dropbox log: why a download did not start (NSSFW not chosen, "Never", data saver, offline), what the list said, every clip as it is downloaded and added, and the reason when one fails.',
+      'Each clip is in the list as soon as it is here, not after the last one.',
+    ],
+  },
+  {
     v: '3.39.1', date: '2026-12-19', title: 'Clip lab: every picture of a clip',
     items: [
       'Reading a new clip now looks at every picture it has (30 a second for a 30 a second clip) instead of about 24 an uneven second, so cuts land on the exact frame and the automatic cut finder finds more of them. Clips already in the lab keep what they have until you read them again.',

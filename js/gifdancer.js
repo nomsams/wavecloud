@@ -103,6 +103,7 @@ export class GifDancer {
     this.sidecar = {};                // clips/clips.json: what the clip lab found out about video clips (by file name)
     this.segs = []; this.planFor = null; this.partsCache = new Map(); this.trimCache = new Map(); this.layers = new Map(); this.energy = 0.5; this.tDur = 520;      // the visual DJ: which clip plays in which part of the song            // GIFs that were fetched ahead of their turn
     this.shownFrame = -1; this.shownId = null; this.lastBox = '';
+    this.dbx = { log: [], state: '', total: 0, here: 0 };       // the Dropbox clips: what is going on (shown in the panel under Clips from Dropbox)
     this.button = document.getElementById('discoGif');
     this.gear = document.getElementById('discoGifSet');
     this.build();
@@ -220,13 +221,20 @@ export class GifDancer {
     if (!res.ok) throw new Error(res.status);
     return parseList(await res.json());
   }
+  /** one line of what the Dropbox clips are doing: kept (150 lines) and shown in the panel, so that a download that does not happen can be seen to not happen, and why */
+  dlog(msg) { const d = this.dbx; d.log.push(`${new Date().toTimeString().slice(0, 8)} ${msg}`); if (d.log.length > 150) d.log.shift(); this.showDbx(); }
+  showDbx() {
+    const d = this.dbx, st = this.q?.('dbxstatus'); if (!st) return;
+    st.textContent = d.total ? `Dropbox: ${d.here} of ${d.total} clips are on this device${d.state ? ' · ' + d.state : ''}` : d.state ? `Dropbox: ${d.state}` : 'Dropbox: not checked yet';
+    const lg = this.q('dbxlog'); if (lg) { lg.textContent = d.log.join('\n'); lg.scrollTop = lg.scrollHeight; }
+  }
   async fetchDropbox(link, todo, quiet) {
     try { await navigator.storage?.persist?.(); } catch { /* ignore */ }
     await this.addClips(todo, async (f) => {
       const res = await fetch(f.url, { mode: 'cors', redirect: 'follow', referrerPolicy: 'no-referrer' });
-      if (!res.ok) throw new Error(res.status);
+      if (!res.ok) throw new Error(`Dropbox answered ${res.status}`);
       const blob = await res.blob();
-      if (blob.size !== f.size) throw new Error('size');                           // cut off, or not the file
+      if (blob.size !== f.size) throw new Error(`got ${blob.size} bytes, the list says ${f.size}`);        // cut off, or not the file
       return blob;
     }, 'from Dropbox', quiet);
   }
@@ -238,26 +246,43 @@ export class GifDancer {
    *  NSSFW chosen, nothing happens: a visitor who never asks for NSSFW is not told about it. */
   async autoDropbox(nssfw) {
     const link = this.dbxLink, own = !!Prefs.get('clipsLink'), want = nssfw === true || this.contentMode === 'nssfw';
-    let mode = this.dbxMode; if (!link || mode === 'off' || navigator.onLine === false || this.dbxBusy || (!own && !want)) return;
+    let mode = this.dbxMode; const why = (s) => { this.dbx.state = s; this.dlog(`not downloading: ${s}`); };
+    this.dlog(`check (${nssfw === true ? 'NSSFW was chosen' : 'start'}): content ${this.contentMode}, mode ${mode}, link ${link ? (own ? 'saved on this device' : "the site's own") : 'none'}`);
+    if (!link) return why('no link to a list of clips');
+    if (mode === 'off') return why('"Never" is chosen in Clips from Dropbox');
+    if (navigator.onLine === false) return why('offline');
+    if (this.dbxBusy) return this.dlog('already busy with a download');
+    if (!own && !want) return why('NSSFW is not chosen (Show: NSSFW only)');
     if (nssfw === true && mode === 'ask') mode = 'auto';
-    if (mode === 'auto' && navigator.connection?.saveData) { if (nssfw === true) toast('Data saver is on: GIF settings → Clips from Dropbox… gets the NSSFW clips', 4200); return; }
-    this.dbxBusy = true;
+    if (mode === 'auto' && navigator.connection?.saveData) { if (nssfw === true) toast('Data saver is on: GIF settings → Clips from Dropbox… gets the NSSFW clips', 4200); return why('data saver is on'); }
+    this.dbxBusy = true; this.dbx.state = 'reading the list';
     try {
-      const todo = (await this.dropboxList(link)).filter((f) => !this.hasClip(f));
+      this.dlog('reading the list from Dropbox…');
+      const list = await this.dropboxList(link), todo = list.filter((f) => !this.hasClip(f));
+      this.dbx.total = list.length; this.dbx.here = list.length - todo.length; this.dbx.state = '';
+      this.dlog(`the list has ${list.length} clips, ${this.dbx.here} are here, ${todo.length} to get (${mb(todo.reduce((s, f) => s + f.size, 0))})`);
       if (!todo.length) return;
       if (mode === 'auto') { if (nssfw === true) toast(`Getting the NSSFW clips from Dropbox (${mb(todo.reduce((s, f) => s + f.size, 0))}), once…`, 3600); await this.fetchDropbox(link, todo, true); }
-      else toast(`${todo.length} new clips in your Dropbox (${mb(todo.reduce((s, f) => s + f.size, 0))}). GIF settings → Clips from Dropbox… gets them`, 5200);
-    } catch { /* offline, or the folder is not reachable now: the clips already here keep working */ }
+      else { this.dbx.state = 'new clips wait (mode: only tell)'; this.dlog(this.dbx.state); toast(`${todo.length} new clips in your Dropbox (${mb(todo.reduce((s, f) => s + f.size, 0))}). GIF settings → Clips from Dropbox… gets them`, 5200); }
+    } catch (e) { this.dbx.state = 'stopped'; this.dlog(`stopped: ${e?.message || e}`); }          // offline, or the list is not reachable now: the clips already here keep working
     finally { this.dbxBusy = false; }
   }
   /** adds these clips ({file, size}), the bytes of each from getBlob(f) */
   async addClips(todo, getBlob, where, quiet) {
     if (!todo.length) { if (!quiet) toast(`All the clips ${where} are here`); return; }
-    let n = 0, bad = 0;
+    let n = 0, bad = 0; const d = this.dbx;
     for (const f of todo) {
       ++n; if (!quiet || n === 1 || n === todo.length) toast(`Adding clips… ${n} of ${todo.length}`, 4000);
-      try { const blob = await getBlob(f); await this.add([new File([blob], f.file, { type: 'video/mp4' })], { quiet: true }); } catch { bad++; }
+      d.state = `getting clip ${n} of ${todo.length}`; this.dlog(`${f.file}: downloading (${mb(f.size)})`);
+      try {
+        const blob = await getBlob(f); d.state = `reading clip ${n} of ${todo.length}`; this.lastAddError = null;
+        const had = this.items.length; await this.add([new File([blob], f.file, { type: 'video/mp4' })], { quiet: true });
+        if (this.items.length === had && !this.hasClip(f)) throw new Error(this.lastAddError || 'it could not be read');
+        d.here = Math.min(d.total || Infinity, d.here + 1); this.dlog(`${f.file}: added`);
+        this.fillPanel(); this.onChange();                                               // each clip shows up as soon as it is here, not after the last one
+      } catch (e) { bad++; this.dlog(`${f.file}: FAILED: ${e?.message || e}`); }
     }
+    d.state = bad ? `${bad} failed, tried again next start` : 'all here'; this.dlog(`done: ${todo.length - bad} added, ${bad} failed`);
     this.fillPanel(); this.onChange();
     toast(`${todo.length - bad} clips added${bad ? `, ${bad} could not be read (they are tried again next time)` : ''}`, 3200);
     if (!quiet && !this.on && todo.length > bad) this.setOn(true);
@@ -379,6 +404,8 @@ export class GifDancer {
         <button data-act="home">Reset place</button>
       </div>
       <label title="What happens at start when your Dropbox clip list (Clips from Dropbox…) has clips that are not on this device yet. Clips already here are never downloaded again.">Clips from Dropbox <select data-k="dbxmode"><option value="auto">Download new clips by themselves</option><option value="ask">Only tell me there are new ones</option><option value="off">Never, only with the button</option></select></label>
+      <small data-k="dbxstatus"></small>
+      <details data-k="dbxdet"><summary>Dropbox log</summary><pre data-k="dbxlog" style="max-height:9em;overflow:auto;white-space:pre-wrap;font-size:11px;margin:4px 0 0"></pre></details>
       <small data-k="info"></small>
       <small data-k="credit"></small>
       <input data-k="files" type="file" accept="image/gif,.gif,video/*" multiple hidden>
@@ -467,7 +494,7 @@ export class GifDancer {
     q('black').value = Prefs.get('gifBlack') || 'cuts';
     q('fx').value = Prefs.get('gifFx') || 'full';
     q('slow').value = Prefs.get('gifSlow') || 'marked';
-    q('dbxmode').value = this.dbxMode;
+    q('dbxmode').value = this.dbxMode; this.showDbx();
     q('mother').value = Prefs.get('gifMother') === 'off' ? 'off' : 'on';
     q('hq').checked = Prefs.get('gifHq') === true;
     q('beat').value = Prefs.get('gifBeat') || 'soft';
@@ -505,10 +532,10 @@ export class GifDancer {
         if (!quiet) { this.cache.set(rec.id, probe); this.trim(); }
         const old = rec.kind === 'video' ? this.mine.find((i) => i.kind === 'video' && i.name === f.name) : null;       // the same clip again (a smaller copy of it): it takes the old one's place
         this.mine.push(rec); added++;
-        await putOne(rec).catch(() => toast('It could not be saved: it is gone after a reload'));
+        await putOne(rec).catch((e) => { this.lastAddError = 'could not be saved on this device: ' + (e?.message || e); toast('It could not be saved: it is gone after a reload'); });
         if (old) { this.mine = this.mine.filter((i) => i !== old); this.cache.delete(old.id); await delOne(old.id).catch(() => {}); if (Prefs.get('gifCur') === old.id) Prefs.set('gifCur', rec.id); }
         if (!Prefs.get('gifCur') || !this.items.some((i) => i.id === Prefs.get('gifCur'))) Prefs.set('gifCur', rec.id);
-      } catch { bad++; }
+      } catch (e) { bad++; this.lastAddError = e?.message || String(e); }
     }
     if (quiet) return;
     this.fillPanel(); this.onChange();
