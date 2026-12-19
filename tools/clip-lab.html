@@ -569,12 +569,17 @@ function follow() { const t = vid.currentTime * 1000; if ($('follow').checked &&
 function loopCheck() {
   if (!$('loopOn').checked || vid.paused || prev) return; const t = vid.currentTime * 1000;
   if (pl && t < pl.b + 400) { if (t >= pl.b - 15) vid.currentTime = pl.a / 1000; return; }                         // the loop of the time bar wins while it is there
-  const r = R(); if (!r) return; if (t >= r.out - 20 || t < r.in - 400) vid.currentTime = r.in / 1000; }
+  // the red stoppers only turn playback round when it is inside them: you can play (or click into) the part before and after the loop, it walks into the loop and then repeats there
+  const r = R(); if (!r) return;
+  if (t >= r.in - 150 && t < r.out - 20) { loopIn = true; return; }
+  if (loopIn && t >= r.out - 20 && t < r.out + 400) { vid.currentTime = r.in / 1000; return; }
+  loopIn = false; }
+let loopIn = false;
 vid.ontimeupdate = () => { loopCheck(); follow(); draw(); };
 setInterval(() => { if (!vid.paused) { loopCheck(); follow(); draw(); } }, 30); addEventListener('resize', draw);
 
 // ---- transport
-$('play').onclick = () => { if (vid.paused) { const r = pl ? { in: pl.a, out: pl.b } : R(); if (r && $('loopOn').checked && (vid.currentTime * 1000 >= r.out - 20 || vid.currentTime * 1000 < r.in)) vid.currentTime = r.in / 1000; vid.play(); } else vid.pause(); };
+$('play').onclick = () => { if (vid.paused) { const r = pl ? { in: pl.a, out: pl.b } : R(); if (r && $('loopOn').checked && vid.currentTime * 1000 >= r.out - 20 && vid.currentTime * 1000 < r.out + 400) vid.currentTime = r.in / 1000; vid.play(); } else vid.pause(); };
 vid.onplay = () => { $('play').textContent = '❚❚'; vid.playbackRate = prev ? vid.playbackRate : Number($('speed').value); }; vid.onpause = () => { $('play').textContent = '▶'; draw(); };
 $('speed').onchange = () => { vid.playbackRate = Number($('speed').value); };
 $('back').onclick = () => { vid.pause(); vid.currentTime -= 1 / 30; }; $('fwd').onclick = () => { vid.pause(); vid.currentTime += 1 / 30; };

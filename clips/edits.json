@@ -132,18 +132,74 @@
    "active": 0,
    "rhythms": [
     {
-     "in": 10382.16,
-     "out": 23011.28,
+     "in": 7097.3099999999995,
+     "out": 23007.47,
      "grid": {
-      "start": 11136.4,
-      "period": 779.2207792207793,
+      "start": 7097.3099999999995,
+      "period": 1988.77,
       "every": 1
      },
-     "source": "tap",
-     "label": "taps"
+     "source": "visual",
+     "label": "picture grid"
     }
    ],
-   "cuts": []
+   "cuts": [
+    {
+     "t": 10000,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 10900,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 11733,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 12367,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 13133,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 14767,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 15433,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 19300,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 20233,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 21033,
+     "v": 999,
+     "hand": true
+    },
+    {
+     "t": 21866,
+     "v": 999,
+     "hand": true
+    }
+   ]
   },
   "aquamarineuselessspider.mp4": {
    "content": "nssfw",
