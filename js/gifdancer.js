@@ -14,6 +14,7 @@ import { clipId } from './clipid.js';
 import { parseFileLink, labelOf, parseList, LIST_NAME, mb } from './dropbox.js';
 import { NOVELTY_SEC, cutModeOf, trimLoop, segmentsOf, segmentsFree, arrangement, rankOfPass, clipTimeIn, orderCount, phrases } from './clipcuts.js';
 import { readVideoLoop } from './clipvideo.js';
+import { openDb, sheetKey, saveSheet, loadSheet, hasSheet, dropSheet, freeFrames } from './framedb.js';
 import { VideoLayer } from './clipplay.js';
 import { drawBeat } from './clipbeat.js';
 import { joinScore } from './clipstyle.js';
@@ -25,14 +26,7 @@ const KEEP = 3;             // decoded GIFs kept in memory
 const DB = 'wavecloud-gifs', STORE = 'gifs';
 
 // ---------- the GIFs on this device ----------
-function db() {
-  return new Promise((resolve, reject) => {
-    const r = indexedDB.open(DB, 1);
-    r.onupgradeneeded = () => r.result.createObjectStore(STORE, { keyPath: 'id' });
-    r.onsuccess = () => resolve(r.result);
-    r.onerror = () => reject(r.error);
-  });
-}
+const db = openDb;          // js/framedb.js: the clips and the picture sheets of the clips are in the same database
 async function tx(mode, run) {
   const d = await db();
   try {
@@ -186,6 +180,7 @@ export class GifDancer {
       else if (c.size === it.blob?.size || sameClip(c, it.blob?.size, await this.durationOf(it.blob))) { it.clip = c; this.cache.delete(it.id); putOne(it).catch(() => {}); }
     }
     this.segs.length = 0; this.fillPanel(); this.onChange();
+    if (this.on) this.prepare();
   }
   /** the clips on this computer (tools/serve.mjs lists the folder of the clip lab): only there is there something to add from it */
   async probeLocal() {
@@ -226,7 +221,7 @@ export class GifDancer {
   dlog(msg) { const d = this.dbx; d.log.push(`${new Date().toTimeString().slice(0, 8)} ${msg}`); if (d.log.length > 150) d.log.shift(); this.showDbx(); }
   showDbx() {
     const d = this.dbx, st = this.q?.('dbxstatus'); if (!st) return;
-    st.textContent = d.total ? `Dropbox: ${d.here} of ${d.total} clips are on this device${d.state ? ' · ' + d.state : ''}` : d.state ? `Dropbox: ${d.state}` : 'Dropbox: not checked yet';
+    st.textContent = (d.total ? `Dropbox: ${d.here} of ${d.total} clips are on this device${d.state ? ' · ' + d.state : ''}` : d.state ? `Dropbox: ${d.state}` : 'Dropbox: not checked yet') + (d.prep ? ' · ' + d.prep : '');
     const lg = this.q('dbxlog'); if (lg) { lg.textContent = d.log.join('\n'); lg.scrollTop = lg.scrollHeight; }
   }
   async fetchDropbox(link, todo, quiet) {
@@ -289,6 +284,7 @@ export class GifDancer {
     this.fillPanel(); this.onChange();
     toast(`${todo.length - bad} clips added${bad ? `, ${bad} could not be read (they are tried again next time)` : ''}`, 3200);
     if (!quiet && !this.on && todo.length > bad) this.setOn(true);
+    else if (this.on) this.prepare();
   }
   loopOf(item) { return item.builtin ? (Prefs.get('gifLoops') || {})[item.id] || null : item.loop; }
   setLoopOf(item, v) {
@@ -323,6 +319,8 @@ export class GifDancer {
     const passes = 1.5 + 2 * (1 - clamp(item.clip ? item.clip.pace : 0.3, 0, 1));
     let bars = Math.round((loopBeats / 4) * passes);
     if (bars >= 4) bars = Math.round(bars / 2) * 2;                                       // whole phrases
+    const minBars = Math.max(2, Math.ceil(5 / ((4 * P) / 1000)));                          // never under about 5 seconds on one clip, however fast the song is (at 176 BPM two bars are 2.7 s)
+    bars = Math.max(bars, minBars); if (bars >= 4) bars = Math.round(bars / 2) * 2;
     return Math.max(2, Math.min(max, bars));
   }
 
@@ -360,6 +358,7 @@ export class GifDancer {
     Prefs.set('gif', on);
     this.sync();
     if (on && this.contentMode === 'nssfw') this.autoDropbox(true);
+    if (on) this.prepare();
     if (on && !this.allowed.length) { this.panel.hidden = false; toast(this.contentMode === 'nssfw' && this.items.length ? 'No NSSFW clips on this device yet: add your clips' : 'Add some GIFs: they dance on the beat', 2800); }
     this.onChange();
   }
@@ -563,18 +562,52 @@ export class GifDancer {
   async remove(item) {
     if (!item) return;
     this.mine = this.mine.filter((i) => i !== item); this.cache.delete(item.id);
-    await delOne(item.id).catch(() => {});
+    await delOne(item.id).catch(() => {}); dropSheet(item.id);
     if (Prefs.get('gifCur') === item.id) Prefs.set('gifCur', this.items[0]?.id || '');
     this.dropLayers(item.id);
     this.shownId = null; this.live = this.out = null; this.fillPanel(); this.onChange();
   }
-  trim() { while (this.cache.size > (this.light ? 2 : KEEP)) this.cache.delete(this.cache.keys().next().value); }
+  trim() {
+    while (this.cache.size > (this.light ? 2 : KEEP)) {
+      const [k, v] = this.cache.entries().next().value; this.cache.delete(k);
+      if (v && !(v instanceof Promise)) setTimeout(() => { if (this.live?.gif !== v && this.out?.gif !== v && ![...this.cache.values()].includes(v)) freeFrames(v); }, 4000);      // the memory of its pictures back, once nothing shows them
+    }
+  }
+  /** The small pictures of a video clip: from the sheet kept on this device when there is one (one image to decode), else the clip is played through once (5 to 14 seconds of
+   *  decoding, one clip at a time, never two) and the sheet is kept for next time. */
+  async readClip(item, blob) {
+    const r = clipRhythm(item.clip), key = sheetKey(r, blob.size, this.light);
+    try { const hit = await loadSheet(item.id, key); if (hit) return hit; } catch { /* read it again */ }
+    const g = await this.queued(() => readVideoLoop(blob, r, this.light ? { maxSide: 240, maxFrames: 100, maxFps: 20 } : undefined));
+    saveSheet(item.id, key, g).catch(() => {});
+    return g;
+  }
+  /** one video is played through at a time (each one is a decoder in memory) */
+  queued(job) { const p = (this.readQ || Promise.resolve()).catch(() => {}).then(job); this.readQ = p; return p; }
+  /** In the background, once it is quiet: every clip that has no sheet yet is played through (one at a time, a pause between) and its sheet kept, so that no clip has to be
+   *  played through while the song is on. Shows how far it is in the line under Clips from Dropbox. */
+  async prepare() {
+    if (this.preparing) return; this.preparing = true;
+    try {
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      for (let guard = 0; guard < 400; guard++) {
+        await wait(guard ? 1500 : 12000);
+        if (document.hidden || Prefs.get('saveData')) continue;
+        const todo = [];
+        for (const it of this.items) if (it.kind === 'video' && it.clip && it.blob && !(await hasSheet(it.id, sheetKey(clipRhythm(it.clip), it.blob.size, this.light)))) todo.push(it);
+        this.dbx.prep = todo.length ? `getting ${todo.length} clip${todo.length > 1 ? 's' : ''} ready to play` : ''; this.showDbx();
+        if (!todo.length) break;
+        if ([...this.cache.values()].some((v) => v instanceof Promise)) continue;                  // a clip is being read for the song right now: it goes first
+        const it = todo[0]; try { await this.readClip(it, it.blob).then((g) => freeFrames(g)); } catch { /* next time */ }
+      }
+    } finally { this.preparing = false; this.dbx.prep = ''; this.showDbx(); }
+  }
   /** the decoded GIF, or null while it is being read (and it is asked for) */
   get(item) {
     const hit = this.cache.get(item.id);
     if (hit && !(hit instanceof Promise)) { this.cache.delete(item.id); this.cache.set(item.id, hit); return hit; }   // most recently used last
     if (!hit) {
-      const p = (item.kind === 'video' ? (item.blob ? Promise.resolve(item.blob) : fetch(item.url).then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then((b) => { item.blob = new Blob([b], { type: 'video/mp4' }); return item.blob; })).then((b) => readVideoLoop(b, clipRhythm(item.clip), this.light ? { maxSide: 240, maxFrames: 100, maxFps: 20 } : undefined)) : item.blob ? readGif(item.blob) : fetch(item.url).then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(readGif)).then((g) => { this.cache.set(item.id, g); this.trim(); this.onChange(); }).catch(() => { this.cache.delete(item.id); toast(`${item.name} could not be read`); });
+      const p = (item.kind === 'video' ? (item.blob ? Promise.resolve(item.blob) : fetch(item.url).then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then((b) => { item.blob = new Blob([b], { type: 'video/mp4' }); return item.blob; })).then((b) => this.readClip(item, b)) : item.blob ? readGif(item.blob) : fetch(item.url).then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(readGif)).then((g) => { this.cache.set(item.id, g); this.trim(); this.onChange(); }).catch(() => { this.cache.delete(item.id); toast(`${item.name} could not be read`); });
       this.cache.set(item.id, p);
     }
     return null;

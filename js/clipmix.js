@@ -18,14 +18,15 @@ export function fitLoop(rhythm, songBeatMs, slow = false) {
 export const slowOk = (f) => f.songBeats * 2 <= 64 && f.speed / 2 >= 0.3;
 /** can this clip be played at half speed at this tempo, and at what speed would it play */
 export function canSlow(rhythm, songBeatMs) { const f = fitLoop1(rhythm, songBeatMs); return { ok: slowOk(f), speed: f.speed / 2, songBeats: f.songBeats * 2, now: f }; }
+const STRETCH = 0.04;           // a loop may be stretched or squeezed by this much (4 %) to fit whole beats of the song
 function fitLoop1(rhythm, songBeatMs) {
   const beats = loopBeats(rhythm), P = rhythm.grid.period;
   let best = null;
   for (const n of [0.25, 0.5, 1, 2, 4]) {
-    const songBeats = beats / n;
-    if (songBeats < 0.5 || Math.abs(songBeats * 2 - Math.round(songBeats * 2)) > 0.05) continue;       // the loop has to be whole (or half) beats of the song
-    const speed = (n * P) / songBeatMs, off = Math.abs(Math.log2(speed));
-    if (!best || off < best.off - 1e-9) best = { n, speed, songBeats: Math.round(songBeats * 2) / 2, off };
+    const raw = beats / n, songBeats = Math.round(raw * 2) / 2;                                          // the loop has to be whole (or half) beats of the song: rounded, and stretched by that much
+    if (songBeats < 0.5 || Math.abs(songBeats / raw - 1) > STRETCH) continue;                            // (a loop of 31.9 beats is played as 32: 0.3 % slower; one of 11.9 as 12. Before, it had to be within 0.025 beats, and a clip of 11.9 beats was played at 10x)
+    const speed = (beats * P) / (songBeats * songBeatMs), off = Math.abs(Math.log2(speed));
+    if (!best || off < best.off - 1e-9) best = { n, speed, songBeats, off };
   }
   if (!best) { const speed = P / songBeatMs; return { n: 1, speed, songBeats: Math.max(0.5, Math.round(beats * 2) / 2) }; }
   return { n: best.n, speed: best.speed, songBeats: best.songBeats };

@@ -17,6 +17,12 @@ await test('fitLoop: a 202 BPM clip at a 124 BPM song plays at about its own spe
   const slow = M.fitLoop(rhythm(62, 4), 60000 / 124); assert.equal(slow.n, 0.5); assert.equal(slow.songBeats, 8);        // half-time clip: every song beat is half a clip beat
 });
 
+await test('fitLoop: a loop that is not exactly whole beats is stretched a little, not played at 10x', () => {
+  const song = 60000 / 176, r = (bpm, beats) => ({ in: 0, out: (beats * 60000) / bpm, grid: { start: 0, period: 60000 / bpm, every: 1 } });
+  for (const [bpm, beats] of [[66, 11.9], [159, 31.9], [104, 16.2], [125, 32], [157, 32]]) { const f = M.fitLoop(r(bpm, beats), song); assert.ok(f.speed > 0.6 && f.speed < 1.7, `${bpm} BPM, ${beats} beats: ${f.speed.toFixed(2)}x`); assert.equal(f.songBeats * 2, Math.round(f.songBeats * 2)); }
+  const exact = M.fitLoop(r(124, 8), 60000 / 124); assert.equal(exact.songBeats, 8); assert.ok(Math.abs(exact.speed - 1) < 1e-9);
+});
+
 await test('tempoFit: the clip the right speed for the song scores high, one needing a 2x change low', () => {
   assert.ok(M.tempoFit(rhythm(124, 8), 60000 / 124) > 0.99);
   assert.ok(M.tempoFit(rhythm(124, 3), 60000 / 124) >= 0);                         // odd length: no whole fit, still a number

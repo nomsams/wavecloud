@@ -2,6 +2,15 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.40.1', date: '2026-12-19', title: 'Fix: slow, and crashes with many clips',
+    items: [
+      'Every time a clip came in, its video was played through to make the small pictures (4 to 14 seconds of decoding each). The small pictures are now kept on the device as one picture sheet per clip: a clip loads in about a tenth of a second, no video is played while the song is on, and the clips that have no sheet are made ready in the background, one at a time (it says so under Clips from Dropbox).',
+      'Clips played far too fast (up to 10x) when their loop was a little off whole beats (11.9 beats, 31.9 beats): a loop is now stretched by up to 4 % to fit, and every clip plays between 0.7x and 1.5x of its own speed.',
+      'A clip stays on at least about 5 seconds, also in fast songs (at 176 BPM two bars were 2.7 seconds).',
+      'Only one video is played through at a time, and the memory of the pictures of a clip is given back once it is no longer shown.',
+    ],
+  },
+  {
     v: '3.40.0', date: '2026-12-19', title: 'Longer shots, neighbouring clips, light mode',
     items: [
       'A clip that is cut into parts keeps every shot on for at least one bar: short parts are joined and the cuts fall on beat 1 (GIF settings → Shortest shot: one bar, two beats or as cut).',

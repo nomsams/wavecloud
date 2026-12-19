@@ -374,7 +374,8 @@ of one source in a row, then moves to the source it has shown least lately (GIF 
 
 ## When a clip changes, and where it goes next
 
-- **A clip stays at least two bars** (the loop of the clip, two to three passes, at most the *Switch* setting), and always comes in on a bar line, from its own start.
+- **A clip stays at least two bars, and at least about 5 seconds** (the loop of the clip, two to three passes, at most the *Switch* setting; at 176 BPM two bars are only 2.7 s), and always comes in on a bar line, from its own start.
+- **How fast a clip plays** is the song's beat against the clip's own: a loop is fitted to whole (or half) beats of the song, stretched by at most 4 % for that. Before, a loop of 11.9 or 31.9 beats did not count as whole and the clip was played at up to 10.7x (at 176 BPM; 5 of the 38 clips were outside 0.6x–1.7x); now every clip is between 0.7x and 1.5x at any tempo from 90 to 176 BPM.
 - **Inside a clip that is cut into parts** (many of these clips were cut from a longer video, with a cut every beat or two): each shot stays at least **one bar**
   (*Shortest shot*: one bar, two beats, or as cut). Short parts are joined to their shorter neighbour, the lengths are rounded to whole bars (whole half bars when the
   loop is not whole bars), so every cut falls on beat 1. The clip speeds up or slows down a little for that, never beyond 0.6x–1.7x. On the 38 clips, 62 % of the shots
@@ -386,6 +387,18 @@ of one source in a row, then moves to the source it has shown least lately (GIF 
 - **Light mode** (on by default, GIF settings): kept pictures of 240 px and at most 100 per clip (not 320 and 160), two clips in memory (not three), no soft glows, half the
   hearts and stars, 16 bars (not 28), no scan-line grade, never the sharp second video. *Things that rise* can be hearts, diamonds, notes, glow dots or none; the jumping bars
   can be switched off; the frequency bars have a *Hidden* style.
+
+## Why it was slow, and the picture sheets
+
+Measured on the 38 clips (a desktop browser, 60 frames a second, the dancer's drawing itself costs 0.4 ms a frame): changing the speed of a clip is only a choice of which kept
+picture to show, so it costs nothing. What cost a lot was **reading a clip**: every time a clip came in, the app played its video through (at 2x, one picture kept for every
+step) to make its small pictures, and that takes 4 to 14 seconds of decoding per clip. With a clip change every 2 to 4 bars, that was the work the phone was doing the whole time
+(decoders in memory, canvases made and thrown away), the likely reason for the slowness and the "Something went wrong while displaying this web page" crashes.
+
+Now the small pictures of a clip (100 of them, 240 px in light mode) are kept on the device as **one WebP sheet per clip** (`js/framedb.js`, in the same IndexedDB as the clips,
+about 350 to 400 KB each, 14 MB for 38 clips) with the times and the motion that go with it. A clip is then one image to decode (about 0.12 s, not 4 to 14 s) and no video is
+played while the song is on. Clips that have no sheet yet are made ready in the background, one at a time, a pause between, and only while no clip is being read for the song
+(the line under *Clips from Dropbox* says "getting N clips ready to play"); only one video is played through at a time.
 
 ## Your own clips from your own Dropbox (never GitHub)
 
