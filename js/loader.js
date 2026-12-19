@@ -27,14 +27,14 @@ export class Loader extends EventTarget {
   }
 
   get saveData() { return Prefs.get('saveData') || navigator.connection?.saveData; }
-  isCached(track) { return AudioCache.has(track.url); }
+  isCached(track) { return AudioCache.has(track.url, track.size); }
   emit(name, detail) { this.dispatchEvent(new CustomEvent(name, { detail })); }
   mime(track) { return MIME[track.ext] || 'audio/mpeg'; }
   key(track) { return `${track.id}:${track.size || 0}:v7`; }
 
   /** Blob URL for a cached track (the Blob stays backed by the browser's storage), or null if it has to be streamed. */
   async cachedBlobUrl(track) {
-    const r = await AudioCache.get(track.url);
+    const r = await AudioCache.get(track.url, track.size);
     if (!r) return null;
     try {
       const b = await r.blob();
@@ -171,7 +171,7 @@ export class Loader extends EventTarget {
     if (this.buffers.has(track.id)) return this.buffers.get(track.id);
     const p = (async () => {
       if (track.blob) return track.blob.arrayBuffer();           // a file opened from this device
-      const hit = await AudioCache.get(track.url);
+      const hit = await AudioCache.get(track.url, track.size);
       if (hit) return hit.arrayBuffer();
       const r = await fetch(track.url);
       if (!r.ok) throw new Error('HTTP ' + r.status);

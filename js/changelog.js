@@ -2,6 +2,15 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.36.0', date: '2026-12-19', title: 'Downloaded once, kept until you clear it',
+    items: [
+      'Songs, covers, analysis files and the built-in GIFs are downloaded once and then played from the device. Nothing is checked or fetched again, and a GIF is no longer re-downloaded in the background every time it dances.',
+      'The offline cache no longer has a size limit (it was 500 MB, and the oldest songs were deleted when it filled up). Songs stay until you press Clear in Settings; the browser is asked once to protect them when the device runs low on space.',
+      'App updates leave all of it alone: only the app itself is replaced. Covers, analysis files and GIFs used to be thrown away with every update.',
+      'If a song or GIF is replaced on the site (a different file size), the new one is fetched and the old copy goes. If the list of saved songs is ever lost, the songs that are still on the device are found again instead of being downloaded twice.',
+    ],
+  },
+  {
     v: '3.35.0', date: '2026-12-19', title: 'GIFs come with the site',
     items: [
       '20 dancing GIFs now come with WaveCloud: turn on GIF in Disco mode and they are all in the list, nothing to add. Each one is only downloaded when it is about to dance (the big ones show a Loading note), and the next one is not fetched ahead when Data saver is on.',

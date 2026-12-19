@@ -21,6 +21,7 @@ import { I } from './icons.js';
 import { CONFIG } from './config.js';
 
 const loader = new Loader();
+AudioCache.reconcile();         // songs that are in Cache Storage but missing from the saved list are listed again
 const player = new Player(loader);
 let lib = new Library([], 'none');
 let libError = '';
@@ -345,7 +346,7 @@ function renderSettings() {
       <div class="set-row"><span>New-track alerts<small id="alerts-info">Checking…</small></span><button class="btn" id="alerts-btn" data-act="alerts-toggle" hidden>Turn on</button></div>
       <label class="set-row"><span>Data saver<small>No background downloads or preloading</small></span><input type="checkbox" id="set-save" ${Prefs.get('saveData') ? 'checked' : ''}></label>
       <div class="set-row"><span>Save the whole library offline<small>${lib.tracks.length} tracks · about ${fmtBytes(lib.tracks.reduce((a, t) => a + (t.size || 0), 0))}. Songs saved on the device play without internet and start instantly.</small><small id="persist-info"></small></span><button class="btn" data-act="save-offline-all">Save all</button></div>
-      <div class="set-row"><span>Offline cache<small id="cache-info">${u.count} track${u.count === 1 ? '' : 's'} · ${fmtBytes(u.bytes)} (max ${CONFIG.audioCacheMaxMB} MB)</small></span><button class="btn" data-act="clear-cache">Clear</button></div>
+      <div class="set-row"><span>Offline cache<small id="cache-info">${u.count} track${u.count === 1 ? '' : 's'} · ${fmtBytes(u.bytes)} ${CONFIG.audioCacheMaxMB > 0 ? `(max ${CONFIG.audioCacheMaxMB} MB)` : '· kept until you clear it, app updates leave it alone'}</small></span><button class="btn" data-act="clear-cache">Clear</button></div>
     </div>
     <h2 class="sec">Your data</h2>
     <div class="settings">

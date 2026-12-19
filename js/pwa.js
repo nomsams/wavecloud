@@ -47,9 +47,9 @@ export async function saveOffline(tracks, onProgress) {
   saving = true;
   try {
     await requestPersist();
-    const todo = tracks.filter((t) => !AudioCache.has(t.url));
+    const todo = tracks.filter((t) => !AudioCache.has(t.url, t.size));
     if (!todo.length) { toast('Everything here is already saved offline'); return { saved: 0, failed: 0 }; }
-    const cap = CONFIG.audioCacheMaxMB * 1048576;
+    const cap = CONFIG.audioCacheMaxMB > 0 ? CONFIG.audioCacheMaxMB * 1048576 : Infinity;      // 0: no limit
     let room = cap - AudioCache.usage().bytes, saved = 0, failed = 0, skipped = 0;
     for (let i = 0; i < todo.length; i++) {
       const t = todo[i];

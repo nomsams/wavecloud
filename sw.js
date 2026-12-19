@@ -1,14 +1,19 @@
 // WaveCloud service worker
 //  - app shell: stale-while-revalidate (instant load, updates in the background)
 //  - songs/index.json: network-first (new songs appear), cached copy when offline
-//  - cover images: cache-first
+//  - covers, analysis files (.wcdata) and the GIFs of the GIF dancer: cache-first in their own cache ("wavecloud-media-v1"), fetched once
+//    and then never again
+//  The audio and media caches are never touched by an app update: only the app shell ("wavecloud-shell-*") is replaced. They are
+//  emptied only by Settings → Offline cache → Clear, or by the browser itself when the device is out of space.
 //  - audio: tracks the page has stored in Cache Storage ("wavecloud-audio-v1") are served from there with proper
 //    HTTP Range support (so the <audio> element can start and seek instantly, offline too, with no blob URLs);
 //    everything else goes straight to the network.
 //  - periodic background sync (installed Chrome on Android): looks for tracks you have not seen yet, puts a number on
 //    the app icon and (if you allowed it) shows a notification. No push server involved.
-const VERSION = 'wavecloud-shell-v62';
-const AUDIO_CACHE = 'wavecloud-audio-v1';
+const VERSION = 'wavecloud-shell-v63';
+const AUDIO_CACHE = 'wavecloud-audio-v1';      // keep these two names: a new name would throw away everything that was downloaded
+const MEDIA_CACHE = 'wavecloud-media-v1';
+const MEDIA = /\/(?:songs|gifs)\/.*\.(?:wcdata|art|jpe?g|png|webp|gif|svg)$/i;
 const META_CACHE = 'wavecloud-meta-v1';      // the page writes "__seen" (the tracks it has shown you), this worker writes "__notified"
 const PERIODIC_TAG = 'wavecloud-new-tracks';
 const TYPES = { mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', m4a: 'audio/mp4', aac: 'audio/aac', flac: 'audio/flac', weba: 'audio/webm', webm: 'audio/webm' };
@@ -22,7 +27,6 @@ const SHELL = [
   'assets/icon.svg', 'assets/icon-192.png', 'assets/icon-512.png',
 ];
 const AUDIO = /\.(mp3|wav|ogg|oga|opus|m4a|aac|flac|weba|webm)$/i;
-const IMAGE = /\.(jpe?g|png|webp|gif|svg)$/i;
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => Promise.allSettled(SHELL.map((u) => c.add(new Request(u, { cache: 'reload' }))))).then(() => self.skipWaiting()));
@@ -46,8 +50,8 @@ self.addEventListener('fetch', (e) => {
 
   if (url.pathname.endsWith('/index.json') || url.pathname.endsWith('/playlist.m3u')) {
     e.respondWith(networkFirst(req));
-  } else if (IMAGE.test(url.pathname) && url.pathname.includes('/songs/')) {
-    e.respondWith(cacheFirst(req));
+  } else if (MEDIA.test(url.pathname)) {
+    e.respondWith(mediaFirst(req));
   } else {
     e.respondWith(staleWhileRevalidate(req, e));
   }
@@ -64,12 +68,14 @@ async function networkFirst(req) {
   }
 }
 
-async function cacheFirst(req) {
-  const cache = await caches.open(VERSION);
+/** Covers, analysis files and GIFs: the copy on the device is the answer; the network is only asked once (a changed file gets a new
+ *  address: the page adds ?v=<size>). No revalidation, so a 15 MB GIF is never fetched twice. */
+async function mediaFirst(req) {
+  const cache = await caches.open(MEDIA_CACHE);
   const hit = await cache.match(req);
   if (hit) return hit;
   const res = await fetch(req);
-  if (res.ok) cache.put(req, res.clone());
+  if (res.ok && res.status === 200) cache.put(req, res.clone()).catch(() => { /* out of space: it still plays */ });
   return res;
 }
 

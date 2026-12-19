@@ -16,7 +16,7 @@ export const CONFIG = {
   github: { owner: null, repo: null, path: 'songs' },
 
   audioExt: ['mp3', 'wav', 'ogg', 'oga', 'opus', 'm4a', 'aac', 'flac', 'weba', 'webm'],
-  audioCacheMaxMB: 500,              // LRU limit for the offline audio cache
+  audioCacheMaxMB: 0,                // 0: songs stay on the device until you clear the cache. A number (MB) makes the oldest ones go first.
   analysisRate: 32000,               // decode rate used for waveform + spectrogram
 };
 

@@ -31,7 +31,7 @@ function normalize(raw) {
     ext: extOf(raw.file),
     url: new URL(encPath(raw.file), base).href,
     coverUrl: raw.cover ? new URL(encPath(raw.cover), base).href : null,
-    dataUrl: raw.data ? new URL(encPath(raw.data), base).href : null,
+    dataUrl: raw.data ? new URL(encPath(raw.data), base).href + (raw.size ? '?v=' + raw.size : '') : null,        // a replaced song gets a new address, so its analysis is fetched again (sw.js keeps these for good)
     bpm: raw.bpm || 0,
     keyName: raw.key || '',
     kbps: raw.kbps || 0,

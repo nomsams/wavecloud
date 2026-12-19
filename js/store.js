@@ -78,20 +78,32 @@ export async function idbClear() {
   });
 }
 
-// ---------- audio cache (Cache Storage with LRU eviction) ----------
+// ---------- audio cache (Cache Storage; kept until cleared, or with LRU eviction when CONFIG.audioCacheMaxMB is set) ----------
 const AUDIO_CACHE = 'wavecloud-audio-v1';
 const META_KEY = 'wavecloud.audiometa.v1';
 let meta = {};
 try { meta = JSON.parse(localStorage.getItem(META_KEY) || '{}'); } catch { /* ignore */ }
 const saveMeta = () => { try { localStorage.setItem(META_KEY, JSON.stringify(meta)); } catch { /* ignore */ } };
 
+const MEDIA_CACHE = 'wavecloud-media-v1';        // covers, analysis files and GIFs (js service worker: sw.js)
+let askedPersist = false;
+/** Ask the browser once not to delete what was downloaded when the device runs low on space. */
+function keepSafe() {
+  if (askedPersist) return;
+  askedPersist = true;
+  try { navigator.storage?.persist?.(); } catch { /* ignore */ }
+}
+/** the stored copy is the one the site lists now (the size in the list is the file's size; a copy without a known size is trusted) */
+const sameSize = (m, size) => !size || !m.exact || Math.abs(m.size - size) <= Math.max(2048, size * 0.01);
+
 export const AudioCache = {
   supported: 'caches' in self,
-  has: (url) => !!meta[url],
-  async get(url) {
+  has: (url, size) => !!meta[url] && sameSize(meta[url], size),
+  async get(url, size) {
     if (!this.supported || !meta[url]) return null;
     try {
       const c = await caches.open(AUDIO_CACHE);
+      if (!sameSize(meta[url], size)) { await c.delete(url); delete meta[url]; saveMeta(); return null; }   // the song was replaced on the site: fetch it again
       const r = await c.match(url);
       if (!r) { delete meta[url]; saveMeta(); return null; }
       meta[url].t = Date.now(); saveMeta();
@@ -103,12 +115,14 @@ export const AudioCache = {
     try {
       const c = await caches.open(AUDIO_CACHE);
       await c.put(url, new Response(buffer, { headers: { 'Content-Type': type, 'Content-Length': String(buffer.byteLength) } }));
-      meta[url] = { size: buffer.byteLength, t: Date.now() };
+      meta[url] = { size: buffer.byteLength, t: Date.now(), exact: true };
       saveMeta();
+      keepSafe();
       await this.evict(url);
     } catch { /* quota exceeded etc. */ }
   },
   async evict(keep) {
+    if (!(CONFIG.audioCacheMaxMB > 0)) return;                            // 0: nothing is ever pushed out
     const max = CONFIG.audioCacheMaxMB * 1048576;
     let total = Object.values(meta).reduce((a, m) => a + m.size, 0);
     if (total <= max) return;
@@ -125,17 +139,34 @@ export const AudioCache = {
     if (!this.supported) return false;
     const r = await fetch(url);
     if (!r.ok) throw new Error('HTTP ' + r.status);
-    const size = Number(r.headers.get('content-length')) || 4 * 1048576;
+    const known = Number(r.headers.get('content-length'));
     const c = await caches.open(AUDIO_CACHE);
     await c.put(url, r);
-    meta[url] = { size, t: Date.now() };
+    meta[url] = { size: known || 4 * 1048576, t: Date.now(), exact: !!known };
     saveMeta();
+    keepSafe();
     await this.evict(url);
     return true;
   },
+  /** The list of saved songs lives in localStorage; if that was lost but the songs are still in Cache Storage, list them again
+   *  (so nothing is downloaded twice). */
+  async reconcile() {
+    if (!this.supported) return;
+    try {
+      const c = await caches.open(AUDIO_CACHE);
+      let changed = false;
+      for (const req of await c.keys()) {
+        if (meta[req.url]) continue;
+        const r = await c.match(req), len = Number(r?.headers.get('content-length')) || 0;
+        meta[req.url] = { size: len, t: 0, exact: len > 0 };
+        changed = true;
+      }
+      if (changed) saveMeta();
+    } catch { /* ignore */ }
+  },
   usage() { const v = Object.values(meta); return { count: v.length, bytes: v.reduce((a, m) => a + m.size, 0) }; },
   async clear() {
-    if (this.supported) await caches.delete(AUDIO_CACHE);
+    if (this.supported) { await caches.delete(AUDIO_CACHE); await caches.delete(MEDIA_CACHE); }
     meta = {}; saveMeta();
   },
 };

@@ -193,6 +193,10 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
   `node tools/try-gifs.mjs <folder>` decodes a folder of GIFs and prints the loop and hits chosen for each.
   **GIFs that come with the site** live in `gifs/`; `node tools/build-gifs.mjs` writes `gifs/index.json` (name, size, frames of each) and the page lists them before yours. A GIF is fetched only when it is about to
   dance (the next one is read ahead, not on Data saver). Use plain letters, digits and dashes in the file names. They are about 76 MB together, so keep an eye on the size when adding more.
+- **Download once, keep until cleared** (`sw.js`, `js/store.js`): songs live in the Cache Storage `wavecloud-audio-v1`, covers, analysis files (.wcdata) and GIFs in `wavecloud-media-v1`; both are served from the device (songs with Range support) and
+  never revalidated, and an app update only replaces `wavecloud-shell-*`, so a new release never throws them away (keep those two names). `CONFIG.audioCacheMaxMB` is 0: no limit, nothing is pushed out; a number in MB brings the
+  old LRU eviction back. The first saved song asks the browser for persistent storage. A replaced song is noticed by its size in `songs/index.json` (analysis files and GIFs carry `?v=<size>` in their address), and the list of saved songs
+  is rebuilt from Cache Storage if localStorage lost it. Settings → Offline cache → Clear empties both caches. `node tools/test-sw.mjs` runs the real `sw.js` against a mock Cache Storage.
 - **Swipe to change song**: a sideways swipe on the full player (not on the waveform, seek bar, queue, dancers or the DJ page) or on the mini bar goes to the next song (left) or the previous one (right); it takes 100 px or a quick flick (`swipeSong` in `js/app.js`).
   The settings panels of Disco mode close on a tap outside them (`closePanelsOnOutsideTap` in `js/stage.js`); the tap is used up by closing, and a drag does not count.
 - **Full screen** (the button beside the view tabs, or `F`, `js/immersive.js`): the controls fade away after 3 seconds and the first tap only

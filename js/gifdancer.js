@@ -100,9 +100,17 @@ export class GifDancer {
       const dir = new URL(CONFIG.gifsDir, document.baseURI), res = await fetch(new URL('index.json', dir), { cache: 'no-cache' });
       if (!res.ok) return;
       const list = (await res.json()).gifs || [];
-      this.builtin = list.filter((g) => g && /^[\w.-]+\.gif$/i.test(g.file)).map((g) => ({ id: 'b:' + g.file, name: g.name || g.file, url: new URL(g.file, dir).href, bytes: g.bytes || 0, builtin: true }));
+      this.builtin = list.filter((g) => g && /^[\w.-]+\.gif$/i.test(g.file)).map((g) => ({ id: 'b:' + g.file, name: g.name || g.file, url: new URL(g.file, dir).href + '?v=' + (g.bytes || 0), bytes: g.bytes || 0, builtin: true }));
       this.fillPanel(); this.onChange();
+      this.pruneStored(dir);
     } catch { /* no list: only your own GIFs */ }
+  }
+  /** sw.js keeps every GIF it has fetched for good; the copies of a GIF that was replaced or removed are dropped here */
+  async pruneStored(dir) {
+    try {
+      const keep = new Set(this.builtin.map((i) => i.url)), c = await caches.open('wavecloud-media-v1');
+      for (const r of await c.keys()) if (r.url.startsWith(dir.href) && /\.gif(\?|$)/i.test(r.url) && !keep.has(r.url)) await c.delete(r);
+    } catch { /* ignore */ }
   }
   loopOf(item) { return item.builtin ? (Prefs.get('gifLoops') || {})[item.id] || null : item.loop; }
   setLoopOf(item, v) {
