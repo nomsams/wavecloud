@@ -5,6 +5,8 @@
 //   --extra            also feeds it the colour change, the change in one part of the screen and the grey histogram of every picture (node tools/picfeat.mjs makes them from the
 //                      small copies; clips/local/picfeat.json). Only the clips whose pictures it could pair with the lab's are used, for the fly and for the cut finder alike.
 //   --sound            also feeds it what the clip's own sound does around every picture (tools/audiofeat.mjs: new sound in four bands and the rise of the loudness; clips/local/audiofeat.json)
+//   --native           the clip's own frame rate instead of the lab's pictures (about 24 a second): every frame of the small copy (node tools/nativefeat.mjs; clips/local/nativefeat.json), the cuts you set moved to the frame
+//                      where the jump peaks. Uses the clips that --paired uses, so the two compare.
 //   --paired           the same clips as --extra (or --sound) but with the grey movement only (the fair baseline for it)
 //   options: --epochs=120 --A=20 --W=16 --aug=40 (made-up clips per epoch, spliced from the real ones) --seed=1 --lr=0.004
 // Reads clips/clips.full.json (the clips by id: motion of every picture, the cuts you set). No video, no name.
@@ -16,7 +18,7 @@ import { soundAt } from '../tools/audiofeat.mjs';
 
 const arg = (k, d) => { const a = process.argv.find((x) => x.startsWith('--' + k + '=')); return a ? Number(a.split('=')[1]) : d; };
 const flag = (k) => process.argv.includes('--' + k);
-const XTRA = flag('extra'), SND = flag('sound'), PAIRED = flag('paired'), XN = [...(XTRA ? ['chroma', 'block', 'hist'] : []), ...(SND ? ['low', 'lowmid', 'highmid', 'high', 'rise'] : [])];
+const NATIVE = flag('native'), XTRA = flag('extra'), SND = flag('sound'), PAIRED = flag('paired'), XN = [...(XTRA ? ['chroma', 'block', 'hist'] : []), ...(SND ? ['low', 'lowmid', 'highmid', 'high', 'rise'] : [])];
 const EPOCHS = arg('epochs', 120), A = arg('A', 20), W = arg('W', 16), AUG = arg('aug', 40), SEED = arg('seed', 1), LR = arg('lr', 0.004), POS = arg('pos', 6), DECAY = arg('decay', 1e-4);
 
 export function rng(seed) { let s = seed >>> 0 || 1; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
@@ -26,13 +28,18 @@ export function loadClips(file = new URL('../clips/clips.full.json', import.meta
   const db = JSON.parse(fs.readFileSync(file, 'utf8')).clips, out = [];
   for (const id of Object.keys(db).sort()) {
     const c = db[id], p = c.picture; if (!p || !p.times || p.step > 100) continue;
-    const t = p.times, m = Float64Array.from(p.motion), n = m.length, y = new Uint8Array(n);
+    let t = p.times, m = Float64Array.from(p.motion), n = m.length, y = new Uint8Array(n), step = p.step;
+    if (NATIVE) {
+      const f = picfeat()[id], nf = nativefeat()[id]; if (!f || f.r < 0.95 || f.motion.length !== n || !nf) continue;
+      m = Float64Array.from(nf.motion); n = m.length; step = nf.fms; t = Array.from(m, (_, i) => i * nf.fms); y = new Uint8Array(n);
+    }
     for (const k of p.cuts || []) {
       let best = 0, bd = 1e18; for (let i = 0; i < n; i++) { const d = Math.abs(t[i] - k.t); if (d < bd) { bd = d; best = i; } }
       let pk = best; for (let i = Math.max(1, best - 2); i <= Math.min(n - 2, best + 2); i++) if (m[i] > m[pk]) pk = i;
       y[pk] = 1;
     }
     let x = null;
+    if (NATIVE) { out.push({ id, step, t, m, x, y, n, tuned: !!((p.cuts || []).some((k) => k.hand) || p.cutX != null) }); continue; }
     if (XTRA || SND || PAIRED) {                                                           // --paired: the same clips as --extra / --sound, without the extra inputs (to compare the two fairly)
       x = [];
       if (XTRA || (PAIRED && !SND)) {
@@ -50,6 +57,7 @@ export function loadClips(file = new URL('../clips/clips.full.json', import.meta
   return out;
 }
 let sf = null; const soundfeat = () => (sf ||= JSON.parse(fs.readFileSync(new URL('../clips/local/audiofeat.json', import.meta.url), 'utf8')));
+let nfs = null; const nativefeat = () => (nfs ||= JSON.parse(fs.readFileSync(new URL('../clips/local/nativefeat.json', import.meta.url), 'utf8')));
 let pf = null; const picfeat = () => (pf ||= JSON.parse(fs.readFileSync(new URL('../clips/local/picfeat.json', import.meta.url), 'utf8')));
 const idxOf = (y) => { const r = []; for (let i = 0; i < y.length; i++) if (y[i]) r.push(i); return r; };
 
