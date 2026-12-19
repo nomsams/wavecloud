@@ -76,6 +76,12 @@ await test('makeRhythm: from a found grid to a ready rhythm in one go', () => {
   assert.equal(r.source, 'visual'); assert.equal(r.grid.every, 1); assert.ok(r.out > r.in); assert.equal(G.hitTimes(r)[0], r.in);
 });
 
+await test('sameClip: the same size, or about the same length (a smaller copy), but not another clip', () => {
+  const c = { size: 1000, duration: 12000 };
+  assert.ok(G.sameClip(c, 1000, 0)); assert.ok(G.sameClip(c, 300, 12040)); assert.ok(G.sameClip(c, 300, 11960));
+  assert.ok(!G.sameClip(c, 300, 12080)); assert.ok(!G.sameClip(c, 300, 11900)); assert.ok(!G.sameClip(c, 300, 13000)); assert.ok(!G.sameClip(c, 300, 0)); assert.ok(!G.sameClip(null, 1000, 12000)); assert.ok(!G.sameClip({ size: 5 }, 300, 12000));
+});
+
 await test('niceBpm: round unless that drifts', () => {
   assert.equal(G.niceBpm(132.49, 14700), 132.5); assert.equal(G.niceBpm(178.92, 8000), 179); assert.equal(G.niceBpm(130.2, 29000), 130.2);
   assert.equal(G.niceBpm(120.02, 29000), 120); assert.equal(G.niceBpm(130.2, 3000), 130);

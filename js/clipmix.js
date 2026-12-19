@@ -49,13 +49,45 @@ export function mixScore(from, to, { energy = 0.5, songBeatMs = 500, recent = []
   return 0.3 * join + 0.25 * look + 0.25 * pace + 0.2 * tempo - fresh;
 }
 
-/** the best next clip (never the same one), with a little variety that stays the same for the same slot of the song */
+/** Which clips come from the same source video (the "mother clip"; these clips are cut from longer videos, and several short ones from one video look and feel alike).
+ *  The label set in the lab (mother) says it for sure; clips without one are grouped by a careful guess: the same size and a look that is alike (every member within MOTHER_LOOK
+ *  of every other, and a pace that is not far off). @returns Map(item id -> key) */
+export const MOTHER_LOOK = 0.06;
+export function motherGroups(items) {
+  const key = new Map(), groups = [];
+  for (const it of [...items].sort((a, b) => (a.id < b.id ? -1 : 1))) {
+    const c = it.clip, label = String(c?.mother ?? '').trim().toLowerCase();
+    if (label) { key.set(it.id, 'm:' + label); continue; }
+    if (!c?.look || !c.w) { key.set(it.id, it.id); continue; }
+    const g = groups.find((g) => g.w === c.w && g.h === c.h && g.list.every((o) => lookDistance(o.look, c.look) <= MOTHER_LOOK && Math.abs((o.pace ?? 0.4) - (c.pace ?? 0.4)) <= 0.35));
+    if (g) { g.list.push(c); key.set(it.id, g.key); } else { const k = 'a:' + groups.length; groups.push({ key: k, w: c.w, h: c.h, list: [c] }); key.set(it.id, k); }
+  }
+  return key;
+}
+/** how many more clips of the same source follow the first one (2 to 4; none for a clip that is alone) */
+export const stayFor = (size, slot = 0) => (size < 2 ? 0 : Math.min(size * 2 - 1, 2 + (Math.abs(slot) % 3)));
+/** the state after picking a clip of group `key`: still the same group (one fewer to go), or a new one (a new run starts) */
+export function stepMother(prev, key, size, slot = 0) {
+  if (prev && prev.key === key) return { ...prev, left: Math.max(0, prev.left - 1) };
+  const hist = [key, ...(prev?.hist || []).filter((k) => k !== key)].slice(0, 8);               // the source videos played lately, the latest first
+  return { key, left: stayFor(size, slot), hist };
+}
+
+/** the best next clip (never the same one), with a little variety that stays the same for the same slot of the song.
+ *  ctx.mother = { key, left, groups }: while `left` clips are still due from the source video `key`, only its other clips are asked (if it has any); then it moves on to another one. */
 export function pickNext(from, items, ctx, slot = 0) {
-  let best = null;
-  for (const it of items) {
+  let best = null, pool = items.filter((it) => it !== from), leaving = false;
+  const m = ctx?.mother;
+  if (m?.groups) {
+    const keyOf = (it) => m.groups.get(it.id) || it.id, same = pool.filter((it) => keyOf(it) === m.key);
+    if (m.left > 0 && same.length) pool = same;
+    else { const other = pool.filter((it) => keyOf(it) !== m.key); if (other.length) { pool = other; leaving = true; } }
+  }
+  for (const it of pool) {
     if (it === from) continue;
     const hash = (Math.sin((slot + 1) * 12.9898 + it.id.length * 78.233 + [...it.id].reduce((s, c) => s + c.charCodeAt(0), 0)) * 43758.5453) % 1;
-    const s = mixScore(from, it, ctx) + 0.04 * Math.abs(hash);
+    const idx = leaving ? (m.hist || []).indexOf(m.groups.get(it.id) || it.id) : -1, stale = idx < 0 ? 0 : 0.3 * (1 - idx / ((m.hist || []).length || 1));      // moving on: the source heard longest ago first
+    const s = mixScore(from, it, ctx) + 0.04 * Math.abs(hash) - stale;
     if (!best || s > best.s) best = { it, s };
   }
   return best?.it || null;

@@ -70,4 +70,37 @@ await test('half speed: the same loop over twice the beats, at half the speed, o
   assert.equal(M.mixScore(now, sl, { songBeatMs: 500, slow: 'off' }), M.mixScore(now, clip('p'), { songBeatMs: 500 }));
 });
 
+const lookOf = (hue, val = 0.5) => ({ hue, sat: 0.6, val, contrast: 0.4, colour: 0.4 });
+const srcClip = (id, over = {}) => ({ id, clip: { w: 1080, h: 1920, look: lookOf(0.1), pace: 0.5, rhythms: [{ in: 0, out: 4000, grid: { start: 0, period: 500, every: 4 } }], duration: 4000, ...over } });
+
+await test('source videos: the lab label wins, else same size and a look that is alike (every member), else alone', () => {
+  const items = [srcClip('a', { mother: ' Vid1 ' }), srcClip('b', { mother: 'vid1' }), srcClip('c'), srcClip('d', { look: lookOf(0.103) }), srcClip('e', { look: lookOf(0.6) }), srcClip('f', { h: 1080, w: 1920 }), { id: 'gif' }];
+  const g = M.motherGroups(items);
+  assert.equal(g.get('a'), g.get('b')); assert.equal(g.get('a'), 'm:vid1');
+  assert.equal(g.get('c'), g.get('d'));                                                  // alike and the same size: guessed to be one source
+  assert.notEqual(g.get('c'), g.get('e')); assert.notEqual(g.get('c'), g.get('f')); assert.equal(g.get('gif'), 'gif');
+  const x = [srcClip('p', { look: lookOf(0.1) }), srcClip('q', { look: lookOf(0.17) }), srcClip('r', { look: lookOf(0.24) })];            // p~q and q~r but p is not near r: not chained into one
+  const h = M.motherGroups(x); assert.ok(new Set([h.get('p'), h.get('q'), h.get('r')]).size >= 2);
+  assert.deepEqual([...M.motherGroups(items)], [...M.motherGroups([...items].reverse())]);                          // the order of the list does not matter
+});
+
+await test('a run: a few clips of one source video, then another source; steady for a slot', () => {
+  const items = ['a1', 'a2', 'a3', 'b1', 'b2', 'c1'].map((id) => srcClip(id, { mother: id[0] })), groups = M.motherGroups(items), size = (k) => [...groups.values()].filter((v) => v === k).length;
+  assert.equal(M.stayFor(1), 0); assert.ok(M.stayFor(3, 0) >= 2 && M.stayFor(3, 5) <= 4); assert.equal(M.stayFor(2, 2), 3);
+  let seg = { item: items[0], mom: M.stepMother(null, groups.get('a1'), size(groups.get('a1')), 0) };
+  const order = [seg.item.id], ctx = { energy: 0.5, songBeatMs: 500, recent: [] };
+  for (let slot = 1; slot < 30; slot++) {
+    const next = M.pickNext(seg.item, items, { ...ctx, recent: order.slice(-4).reverse(), mother: { ...seg.mom, groups } }, slot);
+    assert.ok(next !== seg.item); order.push(next.id);
+    seg = { item: next, mom: M.stepMother(seg.mom, groups.get(next.id), size(groups.get(next.id)), slot) };
+  }
+  const runs = []; for (const id of order) { if (runs.at(-1)?.k === id[0]) runs.at(-1).n++; else runs.push({ k: id[0], n: 1 }); }
+  assert.ok(runs.slice(0, -1).every((r) => r.n >= 2 || r.k === 'c'), JSON.stringify(runs));                             // each source video plays a few clips in a row (c has only one)
+  assert.ok(runs.slice(0, -1).every((r, i) => r.k !== runs[i + 1].k));                                                      // and then a different one
+  assert.ok(new Set(runs.map((r) => r.k)).size === 3, 'all three sources come up');
+  const again = M.pickNext(items[0], items, { ...ctx, mother: { key: 'm:a', left: 3, groups } }, 7); assert.ok(['a2', 'a3'].includes(again.id));
+  const leave = M.pickNext(items[0], items, { ...ctx, mother: { key: 'm:a', left: 0, groups } }, 7); assert.ok(!leave.id.startsWith('a'));
+  const alone = M.pickNext(items[5], items, { ...ctx, mother: { key: 'm:c', left: 3, groups } }, 7); assert.ok(alone && alone.id !== 'c1');            // no other clip of that source: it moves on
+});
+
 console.log(`${ran} checks passed`);

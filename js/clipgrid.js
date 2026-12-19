@@ -105,6 +105,8 @@ export function completeRhythm(r, durationMs) {
 }
 /** The rhythm a clip is played with: the one chosen in the lab; or, for a clip that has none (the rhythm was deleted, or it was never set), the beat the scan heard in its
  *  sound (else the one it saw in its pictures, else 120 BPM), over the whole clip. So a clip always plays. */
+/** Is this file the clip the lab scanned? The same size, or (a smaller copy made by tools/convert-clips.mjs has another size) the same length to within 50 ms, less than two pictures: the copy keeps every picture and its time. */
+export const sameClip = (c, size, durationMs) => !!c && (c.size === size || (durationMs > 0 && c.duration > 0 && Math.abs(c.duration - durationMs) <= 50));
 export function clipRhythm(c) {
   const r = c?.rhythms?.[c.active || 0] || c?.rhythms?.find((x) => x?.grid?.period > 0);
   if (r?.grid?.period > 0) return completeRhythm(r, c.duration);

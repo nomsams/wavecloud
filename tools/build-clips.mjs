@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// Makes the clips of a folder ready for the site: each is re-encoded small (no sound, at most 480 px tall, a steady 30 fps, H.264) into the clips folder of this repo
+// Makes the clips of a folder ready for the site: each is re-encoded small (no sound, the short side at most 480 px, every picture keeping its time, H.264, each copy checked against its original) into the clips folder of this repo
 // (CONFIG.clipsDir, clips/video/ unless you say otherwise), and clips/video/index.json lists them with their credits. The app reads that list and plays them like
 // the clips you added yourself; what the clip lab set for each (rhythm, cuts) is found by the id of the file name (js/clipid.js).
 //
 //   node tools/build-clips.mjs                         from ~/Downloads/visualdj/web  to  clips/video/
 //   node tools/build-clips.mjs --from=D:\clips\web     another folder of videos (or set WAVECLOUD_CLIPS_FROM)
 //   node tools/build-clips.mjs --to=media/video --set-config    another folder in the repo; --set-config also changes CONFIG.clipsDir in js/config.js to match
-//   options: --height=480 --fps=30 --crf=28 --budget=150 (MB, a warning) --force (build again what is already built) --prune (delete built clips that are not in the folder any more)
+//   options: --height=480 (the short side) --crf=28 --budget=150 (MB, a warning) --force (build again what is already built) --prune (delete built clips that are not in the folder any more)
 //            --dry (only say what would happen) --ffmpeg=<path to ffmpeg> --lab=<the lab's clips.full.json, if not the usual one>
 //
 // A clip is built only if: it has been scanned in the clip lab (rhythm and cuts), it is marked SFW there, and credits.json in the folder of videos gives its licence and source:
@@ -19,7 +19,8 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { CONFIG } from '../js/config.js';
 import { clipId } from '../js/clipid.js';
-import { safeName, ffmpegArgs, parseProbe, problemsOf, entryOf, creditFor, budget } from './lib/clipbuild.mjs';
+import { safeName, parseProbe, problemsOf, entryOf, creditFor, budget } from './lib/clipbuild.mjs';
+import { convertOne } from './lib/clipconvert.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const arg = (k, d) => { const a = process.argv.find((x) => x.startsWith('--' + k + '=')); return a ? a.slice(k.length + 3) : d; };
@@ -47,7 +48,7 @@ async function main() {
   const toRel = arg('to', CONFIG.clipsDir).replace(/\\/g, '/').replace(/\/?$/, '/'), to = path.resolve(ROOT, toRel);
   const rel = path.relative(ROOT, to);
   if (rel.startsWith('..') || path.isAbsolute(rel)) { console.error(`--to has to be a folder inside the repo (it is served with the site): ${to}`); process.exit(1); }
-  const opts = { height: Number(arg('height', 480)), fps: Number(arg('fps', 30)), crf: Number(arg('crf', 28)) }, dry = flag('dry');
+  const opts = { height: Number(arg('height', 480)), crf: Number(arg('crf', 28)) }, dry = flag('dry');
   if (!fs.existsSync(from)) { console.error(`No folder of videos at ${from}\nPut the clips there (or use --from=<folder>), with a credits.json.`); process.exit(1); }
   const ffmpeg = dry ? null : findFfmpeg(arg('ffmpeg'));
   if (!dry && !ffmpeg) { console.error('ffmpeg was not found. Install it (winget install Gyan.FFmpeg), or give --ffmpeg=<path>.'); process.exit(1); }
@@ -73,8 +74,8 @@ async function main() {
     const out = safeName(file) + '.mp4', dst = path.join(to, out), src = path.join(from, file);
     if (dry) { console.log(`  would build ${file} -> ${toRel}${out}`); continue; }
     if (flag('force') || !fs.existsSync(dst) || fs.statSync(dst).mtimeMs < fs.statSync(src).mtimeMs) {
-      const r = spawnSync(ffmpeg, ffmpegArgs(src, dst, opts), { encoding: 'utf8' });
-      if (r.status !== 0) { skipped.push([file, ['ffmpeg failed: ' + (r.stderr || '').split('\n').filter(Boolean).slice(-2).join(' ')]]); try { fs.unlinkSync(dst); } catch { /* none */ } continue; }
+      const r = await convertOne(ffmpeg, src, dst, opts, (record.picture?.cuts || []).map((c) => c.t));
+      if (!r.ok) { skipped.push([file, r.problems]); continue; }
     }
     const made = probe(ffmpeg, dst), bytes = fs.statSync(dst).size, drift = record.duration && made.durationMs ? Math.abs(made.durationMs - record.duration) : 0;
     if (drift > 80) console.warn(`  ! ${file}: the copy is ${made.durationMs} ms long, the scanned clip ${Math.round(record.duration)} ms: the cuts and rhythm from the lab may be off`);

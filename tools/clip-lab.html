@@ -120,7 +120,7 @@
         <div class="row"><label>Song <input id="songBpm" type="number" value="124" min="60" max="200"> BPM</label><button id="prev">▶ Loop + click</button><label>click <input id="clickShift" type="number" value="0" step="10"> ms</label></div>
         <div class="stat" id="prevInfo">Played faster or slower so that its beats land on the click (the clip's own sound is off meanwhile).</div>
       </details>
-      <div class="box"><h2>This clip <span class="stat" id="chk"></span></h2><div class="row"><button id="checked" title="You have gone through this clip: grid, beat, cuts">✓ Checked</button><button id="nextUn" title="Next clip you have not checked (N)">Next unchecked</button><label>content <select id="content"><option value="nssfw">NSSFW</option><option value="sfw">SFW</option></select></label><button id="allNs" title="Mark every clip NSSFW">all NSSFW</button><button id="allSfw" title="Mark every clip SFW">all SFW</button></div><div class="stat" id="facts" style="margin-top:4px"></div></div>
+      <div class="box"><h2>This clip <span class="stat" id="chk"></span></h2><div class="row"><button id="checked" title="You have gone through this clip: grid, beat, cuts">✓ Checked</button><button id="nextUn" title="Next clip you have not checked (N)">Next unchecked</button><label>content <select id="content"><option value="nssfw">NSSFW</option><option value="sfw">SFW</option></select></label><label title="Which video this clip was cut from: clips with the same label are played together (a few in a row, then another video). Any short label (A, B, 1, 2...); empty = guessed from size and look. Do not use real names.">source <input id="mother" size="6" maxlength="20" placeholder="auto"></label><button id="allNs" title="Mark every clip NSSFW">all NSSFW</button><button id="allSfw" title="Mark every clip SFW">all SFW</button></div><div class="stat" id="facts" style="margin-top:4px"></div></div>
     </section>
   </div>
   <section id="mapview">
@@ -189,7 +189,7 @@ async function save(quiet) {
 const hists = new Map(); let histLock = false;
 const hist = () => { if (!hists.has(cur)) hists.set(cur, { undo: [], redo: [] }); return hists.get(cur); };
 function snapNow() {
-  const c = rec(); return JSON.stringify({ rhythms: c.rhythms, active: c.active, cutMode: c.cutMode, slow: c.slow, hold: c.hold, content: c.content, checked: c.checked, edited: c.edited, cuts: c.picture.cuts, cutsIgnored: c.picture.cutsIgnored, cutX: c.picture.cutX, cutIso: c.picture.cutIso, taps });
+  const c = rec(); return JSON.stringify({ rhythms: c.rhythms, active: c.active, cutMode: c.cutMode, slow: c.slow, hold: c.hold, content: c.content, mother: c.mother, checked: c.checked, edited: c.edited, cuts: c.picture.cuts, cutsIgnored: c.picture.cutsIgnored, cutX: c.picture.cutX, cutIso: c.picture.cutIso, taps });
 }
 function updateHist() { const h = cur && rec() ? hist() : { undo: [], redo: [] }; $('undo').disabled = !h.undo.length; $('redo').disabled = !h.redo.length; }
 function checkpoint() {
@@ -198,7 +198,7 @@ function checkpoint() {
 }
 function restore(s) {
   const o = JSON.parse(s), c = rec(); c.rhythms = o.rhythms; c.active = o.active;
-  for (const k of ['cutMode', 'slow', 'hold', 'content', 'checked', 'edited']) { if (o[k] === undefined) delete c[k]; else c[k] = o[k]; }
+  for (const k of ['cutMode', 'slow', 'hold', 'content', 'mother', 'checked', 'edited']) { if (o[k] === undefined) delete c[k]; else c[k] = o[k]; }
   for (const [k, v] of [['cuts', o.cuts], ['cutsIgnored', o.cutsIgnored], ['cutX', o.cutX], ['cutIso', o.cutIso]]) { if (v === undefined) delete c.picture[k]; else c.picture[k] = v; }
   c.edited = true; taps = o.taps || []; remember(); show(); paintList();
 }
@@ -283,7 +283,7 @@ function show() {
     $('every').value = String(r.grid.every); $('label').value = r.label || '';
     $('beats').textContent = `${loopBeats(r).toFixed(2)} beats · ${hitTimes(r).length} hits`;
   }
-  $('content').value = c.content === 'sfw' ? 'sfw' : 'nssfw';
+  $('content').value = c.content === 'sfw' ? 'sfw' : 'nssfw'; $('mother').value = c.mother || '';
   $('hold').value = c.hold || '';
   $('useSound').disabled = !c.sound?.grid; $('usePicture').disabled = !c.picture?.grid;
   const f = (x) => x.toFixed(2);
@@ -711,6 +711,7 @@ function nextUnchecked() { const i = files.findIndex((f) => f.file === cur), ord
 $('nextUn').onclick = nextUnchecked;
 $('hold').onchange = () => { checkpoint(); const v = Math.round(Number($('hold').value)); if (v > 0) rec().hold = v; else delete rec().hold; remember(); };
 $('content').onchange = () => { rec().content = $('content').value; remember(); paintList(); };
+$('mother').onchange = () => { const v = $('mother').value.trim().slice(0, 20); if (v) rec().mother = v; else delete rec().mother; $('mother').value = v; remember(); paintList(); };
 const markAll = (v) => { for (const c of Object.values(db.clips)) c.content = v; remember(); show(); paintList(); msg('All clips are ' + v.toUpperCase()); };
 $('allNs').onclick = () => markAll('nssfw'); $('allSfw').onclick = () => markAll('sfw');
 $('addR').onclick = () => { checkpoint(); const c = rec(), r = R() || { in: 0, out: c.duration, grid: { start: 0, period: 500, every: 1 }, source: 'hand' }; c.rhythms.push({ ...JSON.parse(JSON.stringify(r)), label: 'rhythm ' + (c.rhythms.length + 1), source: 'hand' }); c.active = c.rhythms.length - 1; c.edited = true; remember(); show(); paintList(); };
@@ -801,7 +802,7 @@ $('impFile').onchange = async () => {
       const name = db.clips[name0] || !byId.has(name0) ? name0 : byId.get(name0);                // clips/edits.json has ids, an export has names
       if (c.picture && c.look) { if (!confirm(`Replace ${name} with the exported record? (undo cannot bring it back)`)) continue; db.clips[name] = c; full++; n++; continue; }
       const d = db.clips[name]; if (!d) continue;                                 // only edits (clips/edits.json): put on top of what is scanned
-      for (const k of ['checked', 'content', 'cutMode', 'cutOffset', 'slow', 'hold', 'active']) { if (c[k] === undefined) delete d[k]; else d[k] = c[k]; }
+      for (const k of ['checked', 'content', 'mother', 'cutMode', 'cutOffset', 'slow', 'hold', 'active']) { if (c[k] === undefined) delete d[k]; else d[k] = c[k]; }
       if (c.rhythms) d.rhythms = c.rhythms; if (c.cuts) d.picture.cuts = c.cuts;
       for (const k of ['cutsIgnored', 'cutX', 'cutIso']) { if (c[k] === undefined) delete d.picture[k]; else d.picture[k] = c[k]; }
       d.edited = true; n++;

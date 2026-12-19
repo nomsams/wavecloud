@@ -359,12 +359,31 @@ node tools/build-clips.mjs --from=D:\clips\web --to=media/video --set-config    
 
 * A folder of videos holds `credits.json`: `{ "_default": { "licence": "CC0", "author": "…" }, "some-clip.mp4": { "source": "https://…", "licence": "CC-BY 4.0" } }`.
   A clip without a licence and a source, a clip not scanned in the clip lab, or one not marked SFW there, is skipped (and the tool says why).
-* Each clip is re-encoded to H.264, at most 480 px tall, a steady 30 fps, no sound (about 2-3 MB for 15 s); the length is checked against the scan so the lab's cuts still fit.
+* Each clip is re-encoded to H.264, the short side at most 480 px, no sound, and every picture keeps its time (no resampling); each copy is checked against its original (same number of pictures, same start and length, the same picture at some of the cuts) and a copy that fails is deleted.
 * **Where the folder is** is `clipsDir` in `js/config.js` (default `clips/video/`; `--set-config` writes it for you). It has to be a folder of this site.
   The rhythm, cuts and labels come from `clips/clips.json` (written by the lab), matched by the id of the file name, so rename the file freely but keep the name you scanned.
 * Budget: GitHub Pages holds 1 GB in all and git keeps every version of a file for good. The tool warns above 150 MB (`--budget=`).
 * The service worker fetches each clip once and keeps it (a replaced clip gets a new `?v=`; removed clips are dropped from the device).
 * Then: `git add clips && git commit && git push`.
+
+## Source videos and slow motion
+
+Most clips are short pieces of longer videos. In the clip lab give clips cut from the same video the same **source** label (A, B, 1, 2…; not real names). The player then shows a few clips
+of one source in a row, then moves to the source it has shown least lately (GIF settings → *Same source together*). Without a label a clip is grouped by size and look: a guess.
+*Slow motion ×2* plays the marked clips (or all, or none) at half speed, the same loop over twice the beats.
+
+## Your own clips from your own Dropbox (never GitHub)
+
+The clips of the clip lab are yours and stay off the repo. To have them on every device without copying files around:
+
+1. `node tools/convert-clips.mjs` makes small copies in `~/Downloads/visualdj/small` (no sound, short side 720 px, every picture keeps its time; each copy is checked against its original
+   and a copy that does not match picture for picture is refused). The names stay the same, so the lab's rhythm and cuts still find them (by the id of the name and a length within 50 ms).
+2. Upload that folder to your Dropbox and make a link for **each file** (a file link, `…/scl/fi/…`; a folder link cannot be used by a web page: its first redirect has no CORS header).
+   Put the links in a text file, one per line.
+3. `node tools/dropbox-list.mjs --links=links.txt` writes `clips/local/clips-list.json` (names, sizes, links; not tracked by git). Upload it to the Dropbox too and make a link for it.
+4. In the app: GIF settings → **Clips from Dropbox…**, paste the link of the list. It says how many MB, asks once, and downloads each clip once into the browser's own storage.
+   From then on a start of the app looks at the list and fetches clips that are not there yet by itself (not on data saver). **Forget the Dropbox link** stops that; the clips stay.
+   The link lives only in that browser's settings, never in the repo.
 
 ## Mix lab
 

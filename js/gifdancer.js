@@ -7,9 +7,11 @@ import { clamp, toast } from './util.js';
 import { CONFIG } from './config.js';
 import { decodeGif } from './gifdecode.js';
 import { FEELS, LOOP_CHOICES, cumulative, motionOf, impactOf, pickLoopBeats, suggestMarks, frameAt, phaseAt } from './giftime.js';
-import { clipTimeAt, hitTimes, frameAtMs, clipRhythm } from './clipgrid.js';
-import { fitLoop, pickNext, transitionFor } from './clipmix.js';
+import { clipTimeAt, hitTimes, frameAtMs, clipRhythm, sameClip } from './clipgrid.js';
+import { openVideo } from './clipscan.js';
+import { fitLoop, pickNext, transitionFor, motherGroups, stepMother } from './clipmix.js';
 import { clipId } from './clipid.js';
+import { parseFileLink, labelOf, parseList, LIST_NAME, mb } from './dropbox.js';
 import { NOVELTY_SEC, cutModeOf, trimLoop, segmentsOf, segmentsFree, arrangement, rankOfPass, clipTimeIn, orderCount } from './clipcuts.js';
 import { readVideoLoop } from './clipvideo.js';
 import { VideoLayer } from './clipplay.js';
@@ -106,7 +108,7 @@ export class GifDancer {
     this.build();
     this.button.addEventListener('click', () => this.setOn(!this.on));
     this.gear.addEventListener('click', () => { this.panel.hidden = !this.panel.hidden; });
-    listAll().then((all) => { this.mine = all.sort((a, b) => a.added - b.added); this.ready = true; this.attachClips(); this.fillPanel(); this.onChange(); }).catch(() => { this.ready = true; });
+    listAll().then((all) => { this.mine = all.sort((a, b) => a.added - b.added); this.ready = true; this.attachClips(); this.fillPanel(); this.onChange(); this.autoDropbox(); }).catch(() => { this.ready = true; });
     this.loadBuiltin();
     this.loadHosted();
     this.loadSidecar();
@@ -168,6 +170,8 @@ export class GifDancer {
     } catch { /* ignore */ }
   }
   /** what the lab found out about a video, by its file name */
+  /** how long a video is, in ms (0 if it cannot be read) */
+  async durationOf(blob) { try { const o = await openVideo(blob), d = o.duration; o.revoke(); return d; } catch { return 0; } }
   async sidecarOf(name) { return this.sidecar[await clipId(name)] || this.sidecar[name] || null; }
   /** the videos you added get what the lab set for them (the same file: same name and size); runs when the list of videos and the lab's data are both here */
   async attachClips() {
@@ -177,7 +181,7 @@ export class GifDancer {
       const c = it.key ? this.sidecar[it.key] : await this.sidecarOf(it.name);
       if (!c) continue;
       if (it.builtin) { it.clip = c; this.cache.delete(it.id); }                                  // a hosted clip is a re-encoded copy: its size is not the scanned file's
-      else if (c.size === it.blob?.size) { it.clip = c; this.cache.delete(it.id); putOne(it).catch(() => {}); }
+      else if (c.size === it.blob?.size || sameClip(c, it.blob?.size, await this.durationOf(it.blob))) { it.clip = c; this.cache.delete(it.id); putOne(it).catch(() => {}); }
     }
     this.segs.length = 0; this.fillPanel(); this.onChange();
   }
@@ -187,16 +191,65 @@ export class GifDancer {
   }
   /** adds every clip of that folder that is not here yet, without dialogs */
   async addLocal() {
-    const todo = (this.localClips || []).filter((f) => !this.items.some((i) => i.name === f.file && i.blob?.size === f.size));
-    if (!todo.length) { toast('All the clips on this computer are here'); return; }
+    await this.addClips((this.localClips || []).filter((f) => !this.hasClip(f)), async (f) => (await fetch('/__clips/file/' + encodeURIComponent(f.file))).blob(), 'on this computer');
+  }
+  hasClip(f) { return this.items.some((i) => i.name === f.file && i.blob?.size === f.size); }
+  /** Clips from the user's own Dropbox (see js/dropbox.js): the link of the list file (clips-list.json) is asked for once and stays on this device (never in the repo); the clips
+   *  in that list that are not here yet are downloaded one by one, each from its own link (once; they are then stored on the device like the ones you add). */
+  async addDropbox() {
+    let link = Prefs.get('clipsLink');
+    if (!link) {
+      const text = prompt(`Paste the Dropbox link of ${LIST_NAME} (the list of your clips; it stays on this device only):`);
+      if (text == null) return;
+      link = parseFileLink(text);
+      if (!link) { toast('That is not the link of a Dropbox file (…dropbox.com/scl/fi/…). A folder link does not work in a browser.', 4800); return; }
+    }
+    let list;
+    try { list = await this.dropboxList(link); } catch { toast(`Could not read ${LIST_NAME} from that link (node tools/dropbox-list.mjs makes it; upload it to the Dropbox and link that file).`, 4800); if (!Prefs.get('clipsAuto')) Prefs.set('clipsLink', null); return; }
+    Prefs.set('clipsLink', link);
+    const todo = list.filter((f) => !this.hasClip(f));
+    if (!list.length) { toast(`${LIST_NAME} has no clips`, 3200); this.fillPanel(); return; }
+    if (!todo.length) { toast('All the clips of the Dropbox folder are here', 2600); this.fillPanel(); return; }
+    const total = todo.reduce((s, f) => s + f.size, 0);
+    if (!confirm(`Download ${todo.length} clips (${mb(total)}) from your Dropbox (${labelOf(link)})? They are stored on this device, once.`)) { this.fillPanel(); return; }
+    Prefs.set('clipsAuto', true);                                                // agreed once: from now on new clips of that folder come by themselves
+    await this.fetchDropbox(link, todo);
+  }
+  async dropboxList(link) {
+    const res = await fetch(link, { mode: 'cors', redirect: 'follow', referrerPolicy: 'no-referrer', cache: 'no-store' });
+    if (!res.ok) throw new Error(res.status);
+    return parseList(await res.json());
+  }
+  async fetchDropbox(link, todo, quiet) {
+    try { await navigator.storage?.persist?.(); } catch { /* ignore */ }
+    await this.addClips(todo, async (f) => {
+      const res = await fetch(f.url, { mode: 'cors', redirect: 'follow', referrerPolicy: 'no-referrer' });
+      if (!res.ok) throw new Error(res.status);
+      const blob = await res.blob();
+      if (blob.size !== f.size) throw new Error('size');                           // cut off, or not the file
+      return blob;
+    }, 'from Dropbox', quiet);
+  }
+  /** Once the link is saved and the size was agreed to, every start looks at the folder's list and quietly fetches the clips that are not here yet (not on data saver, not offline). */
+  async autoDropbox() {
+    const link = Prefs.get('clipsLink');
+    if (!link || Prefs.get('clipsAuto') !== true || navigator.onLine === false || navigator.connection?.saveData) return;
+    try {
+      const todo = (await this.dropboxList(link)).filter((f) => !this.hasClip(f));
+      if (todo.length) await this.fetchDropbox(link, todo, true);
+    } catch { /* offline, or the folder is not reachable now: the clips already here keep working */ }
+  }
+  /** adds these clips ({file, size}), the bytes of each from getBlob(f) */
+  async addClips(todo, getBlob, where, quiet) {
+    if (!todo.length) { if (!quiet) toast(`All the clips ${where} are here`); return; }
     let n = 0, bad = 0;
     for (const f of todo) {
-      toast(`Adding clips… ${++n} of ${todo.length}`, 2200);
-      try { const blob = await (await fetch('/__clips/file/' + encodeURIComponent(f.file))).blob(); await this.add([new File([blob], f.file, { type: blob.type || 'video/mp4' })], { quiet: true }); } catch { bad++; }
+      ++n; if (!quiet || n === 1 || n === todo.length) toast(`Adding clips… ${n} of ${todo.length}`, 4000);
+      try { const blob = await getBlob(f); await this.add([new File([blob], f.file, { type: 'video/mp4' })], { quiet: true }); } catch { bad++; }
     }
     this.fillPanel(); this.onChange();
-    toast(`${todo.length - bad} clips added${bad ? `, ${bad} could not be read` : ''}`, 2600);
-    if (!this.on) this.setOn(true);
+    toast(`${todo.length - bad} clips added${bad ? `, ${bad} could not be read (they are tried again next time)` : ''}`, 3200);
+    if (!quiet && !this.on && todo.length > bad) this.setOn(true);
   }
   loopOf(item) { return item.builtin ? (Prefs.get('gifLoops') || {})[item.id] || null : item.loop; }
   setLoopOf(item, v) {
@@ -241,13 +294,18 @@ export class GifDancer {
     if (this.planFor !== t || segs.some((x) => !items.includes(x.item))) { segs.length = 0; this.planFor = t; }
     const clips = Prefs.get('gifMix') !== false ? items.filter((i) => i.clip) : [], use = clips.length > 1 ? clips : null;
     const bar = Math.floor(b / 4);
-    if (!segs.length) { const first = use && !use.includes(base) ? use[0] : base; segs.push({ item: first, bar: 0, bars: this.holdBars(first) }); }
+    const sig = use ? use.map((i) => i.id + (i.clip?.mother || '')).join('|') : '', same = Prefs.get('gifMother') !== 'off' && use;
+    if (same && this.motherSig !== sig) { this.motherSig = sig; this.motherOf = motherGroups(use); }
+    const sizeOf = (key) => { let n = 0; for (const v of this.motherOf.values()) if (v === key) n++; return n; };
+    if (!segs.length) { const first = use && !use.includes(base) ? use[0] : base; segs.push({ item: first, bar: 0, bars: this.holdBars(first), mom: same ? stepMother(null, this.motherOf.get(first.id) || first.id, sizeOf(this.motherOf.get(first.id) || first.id), 0) : null }); }
     for (let guard = 0; segs[segs.length - 1].bar + segs[segs.length - 1].bars <= bar && guard < 400; guard++) {
       const last = segs[segs.length - 1], span = Math.ceil(NOVELTY_SEC / (4 * ((this.songBeatMs || 500) / 1000))), recent = [];         // what was shown in the last 47 seconds is old news
       for (let i = segs.length - 1; i >= 0 && recent.length < 6 && last.bar - segs[i].bar <= span; i--) if (!recent.includes(segs[i].item.id)) recent.push(segs[i].item.id);
-      const next = use ? pickNext(last.item, use, { energy: this.energy, songBeatMs: this.songBeatMs || 500, recent, slow: Prefs.get('gifSlow') || 'marked' }, segs.length) || last.item
+      const mother = same && last.mom ? { ...last.mom, groups: this.motherOf } : null;                  // the source video of the clips so far: a few clips from it, then another one
+      const next = use ? pickNext(last.item, use, { energy: this.energy, songBeatMs: this.songBeatMs || 500, recent, slow: Prefs.get('gifSlow') || 'marked', mother }, segs.length) || last.item
         : items[(items.indexOf(last.item) + 1) % items.length];
-      segs.push({ item: next, bar: last.bar + last.bars, bars: this.holdBars(next) });
+      const nk = same ? this.motherOf.get(next.id) || next.id : null;
+      segs.push({ item: next, bar: last.bar + last.bars, bars: this.holdBars(next), mom: same ? stepMother(last.mom, nk, sizeOf(nk), segs.length) : null });
     }
     for (let i = segs.length - 1; i >= 0; i--) if (segs[i].bar <= bar) return segs[i];
     return segs[0];
@@ -296,10 +354,13 @@ export class GifDancer {
       <label>Effects at the cuts <select data-k="fx"><option value="full">Full neon</option><option value="subtle">Subtle</option><option value="off">Off</option></select></label>
       <label class="tick">Neon grade (violet corners, scan lines) <input data-k="grade" type="checkbox"></label>
       <label>Black between cuts <select data-k="black"><option value="cuts">At the cuts</option><option value="beat2">At the cuts and every 2nd beat</option><option value="off">Off (fade instead)</option></select></label>
-      <label title="Play clips at half their speed (the same loop over twice the beats): the clips you marked in the lab, all of them, or none. Only where it fits the tempo.">Half speed <select data-k="slow"><option value="marked">Clips marked in the lab</option><option value="all">All clips</option><option value="off">Never</option></select></label>
+      <label title="Slow motion: a clip plays at half the speed it would otherwise have (the same loop spread over twice the beats of the song). The clips you marked in the lab, all of them, or none. Only where it fits the tempo (not slower than 0.3x of the clip's own speed).">Slow motion ×2 <select data-k="slow"><option value="marked">Clips marked in the lab</option><option value="all">All clips, 2x slower</option><option value="off">Never</option></select></label>
+      <label title="Most of these clips are short pieces cut from longer videos. On: a few clips from the same source video play one after the other, then it moves to another source video (set which clips belong together in the clip lab: Source video; clips without one are grouped by size and look).">Same source together <select data-k="mother"><option value="on">A few clips from one video, then another</option><option value="off">Any clip</option></select></label>
       <label>Show <select data-k="content"><option value="nssfw">NSSFW only (your clips behind the bars)</option><option value="all">SFW + NSSFW</option><option value="sfw">SFW only (GIFs)</option></select></label>
       <div class="dancer-acts">
         <button data-act="local" hidden>Add the clips from this computer</button>
+        <button data-act="dbx" title="Your own clips from your own Dropbox: the link stays on this device only, each clip is downloaded once">Clips from Dropbox…</button>
+        <button data-act="dbxforget" hidden>Forget the Dropbox link</button>
         <button data-act="pick">Add GIFs or videos…</button>
         <button data-act="folder">Add a folder…</button>
         <button data-act="remove">Remove this one</button>
@@ -336,6 +397,7 @@ export class GifDancer {
       else if (k === 'black') Prefs.set('gifBlack', v);
       else if (k === 'fx') Prefs.set('gifFx', v);
       else if (k === 'slow') { Prefs.set('gifSlow', v); this.loops.clear(); this.segs.length = 0; }
+      else if (k === 'mother') { Prefs.set('gifMother', v); this.segs.length = 0; }
       else if (k === 'beat') Prefs.set('gifBeat', v);
       else if (k === 'content') { Prefs.set('gifContent', v); this.segs.length = 0; }
       else if (k === 'hold') { const it = this.items.find((i) => i.id === this.shownId); if (it) { const m = { ...(Prefs.get('gifHold') || {}) }; if (v === 'auto') delete m[it.id]; else m[it.id] = Number(v); Prefs.set('gifHold', m); this.segs.length = 0; } }
@@ -345,6 +407,8 @@ export class GifDancer {
     panel.addEventListener('click', (e) => {
       const a = e.target.dataset.act;
       if (a === 'local') this.addLocal();
+      if (a === 'dbx') this.addDropbox();
+      if (a === 'dbxforget') { Prefs.set('clipsLink', null); Prefs.set('clipsAuto', false); this.fillPanel(); toast('Dropbox link forgotten (the clips stay on this device)'); }
       if (a === 'pick') q('files').click();
       if (a === 'folder') q('dir').click();
       if (a === 'remove') this.remove(this.mine.find((i) => i.id === this.shownId));
@@ -389,10 +453,12 @@ export class GifDancer {
     q('black').value = Prefs.get('gifBlack') || 'cuts';
     q('fx').value = Prefs.get('gifFx') || 'full';
     q('slow').value = Prefs.get('gifSlow') || 'marked';
+    q('mother').value = Prefs.get('gifMother') === 'off' ? 'off' : 'on';
     q('hq').checked = Prefs.get('gifHq') === true;
     q('beat').value = Prefs.get('gifBeat') || 'soft';
     q('grade').checked = Prefs.get('gifGrade') !== false;
     q('content').value = this.contentMode;
+    this.panel.querySelector('[data-act=dbxforget]').hidden = !Prefs.get('clipsLink');
     const local = this.panel.querySelector('[data-act=local]'); local.hidden = !(this.localClips || []).some((f) => !this.items.some((i) => i.name === f.file && i.blob?.size === f.size));
     const shown = this.items.find((i) => i.id === this.shownId) || cur;
     options(q('loop'), [['auto', 'Auto (fits the tempo)'], ...LOOP_CHOICES.map((c) => [String(c), c < 1 ? 'half a beat' : c === 1 ? '1 beat' : `${c} beats`])]);
@@ -417,13 +483,15 @@ export class GifDancer {
         if (isVideo(f)) {                                                // a video: its rhythm comes from the clip lab (by file name), or is found now
           rec.kind = 'video';
           const known = await this.sidecarOf(f.name);
-          if (known && known.size === f.size) rec.clip = known;
+          if (known && (known.size === f.size || sameClip(known, f.size, await this.durationOf(f)))) rec.clip = known;
           else { toast('Reading the clip…', 1800); rec.clip = await (await import('./clipscan.js')).analyseClip({ src: f, file: f.name, size: f.size }); }
           probe = quiet && known ? null : await readVideoLoop(f, clipRhythm(rec.clip));
         } else probe = await readGif(f);                                 // is it a GIF this can read? (the same work is kept for playing it)
         if (!quiet) { this.cache.set(rec.id, probe); this.trim(); }
+        const old = rec.kind === 'video' ? this.mine.find((i) => i.kind === 'video' && i.name === f.name) : null;       // the same clip again (a smaller copy of it): it takes the old one's place
         this.mine.push(rec); added++;
         await putOne(rec).catch(() => toast('It could not be saved: it is gone after a reload'));
+        if (old) { this.mine = this.mine.filter((i) => i !== old); this.cache.delete(old.id); await delOne(old.id).catch(() => {}); if (Prefs.get('gifCur') === old.id) Prefs.set('gifCur', rec.id); }
         if (!Prefs.get('gifCur') || !this.items.some((i) => i.id === Prefs.get('gifCur'))) Prefs.set('gifCur', rec.id);
       } catch { bad++; }
     }

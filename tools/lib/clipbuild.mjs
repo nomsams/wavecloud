@@ -7,16 +7,30 @@ export const LICENCE_HINT = 'a licence that lets it be shared (CC0, CC-BY, publi
 /** a file name that is safe on a web server; the clip is still found by its id, which comes from the real name (js/clipid.js) */
 export const safeName = (file) => file.replace(/^.*[\\/]/, '').replace(/\.[^.]+$/, '').normalize('NFKD').replace(/[^\w.-]+/g, '-').replace(/-+/g, '-').replace(/^[-.]+|[-.]+$/g, '').toLowerCase() || 'clip';
 
-/** what ffmpeg does to a clip: no sound (the song is the sound; the rhythm was found from the original's sound in the lab), at most `height` pixels tall, a steady frame rate
- *  (the times of every picture stay what they were, so the cuts and the rhythm set in the lab still fit), H.264 that every browser plays, the index first so it starts at once */
-export function ffmpegArgs(src, dst, { height = 480, fps = 30, crf = 28, preset = 'slow' } = {}) {
-  return ['-y', '-v', 'error', '-i', src, '-map', '0:v:0', '-an', '-vf', `scale=-2:'min(ih,${height})',fps=${fps},format=yuv420p`, '-c:v', 'libx264', '-profile:v', 'main', '-preset', preset, '-crf', String(crf), '-movflags', '+faststart', dst];
+/** what ffmpeg does to a clip: no sound (the song is the sound; the rhythm was found from the original's sound in the lab), the SHORT side at most `height` pixels (720: 1280x720 or 720x1280),
+ *  and every picture keeps the time it had (no resampling to another frame rate, so the cuts and the rhythm set in the lab still sit on the same pictures; `halve` keeps every
+ *  second picture, for a clip above 34 fps, with their times unchanged), H.264 that every browser plays, the index first so it starts at once */
+export function ffmpegArgs(src, dst, { height = 480, crf = 28, preset = 'slow', halve = false } = {}) {
+  const scale = `scale='if(gt(iw,ih),-2,min(iw,${height}))':'if(gt(iw,ih),min(ih,${height}),-2)'`;
+  return ['-y', '-v', 'error', '-i', src, '-map', '0:v:0', '-an', '-fps_mode', 'passthrough', '-vf', [halve ? "select='not(mod(n,2))'" : null, scale, 'format=yuv420p'].filter(Boolean).join(','),
+    '-c:v', 'libx264', '-profile:v', 'main', '-preset', preset, '-crf', String(crf), '-movflags', '+faststart', dst];
 }
 
 /** "Duration: 00:00:12.34" and "Stream ... 480x270" out of what `ffmpeg -i` prints */
 export function parseProbe(text) {
-  const d = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(text), s = /Video:.*?,\s*(\d{2,5})x(\d{2,5})/.exec(text);
-  return { durationMs: d ? Math.round((Number(d[1]) * 3600 + Number(d[2]) * 60 + Number(d[3])) * 1000) : null, w: s ? Number(s[1]) : null, h: s ? Number(s[2]) : null };
+  const d = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(text), s = /Video:.*?,\s*(\d{2,5})x(\d{2,5})/.exec(text), st = /start:\s*(-?\d+(?:\.\d+)?)/.exec(text), f = /Video:.*?(\d+(?:\.\d+)?)\s*fps/.exec(text);
+  return { durationMs: d ? Math.round((Number(d[1]) * 3600 + Number(d[2]) * 60 + Number(d[3])) * 1000) : null, w: s ? Number(s[1]) : null, h: s ? Number(s[2]) : null, startMs: st ? Math.round(Number(st[1]) * 1000) : null, fps: f ? Number(f[1]) : null };
+}
+/** "frame= 476" at the end of what `ffmpeg -c copy -f null -` prints: how many pictures a video has */
+export const parseFrames = (text) => { const m = [...String(text).matchAll(/frame=\s*(\d+)/g)].pop(); return m ? Number(m[1]) : null; };
+/** a copy is the same clip only if it has the pictures it should (all of them, or every second one), starts where the original starts and is as long (to a picture) */
+export function copyProblems(src, dst, { srcFrames, dstFrames, halve }) {
+  const out = [], want = halve ? Math.ceil(srcFrames / 2) : srcFrames, period = src.fps ? 1000 / (halve ? src.fps / 2 : src.fps) : 40;
+  if (srcFrames == null || dstFrames == null) out.push('could not count the pictures');
+  else if (dstFrames !== want) out.push(`it has ${dstFrames} pictures, it should have ${want}`);
+  if (src.startMs != null && dst.startMs != null && Math.abs(src.startMs - dst.startMs) > 20) out.push(`it starts ${dst.startMs - src.startMs} ms off`);
+  if (src.durationMs != null && dst.durationMs != null && Math.abs(src.durationMs - dst.durationMs) > Math.max(45, period * 1.1)) out.push(`it is ${dst.durationMs - src.durationMs} ms longer than the original`);
+  return out;
 }
 
 /** The reasons a clip may not be published (empty: it may). record: what the lab saved for it (clips.full.json); credit: its entry in credits.json merged over _default. */

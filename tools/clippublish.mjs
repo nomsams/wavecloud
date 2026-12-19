@@ -16,7 +16,7 @@ export function editsOf(db) {
   const edits = { version: 1, note: 'Set by hand in tools/clip-lab.html (clips by id, see js/clipid.js). Import it in the lab to put it back.', clips: {} };
   for (const [f, c] of Object.entries(db.clips)) {
     const p = c.picture || {};
-    if (c.edited || c.checked || c.cutOffset || c.cutMode || c.slow || c.hold || (p.cuts || []).some((k) => k.hand)) edits.clips[f] = { checked: c.checked, content: c.content, cutMode: c.cutMode, cutOffset: c.cutOffset, slow: c.slow, hold: c.hold, active: c.active, rhythms: c.rhythms, cuts: p.cuts, cutsIgnored: p.cutsIgnored, cutX: p.cutX, cutIso: p.cutIso };
+    if (c.edited || c.checked || c.cutOffset || c.cutMode || c.slow || c.hold || c.mother || (p.cuts || []).some((k) => k.hand)) edits.clips[f] = { checked: c.checked, content: c.content, mother: c.mother, cutMode: c.cutMode, cutOffset: c.cutOffset, slow: c.slow, hold: c.hold, active: c.active, rhythms: c.rhythms, cuts: p.cuts, cutsIgnored: p.cutsIgnored, cutX: p.cutX, cutIso: p.cutIso };
   }
   return edits;
 }
