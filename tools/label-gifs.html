@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WaveCloud · mark the hits of the GIFs</title>
+<!-- Run:  node tools/serve.mjs 8089   then open  http://localhost:8089/tools/label-gifs.html
+     You mark, for each GIF, the frames where a move LANDS (the pose arrives: a step, a bounce, a hit). It is saved to gifs/hits.json,
+     and  node tools/score-gifs.mjs  scores the tempo methods of js/giftime.js against your marks. -->
+<style>
+  :root { color-scheme: dark; --bg: #111; --card: #1b1b1f; --line: #333; --txt: #eee; --dim: #999; --acc: #ff3b3b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.4 system-ui, sans-serif; background: var(--bg); color: var(--txt); display: grid; grid-template-columns: 250px 1fr; height: 100vh; }
+  aside { border-right: 1px solid var(--line); overflow: auto; padding: 8px; }
+  aside h1 { font-size: 15px; margin: 4px 6px 8px; }
+  .item { display: flex; justify-content: space-between; gap: 8px; padding: 7px 9px; border-radius: 8px; cursor: pointer; }
+  .item:hover { background: #222; } .item.on { background: #2a2a31; }
+  .item small { color: var(--dim); white-space: nowrap; } .item.done small { color: #6c6; }
+  main { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px; overflow: auto; min-width: 0; }
+  .how { color: var(--dim); max-width: 760px; margin: 0; }
+  .how b { color: var(--txt); }
+  .stage { display: grid; place-items: center; background: #000 repeating-conic-gradient(#181818 0 25%, #0d0d0d 0 50%) 0 0 / 20px 20px; border-radius: 12px; min-height: 260px; height: 46vh; }
+  canvas#view { max-width: 100%; max-height: 100%; image-rendering: auto; }
+  canvas#line { width: 100%; height: 70px; background: var(--card); border-radius: 8px; cursor: pointer; touch-action: none; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  button { background: #2a2a31; color: var(--txt); border: 1px solid var(--line); border-radius: 8px; padding: 7px 12px; font: inherit; cursor: pointer; }
+  button:hover { background: #34343c; } button.go { background: var(--acc); border-color: var(--acc); color: #fff; font-weight: 700; }
+  select, label { color: var(--dim); } select { background: #222; color: var(--txt); border: 1px solid var(--line); border-radius: 6px; padding: 5px; }
+  .stat { color: var(--dim); font-variant-numeric: tabular-nums; }
+  kbd { background: #2a2a31; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; font-size: 12px; }
+  #msg { color: #6c6; min-height: 1.4em; }
+</style>
+</head>
+<body>
+<aside><h1>GIFs</h1><div id="list"></div></aside>
+<main>
+  <p class="how">Mark every frame where a move <b>lands</b>: the step, the bounce, the head drop: the moment you would want a drum hit to be. Mark <b>one full run</b> of the GIF (it loops), usually 2 to 8 hits. Step with <kbd>←</kbd> <kbd>→</kbd> (<kbd>Shift</kbd> = 5 frames), mark or unmark the frame you see with <kbd>M</kbd>, <kbd>Space</kbd> plays, <kbd>N</kbd> says "done" and goes to the next GIF. Marking while it plays works too, but pausing is more exact. A GIF with no clear hits: leave it empty and press <kbd>N</kbd>.</p>
+  <div class="stage"><canvas id="view"></canvas></div>
+  <canvas id="line" title="Click or drag to move. Red: your hits. Grey: how much moves"></canvas>
+  <div class="row">
+    <button id="prev">◀</button><button id="play">▶ Play</button><button id="next">▶|</button>
+    <select id="speed"><option value="1">normal speed</option><option value="0.5" selected>half speed</option><option value="0.25">quarter speed</option></select>
+    <button id="mark" class="go">Mark this frame (M)</button>
+    <button id="clear">Clear this GIF</button>
+    <button id="done">Done, next GIF (N)</button>
+    <label><input id="peek" type="checkbox"> show the computer's guess (blue; it may sway you, so leave it off while marking)</label>
+  </div>
+  <div class="row"><span class="stat" id="stat"></span></div>
+  <div class="row"><button id="save">Save to gifs/hits.json</button><span id="msg"></span></div>
+</main>
+<script type="module">
+import { decodeGif } from '../js/gifdecode.js';
+import { cumulative, motionOf, impactOf, suggestMarks } from '../js/giftime.js';
+
+const $ = (id) => document.getElementById(id);
+const KEY = 'wavecloud.gifhits.v1';
+let list = [], db = { version: 1, gifs: {} }, cur = null, playing = false, t0 = 0, tAt = 0, dirty = false;
+const view = $('view'), vg = view.getContext('2d'), line = $('line'), lg = line.getContext('2d');
+
+// ---- what is saved: { gifs: { "file.gif": { frames, totalMs, hits: [frame…], hitMs: [ms…], done } } }
+const mine = (f) => (db.gifs[f] ||= { frames: 0, totalMs: 0, hits: [], hitMs: [], done: false });
+function remember() { localStorage.setItem(KEY, JSON.stringify(db)); dirty = true; }
+async function save(quiet) {
+  try {
+    const r = await fetch('/__gifhits', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(db) });
+    if (!r.ok) throw new Error(r.status);
+    dirty = false; if (!quiet) $('msg').textContent = 'Saved to gifs/hits.json';
+  } catch {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(db, null, 1)], { type: 'application/json' })); a.download = 'hits.json'; a.click();
+    $('msg').textContent = 'No server to write to: hits.json was downloaded instead (put it in gifs/)';
+  }
+}
+
+// ---- the list
+function paintList() {
+  $('list').innerHTML = '';
+  list.forEach((g, i) => {
+    const m = db.gifs[g.file], el = document.createElement('div');
+    el.className = 'item' + (cur?.file === g.file ? ' on' : '') + (m?.done ? ' done' : '');
+    el.innerHTML = `<span>${g.name}</span><small>${m?.done ? '✓ ' : ''}${m?.hits.length || 0}</small>`;
+    el.onclick = () => open(i);
+    $('list').append(el);
+  });
+}
+
+// ---- one GIF
+async function open(i) {
+  playing = false; $('play').textContent = '▶ Play';
+  const g = list[i], token = (open.t = (open.t || 0) + 1);
+  $('stat').textContent = 'Reading ' + g.name + '…';
+  const frames = [], delays = [], luma = [];
+  const bytes = new Uint8Array(await (await fetch('../gifs/' + encodeURIComponent(g.file))).arrayBuffer());
+  const scratch = document.createElement('canvas'), sg = scratch.getContext('2d'), tiny = document.createElement('canvas');
+  tiny.width = tiny.height = 24; const tg = tiny.getContext('2d', { willReadFrequently: true });
+  const info = await decodeGif(bytes, (rgba, k, ms, w, h) => {
+    scratch.width = w; scratch.height = h; sg.putImageData(new ImageData(rgba, w, h), 0, 0);
+    const s = Math.min(1, 320 / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.round(w * s); c.height = Math.round(h * s);
+    c.getContext('2d').drawImage(scratch, 0, 0, c.width, c.height); frames.push(c); delays.push(ms);
+    tg.fillStyle = '#808080'; tg.fillRect(0, 0, 24, 24); tg.drawImage(scratch, 0, 0, 24, 24);       // the same grey 24 x 24 picture as the app uses
+    const d = tg.getImageData(0, 0, 24, 24).data, o = new Uint8Array(576);
+    for (let p = 0; p < 576; p++) o[p] = 0.299 * d[p * 4] + 0.587 * d[p * 4 + 1] + 0.114 * d[p * 4 + 2];
+    luma.push(o);
+  }, { yieldEvery: 20 });
+  if (token !== open.t) return;
+  const motion = motionOf(luma);
+  cur = { i, file: g.file, name: g.name, frames, cum: cumulative(delays), n: frames.length, motion, impact: impactOf(motion), at: 0 };
+  const m = mine(g.file); m.frames = cur.n; m.totalMs = Math.round(cur.cum[cur.n]);
+  view.width = frames[0].width; view.height = frames[0].height;
+  paintList(); show();
+}
+const frameAtMs = (ms) => { let i = 0; while (i + 1 < cur.n && cur.cum[i + 1] <= ms) i++; return i; };
+
+function show() {
+  if (!cur) return;
+  vg.clearRect(0, 0, view.width, view.height); vg.drawImage(cur.frames[cur.at], 0, 0);
+  const W = line.width = line.clientWidth * devicePixelRatio, H = line.height = line.clientHeight * devicePixelRatio, n = cur.n, col = W / n;
+  lg.clearRect(0, 0, W, H);
+  const top = Math.max(...cur.motion, 1e-9);
+  lg.fillStyle = '#555'; cur.motion.forEach((v, k) => { const h = (v / top) * H * 0.8; lg.fillRect(k * col, H - h, Math.max(1, col - 1), h); });
+  if ($('peek').checked) {
+    const c = Math.max(1, mine(cur.file).hits.length || 4);
+    lg.fillStyle = '#4aa8ff'; for (const k of suggestMarks(n, c, cur.impact)) lg.fillRect(k * col, 0, Math.max(2, col), H * 0.3);
+  }
+  lg.fillStyle = '#ff3b3b'; for (const k of mine(cur.file).hits) lg.fillRect(k * col - 1, 0, Math.max(3, col + 2), H);
+  lg.fillStyle = '#fff'; lg.fillRect(cur.at * col, 0, Math.max(2, col), H);
+  const m = mine(cur.file);
+  $('stat').textContent = `${cur.name} · frame ${cur.at + 1} / ${n} · ${(cur.cum[cur.at] / 1000).toFixed(2)} s of ${(cur.cum[n] / 1000).toFixed(2)} s · ${m.hits.length} hit${m.hits.length === 1 ? '' : 's'}${m.hits.includes(cur.at) ? ' · THIS FRAME IS MARKED' : ''}`;
+  $('mark').textContent = m.hits.includes(cur.at) ? 'Unmark this frame (M)' : 'Mark this frame (M)';
+}
+function go(k) { cur.at = ((k % cur.n) + cur.n) % cur.n; show(); }
+function mark(add) {
+  if (!cur) return;
+  const m = mine(cur.file), at = cur.at, has = m.hits.includes(at);
+  if (has && !add) m.hits = m.hits.filter((k) => k !== at); else if (!has) m.hits.push(at);
+  m.hits.sort((a, b) => a - b); m.hitMs = m.hits.map((k) => Math.round(cur.cum[k])); m.done = false;
+  remember(); paintList(); show();
+}
+function play() {
+  playing = !playing; $('play').textContent = playing ? '❚❚ Pause' : '▶ Play';
+  if (!playing) return;
+  t0 = performance.now(); tAt = cur.cum[cur.at];
+  const tick = (now) => {
+    if (!playing) return;
+    const total = cur.cum[cur.n], ms = (tAt + (now - t0) * Number($('speed').value)) % total, k = frameAtMs(ms);
+    if (k !== cur.at) { cur.at = k; show(); }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+function finish() {
+  if (!cur) return;
+  const m = mine(cur.file); m.done = true; remember(); save(true).then(() => { $('msg').textContent = `${cur.name}: done (${m.hits.length} hits), saved`; });
+  const next = list.findIndex((g, i) => i > cur.i && !db.gifs[g.file]?.done);
+  open(next >= 0 ? next : (cur.i + 1) % list.length);
+}
+
+// ---- the controls
+$('prev').onclick = () => cur && go(cur.at - 1); $('next').onclick = () => cur && go(cur.at + 1);
+$('play').onclick = () => cur && play(); $('mark').onclick = () => mark();
+$('clear').onclick = () => { if (!cur) return; const m = mine(cur.file); m.hits = []; m.hitMs = []; m.done = false; remember(); paintList(); show(); };
+$('done').onclick = finish; $('save').onclick = () => save(); $('peek').onchange = show;
+let drag = false; const seek = (e) => { const r = line.getBoundingClientRect(); go(Math.floor(((e.clientX - r.left) / r.width) * cur.n)); };
+line.onpointerdown = (e) => { if (!cur) return; drag = true; line.setPointerCapture(e.pointerId); seek(e); };
+line.onpointermove = (e) => { if (drag) seek(e); }; line.onpointerup = () => { drag = false; };
+addEventListener('keydown', (e) => {
+  if (!cur || e.target.matches?.('select, input')) return;
+  const k = e.key.toLowerCase();
+  if (k === 'arrowleft') go(cur.at - (e.shiftKey ? 5 : 1)); else if (k === 'arrowright') go(cur.at + (e.shiftKey ? 5 : 1));
+  else if (k === ' ') play(); else if (k === 'm') mark(playing); else if (k === 'n' || k === 'enter') finish();
+  else if (k === 'p') open((cur.i + list.length - 1) % list.length); else return;
+  e.preventDefault();
+});
+addEventListener('beforeunload', (e) => { if (dirty) { save(true); } });
+
+// ---- start: the GIFs, and what was marked before (this browser's copy and the file)
+const idx = await (await fetch('../gifs/index.json')).json();
+list = idx.gifs;
+try { const r = await fetch('../gifs/hits.json', { cache: 'no-cache' }); if (r.ok) db = await r.json(); } catch { /* none yet */ }
+try { const l = JSON.parse(localStorage.getItem(KEY) || 'null'); if (l) for (const [f, v] of Object.entries(l.gifs || {})) if (!db.gifs[f] || v.hits.length >= db.gifs[f].hits.length) db.gifs[f] = v; } catch { /* ignore */ }
+paintList(); open(Math.max(0, list.findIndex((g) => !db.gifs[g.file]?.done)));
+</script>
+</body>
+</html>

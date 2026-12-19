@@ -55,13 +55,13 @@ export function motionOf(luma) {
  */
 /** Where a movement lands. Davis & Agrawala (Visual Rhythm and Beat, 2018) find the beats of a video at its impacts: the moments the motion
  *  stops short (a drop in speed), not where it is fastest; a dancer's hit is the arrival of the pose, as in the kinematic beats of AIST++.
- *  Half of the weight stays on plain movement so that a GIF that never stands still still gets sensible marks. @returns 0..1 per frame */
-export function impactOf(motion) {
+ *  Part of the weight (1 - weight) stays on plain movement so that a GIF that never stands still still gets sensible marks. @returns 0..1 per frame */
+export function impactOf(motion, weight = 0.6) {
   const n = motion.length, imp = new Float32Array(n);
   for (let i = 0; i < n; i++) imp[i] = Math.max(0, motion[i] - motion[(i + 1) % n]);        // speed into frame i, minus speed into the next: the arrival at i
   const top = (a) => Math.max(1e-9, ...a);
   const ti = top(imp), tm = top(motion);
-  return Float32Array.from(imp, (v, i) => 0.6 * (v / ti) + 0.4 * (motion[i] / tm));
+  return Float32Array.from(imp, (v, i) => weight * (v / ti) + (1 - weight) * (motion[i] / tm));
 }
 export function suggestMarks(n, count, motion) {
   count = Math.max(1, Math.min(Math.round(count), n));
