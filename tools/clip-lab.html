@@ -1,0 +1,457 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WaveCloud · clip lab</title>
+<!-- Run:  node tools/serve.mjs 8089 [--clips=<folder of videos>]   then open  http://localhost:8089/tools/clip-lab.html
+     Looks at the videos of a folder on this computer (default ~/Downloads/visualdj/downloads): their look, pace, sound and picture, finds
+     the rhythm of each, and lets you set BPM, grid, start, spacing, taps and the loop by hand. Saved to clips/clips.full.json (everything,
+     for training) and clips/clips.json (lean, for the app): no video in them, times in ms of the clip, so the same numbers hold for a
+     GIF made from the video later.
+     Everything is on one screen: the picture with TAP right under it, the zoomable timeline under that, the controls beside.
+     Sound is on and the loop (in to out) repeats by itself. -->
+<style>
+  :root { color-scheme: dark; --bg: #111; --card: #1b1b1f; --line: #333; --txt: #eee; --dim: #999; --acc: #ff3b3b; --ok: #6c6; --side: 270px; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; overflow: hidden; }
+  body { font: 13px/1.35 system-ui, sans-serif; background: var(--bg); color: var(--txt); display: grid; grid-template-rows: 38px 1fr; }
+  header { display: flex; align-items: center; gap: 8px; padding: 0 10px; border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 14px; margin: 0 6px 0 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  header .sp { flex: 1; } #msg { color: var(--ok); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40vw; }
+  #wrap { display: grid; grid-template-columns: var(--side) 1fr; min-height: 0; transition: grid-template-columns .15s; }
+  body.collapsed #wrap { grid-template-columns: 0 1fr; }
+  aside { border-right: 1px solid var(--line); overflow: hidden; display: flex; flex-direction: column; gap: 6px; padding: 6px; min-width: 0; }
+  body.collapsed aside { padding: 0; border: 0; visibility: hidden; }
+  #list { overflow: auto; flex: 1; }
+  .item { display: grid; grid-template-columns: 1fr auto; gap: 1px 8px; padding: 5px 8px; border-radius: 7px; cursor: pointer; }
+  .item:hover { background: #222; } .item.on { background: #2a2a31; } .item small { color: var(--dim); } .item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .tags { grid-column: 1 / 3; display: flex; gap: 3px; flex-wrap: wrap; }
+  .tag { font-size: 10.5px; padding: 0 5px; border-radius: 8px; background: #2a2a31; color: var(--dim); } .tag.m { background: #1d3a1d; color: #9d9; } .tag.s { background: #3a2a1d; color: #fc9; } .tag.k { background: #1d2a3a; color: #9cf; }
+  main { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 8px; padding: 8px 10px; min-width: 0; min-height: 0; }
+  #top { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr); gap: 12px; min-height: 0; }
+  #stage { display: flex; flex-direction: column; gap: 6px; min-height: 0; min-width: 0; }
+  #stage video { flex: 1 1 0; min-height: 200px; width: 100%; background: #000; border-radius: 10px; object-fit: contain; }
+  #tapbar { display: flex; align-items: center; gap: 10px; flex: none; }
+  #tap { font-size: 13px; font-weight: 800; padding: 6px 22px; letter-spacing: .06em; background: var(--acc); border-color: var(--acc); border-radius: 8px; user-select: none; touch-action: manipulation; flex: none; }
+  #tap:active, #tap.flash { background: #fff; color: #000; } #tapinfo { color: var(--dim); font-variant-numeric: tabular-nums; }
+  #transport { flex: none; display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+  #ctl { overflow: auto; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding-right: 4px; }
+  .box { background: var(--card); border-radius: 9px; padding: 6px 9px; } .box h2 { font-size: 10.5px; margin: 0 0 4px; color: var(--dim); text-transform: uppercase; letter-spacing: .06em; font-weight: 600; }
+  .row { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; } .row + .row { margin-top: 5px; }
+  button { background: #2a2a31; color: var(--txt); border: 1px solid var(--line); border-radius: 7px; padding: 3px 8px; font: inherit; cursor: pointer; }
+  button:hover { background: #34343c; } button.on { background: var(--acc); border-color: var(--acc); } button.go { background: var(--acc); border-color: var(--acc); font-weight: 700; } button:disabled { opacity: .4; cursor: default; }
+  input[type=number], input[type=text], select { background: #222; color: var(--txt); border: 1px solid var(--line); border-radius: 6px; padding: 3px 5px; font: inherit; }
+  input[type=number] { width: 74px; } input[type=text] { width: 120px; }
+  label { color: var(--dim); } .stat { color: var(--dim); font-variant-numeric: tabular-nums; }
+  #tl { display: flex; flex-direction: column; gap: 3px; }
+  #tlbar { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; } #tlbar .sp { flex: 1; }
+  canvas { display: block; width: 100%; border-radius: 7px; background: var(--card); touch-action: none; }
+  #line { height: 132px; cursor: crosshair; } #map { height: 16px; cursor: pointer; }
+  .legend span { margin-right: 9px; } .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 3px; vertical-align: -1px; }
+  dialog { background: var(--card); color: var(--txt); border: 1px solid var(--line); border-radius: 12px; max-width: min(900px, 92vw); max-height: 86vh; overflow: auto; }
+  dialog::backdrop { background: rgba(0,0,0,.6); }
+  table { border-collapse: collapse; font-size: 12px; } td, th { padding: 2px 8px; text-align: left; } tr:hover { background: #222; } td.n { text-align: right; font-variant-numeric: tabular-nums; }
+  progress { width: 100%; }
+  #mapview { display: none; grid-template-rows: auto minmax(0, 1fr); gap: 8px; min-height: 0; min-width: 0; }
+  body.mapmode #top, body.mapmode #tl { display: none; } body.mapmode #mapview { display: grid; } body.mapmode main { grid-template-rows: minmax(0, 1fr); }
+  #mapbar { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+  #mapbar label { display: inline-flex; gap: 5px; align-items: center; } #mapbar input[type=range] { width: 90px; }
+  #mapbody { position: relative; min-height: 0; min-width: 0; background: var(--card); border-radius: 10px; overflow: hidden; }
+  #mapcv { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 10px; cursor: pointer; }
+  #card { position: absolute; right: 10px; top: 10px; width: 250px; max-height: calc(100% - 20px); overflow: auto; background: rgba(20,20,24,.92); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+  #card h3 { margin: 0 0 2px; font-size: 13px; word-break: break-all; } #card table { width: 100%; } #card .row { margin-top: 6px; }
+  #maphint { position: absolute; left: 12px; bottom: 8px; color: var(--dim); pointer-events: none; }
+  @media (max-width: 760px) { #top { grid-template-columns: 1fr; grid-template-rows: minmax(260px, 1fr) auto; overflow: auto; } #ctl { overflow: visible; } }
+</style>
+</head>
+<body>
+<header>
+  <button id="toggle" title="Hide or show the clip list (\)">☰</button>
+  <h1 id="title">Clip lab</h1><span class="stat" id="dir"></span>
+  <span class="sp"></span><span id="msg"></span>
+  <button id="mapBtn" title="All clips as dots: the closer, the more alike (G)">Map</button><button id="matrix">Which clips follow which</button><button id="save" class="go">Save</button>
+</header>
+<div id="wrap">
+<aside>
+  <div class="row"><button id="scanAll" class="go">Scan all</button><button id="scanOne">Scan this</button></div>
+  <progress id="prog" value="0" max="1" hidden></progress><div class="stat" id="scanMsg"></div>
+  <div id="list"></div>
+</aside>
+<main>
+  <div id="top">
+    <section id="stage">
+      <video id="vid" playsinline></video>
+      <div id="tapbar"><button id="tap" title="T">TAP <small>(T)</small></button><div id="tapinfo"></div></div>
+      <div id="transport">
+        <button id="play" title="Space">▶</button><button id="back" title="one frame back (←)">◀|</button><button id="fwd" title="one frame on (→)">|▶</button>
+        <button id="mute" title="Sound on or off (M)">🔊</button>
+        <select id="speed" title="speed of playback"><option value="1">1×</option><option value="0.5">½×</option><option value="0.25">¼×</option></select>
+        <label><input id="loopOn" type="checkbox" checked> loop in↔out</label>
+        <label>latency <input id="lat" type="number" value="0" step="10"> ms</label>
+        <button id="refit" title="Make the grid from the taps">Grid from taps</button><button id="clearTaps">Clear taps</button>
+      </div>
+    </section>
+    <section id="ctl">
+      <div class="box"><h2>Rhythm <span class="stat" id="facts1"></span></h2>
+        <div class="row" id="tabs"></div>
+        <div class="row"><button id="useSound">Sound's grid</button><button id="usePicture">Picture's grid</button><button id="auto">Auto loop</button><button id="addR">+ rhythm</button><button id="delR">Delete</button><input id="label" type="text" placeholder="name"></div>
+      </div>
+      <div class="box"><h2>Grid</h2>
+        <div class="row"><label>BPM <input id="bpm" type="number" step="0.1" min="30" max="400"></label><button id="half">÷2</button><button id="double">×2</button>
+          <label>hits <select id="every"><option value="0.5">half beats</option><option value="1">every beat</option><option value="2">every 2nd</option><option value="4">every 4th</option></select></label></div>
+        <div class="row"><label>start</label><button data-nudge="-50">−50</button><button data-nudge="-10">−10</button><button data-nudge="-1">−1</button><input id="start" type="number" step="1"><button data-nudge="1">+1</button><button data-nudge="10">+10</button><button data-nudge="50">+50</button><button id="startHere" title="Set the grid start to the picture on screen">= now</button></div>
+      </div>
+      <div class="box"><h2>Loop <span class="stat" id="beats"></span></h2>
+        <div class="row"><label>in <input id="in" type="number" step="10"></label><button id="inHere">= now</button><label>out <input id="out" type="number" step="10"></label><button id="outHere">= now</button><button id="snap" title="Make the loop a whole number of beats">Whole beats</button><label title="How many bars the mixer keeps this clip before it cuts to the next (empty: as suits the clip)">plays <input id="hold" type="number" min="1" max="64" placeholder="auto"> bars</label></div>
+      </div>
+      <div class="box"><h2>Try it at a song's tempo</h2>
+        <div class="row"><label>Song <input id="songBpm" type="number" value="124" min="60" max="200"> BPM</label><button id="prev">▶ Loop + click</button><label>click <input id="clickShift" type="number" value="0" step="10"> ms</label></div>
+        <div class="stat" id="prevInfo">Played faster or slower so that its beats land on the click (the clip's own sound is off meanwhile).</div>
+      </div>
+      <div class="box"><h2>This clip</h2><div class="row"><label>content <select id="content"><option value="nssfw">NSSFW</option><option value="sfw">SFW</option></select></label><button id="allNs" title="Mark every clip NSSFW">all NSSFW</button><button id="allSfw" title="Mark every clip SFW">all SFW</button></div><div class="stat" id="facts" style="margin-top:4px"></div></div>
+    </section>
+  </div>
+  <section id="mapview">
+    <div id="mapbar">
+      <strong>Closer = more alike</strong>
+      <label>look <input id="wLook" type="range" min="0" max="100" value="35"></label>
+      <label>pace <input id="wPace" type="range" min="0" max="100" value="20"></label>
+      <label>tempo <input id="wTempo" type="range" min="0" max="100" value="15"></label>
+      <label>joins <input id="wJoin" type="range" min="0" max="100" value="30"></label>
+      <label><input id="showTree" type="checkbox" checked> links</label>
+      <label><input id="showNames" type="checkbox" checked> names</label>
+      <span class="stat" id="mapInfo"></span><span class="sp" style="flex:1"></span>
+      <button id="mapBack" title="Back to the editor (G or Esc)">Editor</button>
+    </div>
+    <div id="mapbody"><canvas id="mapcv"></canvas><div id="card" hidden></div><div id="maphint">Click a dot to see it · double-click to edit it · colour = look of the clip · size = pace · ring = music</div></div>
+  </section>
+  <section id="tl">
+    <div id="tlbar">
+      <button id="zin" title="Zoom in (+ or wheel)">＋</button><button id="zout" title="Zoom out (−)">－</button><button id="zfit" title="Whole clip (F)">Fit</button><button id="zloop" title="Zoom to the loop (L)">Loop</button>
+      <label><input id="follow" type="checkbox" checked> follow</label>
+      <span class="stat" id="zinfo"></span><span class="sp"></span>
+      <span class="legend stat"><span><i style="background:#4aa8ff"></i>picture hits</span><span><i style="background:#6c6"></i>sound beats</span><span><i style="background:#fc9"></i>hits</span><span><i style="background:#ff3b3b"></i>loop</span><span><i style="background:#b6f"></i>taps</span></span>
+    </div>
+    <canvas id="line" title="Click: move. Wheel: zoom. Shift+wheel or drag the strip below: scroll. Drag a red end: loop in/out. Alt+click: grid start here"></canvas>
+    <canvas id="map" title="The whole clip: drag to scroll"></canvas>
+  </section>
+</main>
+</div>
+<dialog id="dlg"><div id="dlgBody"></div><div class="row" style="margin-top:8px"><button id="dlgClose">Close</button></div></dialog>
+<script type="module">
+import { analyseClip, edgesOf, openVideo } from '../js/clipscan.js';
+import { shiftStart, stretch, spacing, addTap, autoLoop, makeRhythm, hitTimes, loopBeats, gridFromBeats } from '../js/clipgrid.js';
+import { joinScore, loopScore } from '../js/clipstyle.js';
+import { distanceMatrix, layout, fit, tree, nearest, stress, dotColour, bpmOf as clipBpm } from '../js/clipmap.js';
+
+const $ = (id) => document.getElementById(id), KEY = 'wavecloud.cliplab.v1';
+let files = [], db = { version: 1, clips: {} }, cur = null, taps = [], scanning = false, view = { a: 0, b: 1 }, prev = null;
+const vid = $('vid'), line = $('line'), g = line.getContext('2d'), map = $('map'), mg = map.getContext('2d');
+const bpmOf = (p) => 60000 / p, msg = (t) => { $('msg').textContent = t; };
+const rec = () => db.clips[cur], R = () => rec()?.rhythms[rec().active];
+const dur = () => rec()?.duration || (vid.duration * 1000) || 1;
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+
+// ---- sound: on by default (a browser only lets sound start after a click or key press, so the first play is by you)
+let sound = localStorage.getItem(KEY + '.sound') !== 'off';
+function applySound() { vid.muted = !sound || !!prev; $('mute').textContent = sound ? '🔊' : '🔇'; }
+$('mute').onclick = () => { sound = !sound; localStorage.setItem(KEY + '.sound', sound ? 'on' : 'off'); applySound(); };
+applySound();
+
+// ---- saving
+let timer = 0;
+const remember = () => { localStorage.setItem(KEY, JSON.stringify(db)); clearTimeout(timer); timer = setTimeout(() => save(true), 800); };
+async function save(quiet) {
+  try {
+    if (cur && rec() && R()) { const o = await openVideo('/__clips/file/' + encodeURIComponent(cur)); try { rec().loopEdges = await edgesOf(o.video, R()); } finally { o.revoke(); } }
+    const r = await fetch('/__clips/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(db) });
+    if (!r.ok) throw new Error(r.status); if (!quiet) msg('Saved');
+  } catch { msg('Not saved to the server (is it running?): kept in this browser'); }
+}
+
+// ---- the list
+function paintList() {
+  $('list').innerHTML = '';
+  for (const f of files) {
+    const c = db.clips[f.file], r = c?.rhythms[c.active], el = document.createElement('div');
+    el.className = 'item' + (cur === f.file ? ' on' : ''); el.title = f.file;
+    const tags = c ? [r ? `<span class="tag ${r.source === 'audio' ? 'm' : ''}">${Math.round(bpmOf(r.grid.period))} BPM · ${r.source}${c.rhythms.length > 1 ? ' ×' + c.rhythms.length : ''}</span>` : '<span class="tag">no rhythm</span>',
+      c.sound?.music ? '<span class="tag m">music</span>' : c.sound?.has ? '<span class="tag">sound</span>' : '<span class="tag">silent</span>',
+      c.style.reveal > 0.5 ? '<span class="tag s">reveal</span>' : '', c.style.scratch > 0.5 ? '<span class="tag s">scratch</span>' : '', `<span class="tag k">pace ${c.pace.toFixed(2)}</span>`, `<span class="tag ${c.content === 'sfw' ? 'm' : 's'}">${c.content === 'sfw' ? 'SFW' : 'NSSFW'}</span>`, c.edited ? '<span class="tag m">edited</span>' : ''].join('') : '<span class="tag">not scanned</span>';
+    el.innerHTML = `<span>${f.file.replace(/\.\w+$/, '')}</span><small>${c ? (c.duration / 1000).toFixed(1) + ' s' : ''}</small><div class="tags">${tags}</div>`;
+    el.onclick = () => open(f.file);
+    $('list').append(el);
+  }
+}
+$('toggle').onclick = () => { document.body.classList.toggle('collapsed'); localStorage.setItem(KEY + '.collapsed', document.body.classList.contains('collapsed') ? '1' : '0'); setTimeout(draw, 200); };
+{ const st = localStorage.getItem(KEY + '.collapsed'); if (st === '1' || (st === null && innerWidth < 1100)) document.body.classList.add('collapsed'); }      // a narrow window starts with the list hidden
+
+// ---- scanning
+async function scan(file) {
+  const f = files.find((x) => x.file === file);
+  $('scanMsg').textContent = 'Scanning ' + file.replace(/\.\w+$/, '') + '…';
+  const keep = db.clips[file];
+  const r = await analyseClip({ src: '/__clips/file/' + encodeURIComponent(file), file, size: f.size, onStep: (s, p) => { $('prog').value = p; } });
+  if (keep?.edited) { r.rhythms = keep.rhythms; r.active = keep.active; r.edited = true; }
+  if (keep?.content) r.content = keep.content;       // a scan never throws away what you set by hand
+  db.clips[file] = r; remember(); paintList();
+}
+$('scanAll').onclick = async () => {
+  if (scanning) return; scanning = true; $('prog').hidden = false;
+  const todo = files.filter((f) => !db.clips[f.file] || db.clips[f.file].size !== f.size);
+  for (let i = 0; i < todo.length; i++) { $('scanMsg').textContent = `${i + 1} / ${todo.length}`; try { await scan(todo[i].file); } catch (e) { console.warn(todo[i].file, e); $('scanMsg').textContent = todo[i].file + ': ' + e.message; } }
+  scanning = false; $('prog').hidden = true; $('scanMsg').textContent = `${files.filter((f) => db.clips[f.file]).length} clips scanned`; await save(true);
+  if (!cur) open(files[0].file);
+};
+$('scanOne').onclick = async () => { if (!cur || scanning) return; scanning = true; $('prog').hidden = false; await scan(cur); scanning = false; $('prog').hidden = true; open(cur); };
+
+// ---- one clip
+function open(file) {
+  cur = file; taps = []; stopPreview(); paintList(); $('title').textContent = file.replace(/\.\w+$/, '');
+  vid.src = '/__clips/file/' + encodeURIComponent(file); applySound();
+  view = { a: 0, b: db.clips[file]?.duration || 1 };
+  if (!db.clips[file]) { $('facts').textContent = 'Not scanned yet: press "Scan this".'; draw(); return; }
+  show(); fitView();
+  vid.addEventListener('loadedmetadata', () => { const r = R(); if (r) vid.currentTime = r.in / 1000; }, { once: true });
+}
+function show() {
+  const c = rec(), r = R();
+  $('tabs').innerHTML = '';
+  c.rhythms.forEach((x, i) => { const b = document.createElement('button'); b.textContent = x.label || `rhythm ${i + 1}`; b.className = i === c.active ? 'on' : ''; b.onclick = () => { c.active = i; taps = []; show(); }; $('tabs').append(b); });
+  if (r) {
+    $('bpm').value = bpmOf(r.grid.period).toFixed(2); $('start').value = Math.round(r.grid.start); $('in').value = Math.round(r.in); $('out').value = Math.round(r.out);
+    $('every').value = String(r.grid.every); $('label').value = r.label || '';
+    $('beats').textContent = `${loopBeats(r).toFixed(2)} beats · ${hitTimes(r).length} hits`;
+  }
+  $('content').value = c.content === 'sfw' ? 'sfw' : 'nssfw';
+  $('hold').value = c.hold || '';
+  $('useSound').disabled = !c.sound?.grid; $('usePicture').disabled = !c.picture?.grid;
+  const f = (x) => x.toFixed(2);
+  $('facts1').textContent = `${c.rhythms.length} · ${r ? r.source : ''}`;
+  $('facts').innerHTML = `${(c.duration / 1000).toFixed(1)} s · ${c.w}×${c.h} · pace ${f(c.pace)} · loops on itself ${Math.round(loopScore(c) * 100)} %<br>hue ${f(c.look.hue)} sat ${f(c.look.sat)} bright ${f(c.look.val)} contrast ${f(c.look.contrast)}<br>reveal ${f(c.style.reveal)} · scratch ${f(c.style.scratch)} · cuts ${c.style.cuts.length} · black ${Math.round(c.style.blackFraction * 100)} %<br>sound: ${c.sound.music ? 'music, ' + c.sound.beats.length + ' beats' + (c.sound.grid ? ' (' + Math.round(bpmOf(c.sound.grid.period)) + ' BPM)' : '') : c.sound.has ? 'no clear beat' : 'none'} · picture grid: ${c.picture.grid ? Math.round(bpmOf(c.picture.grid.period)) + ' BPM' : 'none'}`;
+  $('tapinfo').textContent = taps.length ? `${taps.length} taps` : ''; draw();
+}
+function set(next, edited = true) { const c = rec(); c.rhythms[c.active] = { ...R(), ...next, label: next.label ?? R().label }; if (edited) c.edited = true; remember(); show(); paintList(); }
+
+// ---- the timeline: zoom and scroll
+const span = () => view.b - view.a;
+const xOf = (ms) => ((ms - view.a) / span()) * line.width;
+function fitView() { view = { a: 0, b: dur() }; draw(); }
+function zoomTo(a, b) { const d = dur(); const w = clamp(b - a, Math.min(300, d), d); a = clamp(a, 0, d - w); view = { a, b: a + w }; draw(); }
+function zoomAt(factor, ms) { const w = clamp(span() * factor, Math.min(300, dur()), dur()), k = (ms - view.a) / span(); zoomTo(ms - k * w, ms - k * w + w); }
+$('zin').onclick = () => zoomAt(0.5, vid.currentTime * 1000); $('zout').onclick = () => zoomAt(2, vid.currentTime * 1000); $('zfit').onclick = fitView;
+$('zloop').onclick = () => { const r = R(); if (r) { const pad = (r.out - r.in) * 0.05; zoomTo(r.in - pad, r.out + pad); } };
+function ruler(H) {
+  const steps = [5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 30000], px = line.width / span(), want = (90 * devicePixelRatio) / px;
+  const step = steps.find((s) => s >= want) || steps.at(-1);
+  g.font = `${10 * devicePixelRatio}px system-ui`; g.fillStyle = '#777'; g.strokeStyle = '#2c2c32'; g.lineWidth = 1;
+  for (let t = Math.ceil(view.a / step) * step; t < view.b; t += step) { const x = Math.round(xOf(t)) + 0.5; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); g.fillText(`${+(t / 1000).toFixed(3)}s`, x + 3, 11 * devicePixelRatio); }
+}
+function draw() {
+  const W = (line.width = Math.max(10, line.clientWidth * devicePixelRatio)), H = (line.height = line.clientHeight * devicePixelRatio);
+  g.clearRect(0, 0, W, H);
+  const c = rec(); if (!c) return;
+  ruler(H);
+  const r = R(), top = Math.max(...c.picture.impact, 1e-9), bw = Math.max(1.5, (c.picture.step / span()) * W);
+  g.fillStyle = '#4aa8ff'; c.picture.times.forEach((t, i) => { if (t < view.a - 50 || t > view.b + 50) return; const h = (c.picture.impact[i] / top) * H * 0.55; g.fillRect(xOf(t), H - h, bw, h); });
+  g.fillStyle = '#6c6'; for (const b of c.sound.beats) if (b >= view.a && b <= view.b) g.fillRect(xOf(b) - 1, H * 0.12, 2, H * 0.16);
+  g.fillStyle = 'rgba(255,255,255,.3)'; for (const [a, b] of c.style.black) g.fillRect(xOf(a), H * 0.93, Math.max(2, xOf(b) - xOf(a)), H * 0.07);
+  if (r) {
+    g.fillStyle = 'rgba(255,59,59,.12)'; g.fillRect(xOf(r.in), 0, xOf(r.out) - xOf(r.in), H);
+    g.fillStyle = '#ff3b3b'; g.fillRect(xOf(r.in) - 1, 0, 3, H); g.fillRect(xOf(r.out) - 1, 0, 3, H);
+    g.fillStyle = 'rgba(255,204,153,.22)'; const P = r.grid.period; for (let t = r.grid.start + Math.floor((view.a - r.grid.start) / P) * P; t < view.b; t += P) if (t >= view.a) g.fillRect(xOf(t), 0, 1, H);
+    g.fillStyle = '#fc9'; for (const t of hitTimes(r)) if (t >= view.a && t <= view.b) g.fillRect(xOf(t) - 1, H * 0.3, 3, H * 0.4);
+  }
+  g.fillStyle = '#b6f'; for (const t of taps) if (t >= view.a && t <= view.b) g.fillRect(xOf(t) - 1, H * 0.1, 3, H * 0.8);
+  g.fillStyle = '#fff'; g.fillRect(xOf(vid.currentTime * 1000), 0, 2, H);
+  $('zinfo').textContent = `${(view.a / 1000).toFixed(2)}–${(view.b / 1000).toFixed(2)} s of ${(dur() / 1000).toFixed(1)} s · ${(dur() / span()).toFixed(1)}×`;
+  const MW = (map.width = Math.max(10, map.clientWidth * devicePixelRatio)), MH = (map.height = map.clientHeight * devicePixelRatio);
+  mg.clearRect(0, 0, MW, MH); mg.fillStyle = '#35506b'; c.picture.times.forEach((t, i) => { const h = (c.picture.impact[i] / top) * MH; mg.fillRect((t / dur()) * MW, MH - h, 1.5, h); });
+  mg.fillStyle = 'rgba(255,255,255,.18)'; mg.fillRect((view.a / dur()) * MW, 0, (span() / dur()) * MW, MH);
+  mg.fillStyle = '#fff'; mg.fillRect(((vid.currentTime * 1000) / dur()) * MW, 0, 2, MH);
+}
+const msAt = (e) => { const b = line.getBoundingClientRect(); return clamp(view.a + ((e.clientX - b.left) / b.width) * span(), 0, dur()); };
+let drag = null;
+line.onpointerdown = (e) => {
+  if (!cur || !rec()) return; line.setPointerCapture(e.pointerId); const ms = msAt(e), r = R(), px = (x) => Math.abs(((x - view.a) / span()) * line.clientWidth - (e.clientX - line.getBoundingClientRect().left)) < 8;
+  if (e.altKey && r) { set({ grid: { ...r.grid, start: Math.round(ms) }, source: 'hand' }); return; }
+  drag = r && px(r.in) ? 'in' : r && px(r.out) ? 'out' : 'seek';
+  if (drag === 'seek') vid.currentTime = ms / 1000;
+};
+line.onpointermove = (e) => { if (!drag) return; const ms = Math.round(msAt(e)); if (drag === 'seek') vid.currentTime = ms / 1000; else set({ [drag]: ms }); };
+line.onpointerup = () => { drag = null; };
+line.onwheel = (e) => {
+  e.preventDefault();
+  if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) { const d = ((e.deltaX || e.deltaY) / line.clientWidth) * span(); zoomTo(view.a + d, view.b + d); }
+  else zoomAt(Math.exp(e.deltaY * 0.002), msAt(e));
+};
+let mdrag = false;
+const mapMove = (e) => { const b = map.getBoundingClientRect(), ms = ((e.clientX - b.left) / b.width) * dur(); zoomTo(ms - span() / 2, ms + span() / 2); };
+map.onpointerdown = (e) => { mdrag = true; map.setPointerCapture(e.pointerId); mapMove(e); }; map.onpointermove = (e) => { if (mdrag) mapMove(e); }; map.onpointerup = () => { mdrag = false; };
+function follow() { const t = vid.currentTime * 1000; if ($('follow').checked && !vid.paused && (t < view.a || t > view.b - span() * 0.1)) zoomTo(t - span() * 0.2, t + span() * 0.8); }
+// the loop repeats by itself: at the out point it jumps back to the in point
+function loopCheck() { const r = R(); if (!r || !$('loopOn').checked || vid.paused || prev) return; const t = vid.currentTime * 1000; if (t >= r.out - 20 || t < r.in - 400) vid.currentTime = r.in / 1000; }
+vid.ontimeupdate = () => { loopCheck(); follow(); draw(); };
+setInterval(() => { if (!vid.paused) { loopCheck(); follow(); draw(); } }, 30); addEventListener('resize', draw);
+
+// ---- transport
+$('play').onclick = () => { if (vid.paused) { const r = R(); if (r && $('loopOn').checked && (vid.currentTime * 1000 >= r.out - 20 || vid.currentTime * 1000 < r.in)) vid.currentTime = r.in / 1000; vid.play(); } else vid.pause(); };
+vid.onplay = () => { $('play').textContent = '❚❚'; vid.playbackRate = prev ? vid.playbackRate : Number($('speed').value); }; vid.onpause = () => { $('play').textContent = '▶'; draw(); };
+$('speed').onchange = () => { vid.playbackRate = Number($('speed').value); };
+$('back').onclick = () => { vid.pause(); vid.currentTime -= 1 / 30; }; $('fwd').onclick = () => { vid.pause(); vid.currentTime += 1 / 30; };
+
+// ---- editing
+const impacts = () => { const c = rec(); return c.picture.times.map((t, i) => ({ t, w: c.picture.impact[i] })); };
+$('useSound').onclick = () => { const c = rec(); set({ ...makeRhythm({ ...c.sound.grid, every: 1 }, c.duration, impacts(), 'audio'), label: 'sound grid' }); };
+$('usePicture').onclick = () => { const c = rec(); set({ ...makeRhythm({ ...c.picture.grid, every: 1 }, c.duration, impacts(), 'visual'), label: 'picture grid' }); };
+$('auto').onclick = () => { const c = rec(), r = R(), l = autoLoop(r.grid, c.duration, impacts()); set({ in: l.in, out: l.out, grid: { ...r.grid, start: l.in } }); };
+$('bpm').onchange = () => { const r = R(); set({ grid: { ...r.grid, period: 60000 / Number($('bpm').value) }, source: 'hand' }); };
+$('half').onclick = () => set({ grid: stretch(R().grid, 2), source: 'hand' }); $('double').onclick = () => set({ grid: stretch(R().grid, 0.5), source: 'hand' });
+$('every').onchange = () => set({ grid: spacing(R().grid, Number($('every').value)) });
+$('start').onchange = () => set({ grid: { ...R().grid, start: Number($('start').value) }, source: 'hand' });
+document.querySelectorAll('[data-nudge]').forEach((b) => { b.onclick = () => set({ grid: shiftStart(R().grid, Number(b.dataset.nudge)), source: 'hand' }); });
+$('startHere').onclick = () => set({ grid: { ...R().grid, start: Math.round(vid.currentTime * 1000) }, source: 'hand' });
+$('in').onchange = () => set({ in: Number($('in').value) }); $('out').onchange = () => set({ out: Number($('out').value) });
+$('inHere').onclick = () => set({ in: Math.round(vid.currentTime * 1000) }); $('outHere').onclick = () => set({ out: Math.round(vid.currentTime * 1000) });
+$('snap').onclick = () => { const r = R(), n = Math.max(1, Math.round((r.out - r.in) / r.grid.period)); set({ out: Math.round(r.in + n * r.grid.period) }); };
+$('label').onchange = () => set({ label: $('label').value });
+$('hold').onchange = () => { const v = Math.round(Number($('hold').value)); if (v > 0) rec().hold = v; else delete rec().hold; remember(); };
+$('content').onchange = () => { rec().content = $('content').value; remember(); paintList(); };
+const markAll = (v) => { for (const c of Object.values(db.clips)) c.content = v; remember(); show(); paintList(); msg('All clips are ' + v.toUpperCase()); };
+$('allNs').onclick = () => markAll('nssfw'); $('allSfw').onclick = () => markAll('sfw');
+$('addR').onclick = () => { const c = rec(), r = R() || { in: 0, out: c.duration, grid: { start: 0, period: 500, every: 1 }, source: 'hand' }; c.rhythms.push({ ...JSON.parse(JSON.stringify(r)), label: 'rhythm ' + (c.rhythms.length + 1), source: 'hand' }); c.active = c.rhythms.length - 1; c.edited = true; remember(); show(); paintList(); };
+$('delR').onclick = () => { const c = rec(); if (!c.rhythms.length) return; c.rhythms.splice(c.active, 1); c.active = Math.max(0, c.active - 1); c.edited = true; remember(); show(); paintList(); };
+
+// ---- taps: the time of the video at the moment of the tap (minus latency); the grid can be made from them
+function tap() {
+  if (!cur || !R()) return; const t = Math.round(vid.currentTime * 1000 - Number($('lat').value));
+  const near = addTap({ ...R(), anchors: taps }, t).tapNear; taps.push(t);
+  $('tapinfo').textContent = `${taps.length} taps · ${near ? 'on the grid' : 'off the grid'}`; $('tap').classList.add('flash'); setTimeout(() => $('tap').classList.remove('flash'), 90); draw();
+}
+$('tap').onpointerdown = (e) => { e.preventDefault(); tap(); };
+$('clearTaps').onclick = () => { taps = []; $('tapinfo').textContent = ''; draw(); };
+$('refit').onclick = () => {
+  if (taps.length < 3) { msg('Tap at least 3 times'); return; }
+  const fit = gridFromBeats(taps); if (!fit) return;
+  set({ grid: { start: fit.start, period: fit.period, every: 1 }, source: 'tap', label: 'taps' }); taps = []; $('tapinfo').textContent = `grid from taps: ${Math.round(bpmOf(fit.period))} BPM`;
+};
+
+// ---- the loop at a song's tempo, with a click
+let actx = null;
+function click(at, accent) { const o = actx.createOscillator(), a = actx.createGain(); o.frequency.value = accent ? 1600 : 1000; a.gain.setValueAtTime(0.35, at); a.gain.exponentialRampToValueAtTime(0.001, at + 0.04); o.connect(a).connect(actx.destination); o.start(at); o.stop(at + 0.05); }
+function stopPreview() { if (prev) { clearInterval(prev.tick); vid.pause(); vid.playbackRate = Number($('speed').value); prev = null; $('prev').textContent = '▶ Loop + click'; applySound(); } }
+$('prev').onclick = async () => {
+  if (prev) { stopPreview(); return; }
+  const r = R(); if (!r) return;
+  actx ||= new AudioContext(); await actx.resume();
+  const songP = 60000 / Number($('songBpm').value), rate = clamp(r.grid.period / songP, 0.0625, 8), hits = hitTimes(r), first = hits[0] ?? r.in;
+  const loopMs = (r.out - first) / rate;
+  prev = { tick: 0 }; applySound(); $('prev').textContent = '■ Stop';
+  $('prevInfo').textContent = `clip ${Math.round(bpmOf(r.grid.period))} BPM at ${rate.toFixed(3)}× to match ${Math.round(bpmOf(songP))} BPM · one loop ${(loopMs / 1000).toFixed(2)} s`;
+  let t0 = 0, k = 0;
+  const begin = async () => { vid.currentTime = first / 1000; vid.playbackRate = rate; await vid.play().catch(() => {}); t0 = actx.currentTime + 0.05 + Number($('clickShift').value) / 1000; k = 0; };
+  await begin();
+  prev.tick = setInterval(() => {
+    if (!prev) return;
+    if (vid.currentTime * 1000 >= r.out - 30 || vid.ended) { begin(); return; }
+    while (t0 + (k * songP) / 1000 < actx.currentTime + 0.15) { click(Math.max(actx.currentTime, t0 + (k * songP) / 1000), k % 4 === 0); k++; }
+  }, 25);
+};
+
+addEventListener('keydown', (e) => {
+  if (e.target.matches?.('input, select, textarea') || e.metaKey || e.ctrlKey) return;
+  const k = e.key.toLowerCase();
+  if (k === 't') tap(); else if (k === ' ') $('play').click(); else if (k === 'm') $('mute').click();
+  else if (k === 'arrowleft') { vid.pause(); vid.currentTime -= e.shiftKey ? 1 : 1 / 30; } else if (k === 'arrowright') { vid.pause(); vid.currentTime += e.shiftKey ? 1 : 1 / 30; }
+  else if (k === '+' || k === '=') zoomAt(0.5, vid.currentTime * 1000); else if (k === '-') zoomAt(2, vid.currentTime * 1000); else if (k === 'f') fitView(); else if (k === 'l') $('zloop').click();
+  else if (k === 'g') $('mapBtn').click(); else if (k === 'escape' && document.body.classList.contains('mapmode')) setMode(false);
+  else if (k === '\\') $('toggle').click();
+  else if (k === 'arrowdown') { const i = files.findIndex((f) => f.file === cur); if (files[i + 1]) open(files[i + 1].file); } else if (k === 'arrowup') { const i = files.findIndex((f) => f.file === cur); if (files[i - 1]) open(files[i - 1].file); }
+  else return;
+  e.preventDefault();
+});
+
+// ---- which clip can follow which
+$('save').onclick = () => save();
+$('dlgClose').onclick = () => $('dlg').close();
+$('matrix').onclick = () => {
+  const names = Object.keys(db.clips), body = $('dlgBody');
+  if (!cur || !db.clips[cur]) { body.textContent = 'Open a scanned clip first.'; $('dlg').showModal(); return; }
+  const me = db.clips[cur];
+  const rows = (dir) => names.filter((n) => n !== cur).map((n) => {
+    const o = db.clips[n], a = dir === 'after' ? me.loopEdges || me.edges : o.loopEdges || o.edges, b = dir === 'after' ? o.loopEdges || o.edges : me.loopEdges || me.edges;
+    return { n, s: joinScore(a.last, b.first) };
+  }).sort((x, y) => y.s - x.s).slice(0, 8);
+  const tab = (list) => '<table>' + list.map((x) => `<tr><td>${x.n.replace(/\.\w+$/, '')}</td><td class="n">${Math.round(x.s * 100)} %</td><td class="n">${Math.round(60000 / (db.clips[x.n].rhythms[db.clips[x.n].active]?.grid.period || 1e9))} BPM</td><td class="n">pace ${db.clips[x.n].pace.toFixed(2)}</td></tr>`).join('') + '</table>';
+  body.innerHTML = `<h3>After "${cur.replace(/\.\w+$/, '')}"</h3><div class="stat">its last picture against the first of the others (the loop's ends when a loop is set)</div>${tab(rows('after'))}<h3>Before it</h3>${tab(rows('before'))}<div class="stat" style="margin-top:6px">Everything at once: <code>node tools/clip-compat.mjs</code></div>`;
+  $('dlg').showModal();
+};
+
+// ---- the map: every clip a dot, the distance on the screen is how different the clips are
+const mapcv = $('mapcv'), mc = mapcv.getContext('2d');
+let M = null, sel = null, hov = null;                                  // M: { names, D, X (flat), tree } computed when the weights or the clips change
+const weights = () => ({ look: $('wLook').value / 100, pace: $('wPace').value / 100, tempo: $('wTempo').value / 100, join: $('wJoin').value / 100 });
+function buildMap() {
+  const names = Object.keys(db.clips).filter((n) => db.clips[n].rhythms);
+  const clips = names.map((n) => db.clips[n]), D = distanceMatrix(clips, weights()), X = layout(D);
+  M = { names, clips, D, X, links: tree(D), stress: stress(D, X) };
+  $('mapInfo').textContent = `${names.length} clips · map keeps ${Math.round((1 - Math.min(1, M.stress)) * 100)} % of the distances`;
+}
+const short = (n) => n.replace(/\.\w+$/, '');
+function drawMap() {
+  const W = (mapcv.width = Math.max(10, mapcv.clientWidth * devicePixelRatio)), H = (mapcv.height = Math.max(10, mapcv.clientHeight * devicePixelRatio)), dp = devicePixelRatio;
+  mc.clearRect(0, 0, W, H); if (!M || !M.names.length) { mc.fillStyle = '#999'; mc.font = `${14 * dp}px system-ui`; mc.fillText('Scan the clips first (Scan all).', 20 * dp, 30 * dp); return; }
+  const P = fit(M.X, W, H, 46 * dp); M.P = P;
+  const near = sel != null ? new Set(nearest(M.D, sel, 5).map(([j]) => j)) : new Set();
+  if ($('showTree').checked) for (const [i, j, d] of M.links) {
+    const hot = sel != null && ((i === sel && near.has(j)) || (j === sel && near.has(i)));
+    mc.strokeStyle = hot ? 'rgba(255,255,255,.85)' : 'rgba(150,170,200,.28)'; mc.lineWidth = (hot ? 2.2 : 1 + 1.6 * (1 - d)) * dp;
+    mc.beginPath(); mc.moveTo(P[i][0], P[i][1]); mc.lineTo(P[j][0], P[j][1]); mc.stroke();
+  }
+  M.names.forEach((n, i) => {
+    const c = M.clips[i], r = 5 + 9 * c.pace, [x, y] = P[i];
+    mc.beginPath(); mc.arc(x, y, r * dp, 0, Math.PI * 2); mc.fillStyle = dotColour(c.look); mc.fill();
+    if (c.sound?.music) { mc.lineWidth = 2 * dp; mc.strokeStyle = 'rgba(255,255,255,.8)'; mc.stroke(); }
+    if (i === sel || i === hov || n === cur) { mc.beginPath(); mc.arc(x, y, (r + 5) * dp, 0, Math.PI * 2); mc.lineWidth = 2.5 * dp; mc.strokeStyle = n === cur ? '#ff3b3b' : '#fff'; mc.stroke(); }
+  });
+  if ($('showNames').checked) {
+    mc.font = `${10.5 * dp}px system-ui`; mc.textBaseline = 'middle';
+    M.names.forEach((n, i) => { const [x, y] = P[i], t = short(n).slice(0, 14); mc.fillStyle = i === sel || i === hov ? '#fff' : 'rgba(220,220,230,.7)'; mc.fillText(t, x + (9 + 9 * M.clips[i].pace) * dp, y); });
+  }
+}
+function pickDot(e) {
+  if (!M?.P) return null; const b = mapcv.getBoundingClientRect(), x = (e.clientX - b.left) * devicePixelRatio, y = (e.clientY - b.top) * devicePixelRatio; let best = null, bd = (16 * devicePixelRatio) ** 2;
+  M.P.forEach(([px, py], i) => { const d = (px - x) ** 2 + (py - y) ** 2; if (d < bd) { bd = d; best = i; } }); return best;
+}
+function card(i) {
+  const el = $('card'); if (i == null) { el.hidden = true; return; }
+  const c = M.clips[i], r = c.rhythms[c.active], f = (x) => x.toFixed(2);
+  el.hidden = false; const right = !M.P || M.P[i][0] < mapcv.width / 2; el.style.left = right ? '' : '10px'; el.style.right = right ? '10px' : '';      // on the side away from the dot
+  el.innerHTML = `<h3>${short(M.names[i])}</h3><div class="stat">${(c.duration / 1000).toFixed(1)} s · ${r ? Math.round(clipBpm(c)) + ' BPM (' + r.source + ')' : 'no rhythm'} · pace ${f(c.pace)}<br>${c.sound?.music ? 'music' : c.sound?.has ? 'sound' : 'silent'}${c.style.reveal > 0.5 ? ' · reveal' : ''}${c.style.scratch > 0.5 ? ' · scratch' : ''} · loops ${Math.round(loopScore(c) * 100)} %</div>
+    <div class="stat" style="margin-top:6px">Closest clips</div><table>${nearest(M.D, i, 6).map(([j, d]) => `<tr data-j="${j}" style="cursor:pointer"><td>${short(M.names[j]).slice(0, 18)}</td><td class="n">${Math.round((1 - d) * 100)} %</td><td class="n">${Math.round(clipBpm(M.clips[j]))}</td></tr>`).join('')}</table>
+    <div class="row"><button id="cardEdit" class="go">Edit this clip</button></div>`;
+  el.querySelectorAll('tr[data-j]').forEach((tr) => { tr.onclick = () => { sel = Number(tr.dataset.j); card(sel); drawMap(); }; });
+  $('cardEdit').onclick = () => { setMode(false); open(M.names[i]); };
+}
+function setMode(on) {
+  document.body.classList.toggle('mapmode', on); if (on) { buildMap(); sel = cur ? M.names.indexOf(cur) : null; if (sel < 0) sel = null; card(sel); requestAnimationFrame(drawMap); } else draw();
+}
+$('mapBtn').onclick = () => setMode(!document.body.classList.contains('mapmode')); $('mapBack').onclick = () => setMode(false);
+for (const id of ['wLook', 'wPace', 'wTempo', 'wJoin']) $(id).oninput = () => { buildMap(); card(sel); drawMap(); };
+$('showTree').onchange = $('showNames').onchange = drawMap;
+mapcv.onmousemove = (e) => { const i = pickDot(e); if (i !== hov) { hov = i; mapcv.title = i == null ? '' : short(M.names[i]); drawMap(); } };
+mapcv.onclick = (e) => { const i = pickDot(e); sel = i; card(i); drawMap(); };
+mapcv.ondblclick = (e) => { const i = pickDot(e); if (i != null) { setMode(false); open(M.names[i]); } };
+new ResizeObserver(() => { if (document.body.classList.contains('mapmode')) drawMap(); }).observe($('mapbody'));
+
+// ---- start
+const info = await (await fetch('/__clips/list')).json();
+files = info.files; $('dir').textContent = info.dir;
+try { const r = await fetch('../clips/clips.full.json', { cache: 'no-cache' }); if (r.ok) db = await r.json(); } catch { /* none yet */ }
+try { const l = JSON.parse(localStorage.getItem(KEY) || 'null'); if (l) for (const [f, c] of Object.entries(l.clips || {})) if (!db.clips[f] || (c.edited && !db.clips[f].edited)) db.clips[f] = c; } catch { /* ignore */ }
+for (const c of Object.values(db.clips)) c.content ||= 'nssfw';                 // the clips scanned before the label existed
+paintList(); if (files.length) open(files[0].file);
+</script>
+</body>
+</html>

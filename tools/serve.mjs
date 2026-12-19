@@ -52,14 +52,53 @@ function takeGifHits(req, res) {
   });
 }
 
+/** The video clips of tools/clip-lab.html: a folder on this computer (--clips=<folder>, default ~/Downloads/visualdj/downloads), listed and
+ *  streamed (with Range) to this computer only, and their rhythms saved to clips/clips.json. The videos themselves never go into the repo. */
+const CLIPS = path.resolve((process.argv.find((a) => a.startsWith('--clips=')) || '').slice(8) || path.join(process.env.USERPROFILE || process.env.HOME || '.', 'Downloads', 'visualdj', 'downloads'));
+function clipsApi(req, res, url) {
+  const local = ['::1', '127.0.0.1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress), host = (req.headers.host || '').split(':')[0];
+  if (!local || !['localhost', '127.0.0.1'].includes(host)) { res.writeHead(403).end(); return; }
+  const what = url.pathname.slice('/__clips/'.length);
+  if (req.method === 'GET' && what === 'list') {
+    const files = fs.existsSync(CLIPS) ? fs.readdirSync(CLIPS).filter((f) => /\.(mp4|webm|mov|m4v|gif)$/i.test(f)).map((f) => ({ file: f, size: fs.statSync(path.join(CLIPS, f)).size })) : [];
+    res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ dir: path.basename(path.dirname(CLIPS)) + '/' + path.basename(CLIPS), files }));
+  } else if (req.method === 'GET' && what.startsWith('file/')) {
+    const p = path.join(CLIPS, decodeURIComponent(what.slice(5)));
+    if (path.dirname(p) !== CLIPS || !fs.existsSync(p)) { res.writeHead(404).end(); return; }
+    sendFile(req, res, p);
+  } else if (req.method === 'POST' && what === 'save') {
+    if ((req.headers.origin || '') !== 'http://' + req.headers.host) { res.writeHead(403).end(); return; }
+    let body = '';
+    req.on('data', (c) => { body += c; if (body.length > 2e7) req.destroy(); });
+    req.on('end', () => {
+      try {
+        const db = JSON.parse(body);
+        if (!db || typeof db.clips !== 'object') throw new Error('shape');
+        fs.mkdirSync(path.join(ROOT, 'clips'), { recursive: true });
+        // the whole record (with the motion of every picture and the beats: what a model would train on) and a lean one for the app
+        fs.writeFileSync(path.join(ROOT, 'clips', 'clips.full.json'), JSON.stringify(db) + String.fromCharCode(10));
+        const lean = { version: db.version, clips: {} };
+        for (const [f, c] of Object.entries(db.clips)) { const p = { ...c.picture }; delete p.times; delete p.motion; delete p.impact; lean.clips[f] = { ...c, picture: p, sound: { ...c.sound, beats: undefined } }; }
+        fs.writeFileSync(path.join(ROOT, 'clips', 'clips.json'), JSON.stringify(lean) + String.fromCharCode(10));
+        res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"ok":true}');
+      } catch { res.writeHead(400).end(); }
+    });
+  } else res.writeHead(404).end();
+}
+
 http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
+  if (url.pathname.startsWith('/__clips/')) { clipsApi(req, res, url); return; }
   if (req.method === 'POST' && url.pathname === '/__gifhits') { takeGifHits(req, res); return; }
   if (req.method === 'POST') { takeFeedback(req, res, url); return; }
   let p = path.join(ROOT, decodeURIComponent(url.pathname));
   if (!p.startsWith(ROOT)) { res.writeHead(403).end(); return; }
   if (fs.existsSync(p) && fs.statSync(p).isDirectory()) p = path.join(p, 'index.html');
   if (!fs.existsSync(p)) { res.writeHead(404).end('Not found'); return; }
+  sendFile(req, res, p);
+}).listen(PORT, () => console.log(`WaveCloud dev server: http://localhost:${PORT}/`));
+
+function sendFile(req, res, p) {
   const size = fs.statSync(p).size;
   const headers = {
     'Content-Type': MIME[path.extname(p).toLowerCase()] || 'application/octet-stream',
@@ -74,4 +113,4 @@ http.createServer((req, res) => {
     res.writeHead(200, { ...headers, 'Content-Length': size });
     fs.createReadStream(p).pipe(res);
   }
-}).listen(PORT, () => console.log(`WaveCloud dev server: http://localhost:${PORT}/`));
+}

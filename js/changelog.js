@@ -2,6 +2,17 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.38.0', date: '2026-12-19', title: 'Visual DJ: video clips with their own rhythm',
+    items: [
+      'You can add videos (MP4 and more) next to GIFs. A video is played over the part of it that has the rhythm, speeded up or slowed down so that its hits land on the beats of the song.',
+      'Each clip has a rhythm: BPM, where the grid starts, how many beats the loop has. It is found from the clip\'s own music or from its picture, and can be set by hand in the clip lab (tools/clip-lab.html on a computer).',
+      'The next clip is chosen to fit: its first picture joins the last one before it, its colours look alike, its pace suits how loud the song is, and its tempo needs the least speeding up. Fast clips are cut in on the beat, calm ones fade in.',
+      'A clip is not played over and over: it stays for a few bars (a busy loop for fewer, a calm clip longer; 2 bars at least, never more than the Cut setting, or what you set for that clip) and the next one is cut in on the first beat of a bar, starting from its own beginning.',
+      'Play behind the bars: the clips can fill the whole backdrop in place of the cover, with the bars and effects drawn over them.',
+      'Every clip is labelled SFW or NSSFW (videos are NSSFW unless set otherwise in the clip lab); Show can be set to SFW only.',
+    ],
+  },
+  {
     v: '3.37.0', date: '2026-12-19', title: 'GIFs change smoothly, and hit where the motion lands',
     items: [
       'One GIF now melts into the next: the old one shrinks away while the new one grows in, and the box eases between their shapes. A GIF that is not ready yet is simply not shown yet, the old one keeps dancing until it is. There is no more "Loading…" message.',

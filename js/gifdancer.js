@@ -7,6 +7,9 @@ import { clamp, toast } from './util.js';
 import { CONFIG } from './config.js';
 import { decodeGif } from './gifdecode.js';
 import { FEELS, LOOP_CHOICES, cumulative, motionOf, impactOf, pickLoopBeats, suggestMarks, frameAt, phaseAt } from './giftime.js';
+import { clipTimeAt, hitTimes, frameAtMs } from './clipgrid.js';
+import { fitLoop, pickNext, transitionFor } from './clipmix.js';
+import { readVideoLoop } from './clipvideo.js';
 
 const MAX_SIDE = 320;       // frames are kept at most this big (a dancing sticker is small), so a long GIF stays light on a phone
 const MAX_FRAMES = 160;     // a longer GIF loses every other frame, again and again, until it fits (its timing is kept)
@@ -74,6 +77,9 @@ async function readGif(blob) {
 const OMEGA = (2 * Math.PI) / 0.26, ZETA = 0.38;
 const spring = (sec) => Math.exp(-ZETA * OMEGA * sec) * Math.cos(OMEGA * Math.sqrt(1 - ZETA * ZETA) * sec);
 
+/** 'sfw' (plain GIFs, and what is set so) or 'nssfw' (video clips unless set otherwise in the lab) */
+export const contentOf = (item) => (item.clip ? item.clip.content || 'nssfw' : 'sfw');
+
 export class GifDancer {
   constructor({ stage, player, onChange }) {
     this.stage = stage; this.player = player; this.onChange = onChange;
@@ -82,7 +88,9 @@ export class GifDancer {
     this.cache = new Map();           // id -> decoded GIF, or the promise of it
     this.loops = new Map();           // id -> { P, beats }: the loop length picked for this tempo (kept until the tempo moves by 6 %)
     this.live = null; this.out = null; this.t0 = 0;        // the GIF on the floor, the one that is leaving, and when the change began
-    this.warm = new Set();            // GIFs that were fetched ahead of their turn
+    this.warm = new Set();
+    this.sidecar = {};                // clips/clips.json: what the clip lab found out about video clips (by file name)
+    this.segs = []; this.planFor = null; this.energy = 0.5; this.tDur = 520;      // the visual DJ: which clip plays in which part of the song            // GIFs that were fetched ahead of their turn
     this.shownFrame = -1; this.shownId = null; this.lastBox = '';
     this.button = document.getElementById('discoGif');
     this.gear = document.getElementById('discoGifSet');
@@ -105,6 +113,7 @@ export class GifDancer {
       this.builtin = list.filter((g) => g && /^[\w.-]+\.gif$/i.test(g.file)).map((g) => ({ id: 'b:' + g.file, name: g.name || g.file, url: new URL(g.file, dir).href + '?v=' + (g.bytes || 0), bytes: g.bytes || 0, builtin: true }));
       this.fillPanel(); this.onChange();
       this.pruneStored(dir);
+      this.loadSidecar();
     } catch { /* no list: only your own GIFs */ }
   }
   /** sw.js keeps every GIF it has fetched for good; the copies of a GIF that was replaced or removed are dropped here */
@@ -113,6 +122,16 @@ export class GifDancer {
       const keep = new Set(this.builtin.map((i) => i.url)), c = await caches.open('wavecloud-media-v1');
       for (const r of await c.keys()) if (r.url.startsWith(dir.href) && /\.gif(\?|$)/i.test(r.url) && !keep.has(r.url)) await c.delete(r);
     } catch { /* ignore */ }
+  }
+  /** clips/clips.json (written by tools/clip-lab.html): look, pace, rhythms of the video clips. Added videos pick theirs up by file name. */
+  async loadSidecar() {
+    try {
+      const r = await fetch(new URL('clips/clips.json', document.baseURI), { cache: 'no-cache' });
+      if (!r.ok) return;
+      this.sidecar = (await r.json()).clips || {};
+      for (const it of this.mine) { const c = this.sidecar[it.name]; if (it.kind === 'video' && c && c.size === it.blob?.size) { it.clip = c; this.cache.delete(it.id); putOne(it).catch(() => {}); } }
+      this.segs.length = 0; this.onChange();
+    } catch { /* none */ }
   }
   loopOf(item) { return item.builtin ? (Prefs.get('gifLoops') || {})[item.id] || null : item.loop; }
   setLoopOf(item, v) {
@@ -125,13 +144,46 @@ export class GifDancer {
   get on() { return Prefs.get('gif') === true; }
   get shown() { return this.on && this.stage.mode === 'disco'; }
   /** the GIF that is on the floor now: the one you picked, or (with auto-switch) the one the song's bar count calls for */
-  current(b) {
-    const items = this.items;
-    if (!items.length) return null;
-    const base = Math.max(0, items.findIndex((i) => i.id === Prefs.get('gifCur'))), every = Number(Prefs.get('gifSwitch')) || 0;
-    if (!every || items.length < 2 || b == null) return items[base];
-    return items[(((base + Math.floor(b / (4 * every))) % items.length) + items.length) % items.length];
+  /** the items that may be shown: all of them, or only the SFW ones */
+  get allowed() { return Prefs.get('gifContent') === 'sfw' ? this.items.filter((i) => contentOf(i) === 'sfw') : this.items; }
+
+  /** How many bars a clip stays before the next one is cut in. Cutting is fine: a clip is not played through again and again. What it is
+   *  set to (in the panel, or in the clip lab) wins; otherwise about two to three passes of its loop (a calm clip, like a cat, more; a busy one, less),
+   *  at least 2 bars, and never more than the Switch setting. */
+  holdBars(item) {
+    const set = (Prefs.get('gifHold') || {})[item.id] ?? item.clip?.hold;
+    if (set > 0) return Math.max(1, Math.round(set));
+    const max = Number(Prefs.get('gifSwitch')) || 8, P = this.songBeatMs || 500;
+    const loopBeats = item.clip?.rhythms?.length ? fitLoop(item.clip.rhythms[item.clip.active || 0], P).songBeats : this.loopOf(item) || 8;
+    const passes = 1.5 + 2 * (1 - clamp(item.clip ? item.clip.pace : 0.3, 0, 1));
+    let bars = Math.round((loopBeats / 4) * passes);
+    if (bars >= 4) bars = Math.round(bars / 2) * 2;                                       // whole phrases
+    return Math.max(2, Math.min(max, bars));
   }
+
+  /** The stretch of the song (counted in bars from the first bar line) that beat `b` lies in: which item plays and from which bar. Each stretch is
+   *  chosen once, from the one before it (a join that fits, a look that is alike, a pace that suits how loud the song is, a tempo that fits), and kept,
+   *  so that redrawing or jumping back shows the same clip. A new clip always comes in on a bar line and starts from its own beginning. */
+  segAt(b) {
+    const items = this.allowed;
+    if (!items.length) return null;
+    const every = Number(Prefs.get('gifSwitch')) || 0, base = items[Math.max(0, items.findIndex((i) => i.id === Prefs.get('gifCur')))];
+    if (!every || items.length < 2 || b == null) return { item: base, bar: null };
+    const t = this.stage.track?.id, segs = this.segs;
+    if (this.planFor !== t || segs.some((x) => !items.includes(x.item))) { segs.length = 0; this.planFor = t; }
+    const clips = Prefs.get('gifMix') !== false ? items.filter((i) => i.clip) : [], use = clips.length > 1 ? clips : null;
+    const bar = Math.floor(b / 4);
+    if (!segs.length) { const first = use && !use.includes(base) ? use[0] : base; segs.push({ item: first, bar: 0, bars: this.holdBars(first) }); }
+    for (let guard = 0; segs[segs.length - 1].bar + segs[segs.length - 1].bars <= bar && guard < 400; guard++) {
+      const last = segs[segs.length - 1], recent = segs.slice(-3).map((x) => x.item.id);
+      const next = use ? pickNext(last.item, use, { energy: this.energy, songBeatMs: this.songBeatMs || 500, recent }, segs.length) || last.item
+        : items[(items.indexOf(last.item) + 1) % items.length];
+      segs.push({ item: next, bar: last.bar + last.bars, bars: this.holdBars(next) });
+    }
+    for (let i = segs.length - 1; i >= 0; i--) if (segs[i].bar <= bar) return segs[i];
+    return segs[0];
+  }
+  current(b) { return this.segAt(b)?.item || null; }
 
   setOn(on) {
     Prefs.set('gif', on);
@@ -159,21 +211,25 @@ export class GifDancer {
     panel.className = 'dancer-panel gif-panel'; panel.hidden = true;
     panel.innerHTML = `
       <label>GIF <select data-k="cur"></select></label>
-      <label>Switch <select data-k="switch"><option value="0">Stay on this one</option><option value="8">Every 8 bars</option><option value="16">Every 16 bars</option><option value="32">Every 32 bars</option></select></label>
+      <label>Switch <select data-k="switch"><option value="0">Stay on this one</option><option value="4">Cut after up to 4 bars</option><option value="8">Cut after up to 8 bars</option><option value="16">Cut after up to 16 bars</option><option value="32">Cut after up to 32 bars</option></select></label>
+      <label>This one plays <select data-k="hold"></select></label>
       <label>One loop is <select data-k="loop"></select></label>
       <label>Feel <select data-k="feel"><option value="even">As it was drawn</option><option value="smooth">Lingers on the hits</option><option value="snap">Snaps through the hits</option></select></label>
       <label>Hits land <input data-k="shift" type="range" min="-0.5" max="0.5" step="0.05" title="Left: later. Right: earlier"></label>
       <label>Timing <input data-k="nudge" type="range" min="-250" max="250" step="10" title="Left: later. Right: earlier"></label>
       <label>Size <input data-k="size" type="range" min="0.4" max="1.8" step="0.05"></label>
       <label class="tick">Bounce on the beat <input data-k="bounce" type="checkbox"></label>
+      <label class="tick">Mix by look, pace and tempo <input data-k="mix" type="checkbox"></label>
+      <label class="tick">Play behind the bars, not the cover <input data-k="bg" type="checkbox"></label>
+      <label>Show <select data-k="content"><option value="all">SFW and NSSFW</option><option value="sfw">SFW only</option></select></label>
       <div class="dancer-acts">
-        <button data-act="pick">Add GIFs…</button>
+        <button data-act="pick">Add GIFs or videos…</button>
         <button data-act="folder">Add a folder…</button>
         <button data-act="remove">Remove this one</button>
         <button data-act="home">Reset place</button>
       </div>
       <small data-k="info"></small>
-      <input data-k="files" type="file" accept="image/gif,.gif" multiple hidden>
+      <input data-k="files" type="file" accept="image/gif,.gif,video/*" multiple hidden>
       <input data-k="dir" type="file" webkitdirectory multiple hidden>`;
     document.querySelector('#sheet .disco-top').append(panel);
     this.sheetEl.append(box);
@@ -185,15 +241,19 @@ export class GifDancer {
       else if (k === 'nudge') Prefs.set('beatNudge', Number(e.target.value));
       else if (k === 'size') Prefs.set('gifSize', Number(e.target.value));
       else if (k === 'bounce') Prefs.set('gifBounce', e.target.checked);
+      else if (k === 'mix') { Prefs.set('gifMix', e.target.checked); this.segs.length = 0; }
+      else if (k === 'bg') Prefs.set('gifBg', e.target.checked);
       else return;
       this.onChange();
     });
     panel.addEventListener('change', (e) => {
       const k = e.target.dataset.k, v = e.target.value;
       if (k === 'files' || k === 'dir') { this.add([...e.target.files]); e.target.value = ''; return; }
-      if (k === 'cur') { Prefs.set('gifCur', v); this.loops.clear(); }
-      else if (k === 'switch') Prefs.set('gifSwitch', Number(v));
+      if (k === 'cur') { Prefs.set('gifCur', v); this.loops.clear(); this.segs.length = 0; }
+      else if (k === 'switch') { Prefs.set('gifSwitch', Number(v)); this.segs.length = 0; }
       else if (k === 'feel') Prefs.set('gifFeel', v);
+      else if (k === 'content') { Prefs.set('gifContent', v); this.segs.length = 0; }
+      else if (k === 'hold') { const it = this.items.find((i) => i.id === this.shownId); if (it) { const m = { ...(Prefs.get('gifHold') || {}) }; if (v === 'auto') delete m[it.id]; else m[it.id] = Number(v); Prefs.set('gifHold', m); this.segs.length = 0; } }
       else if (k === 'loop') { const it = this.items.find((i) => i.id === this.shownId); if (it) { this.setLoopOf(it, v === 'auto' ? null : Number(v)); this.loops.delete(it.id); } }
       this.fillPanel(); this.onChange();
     });
@@ -236,23 +296,37 @@ export class GifDancer {
     q('nudge').value = String(Prefs.get('beatNudge') || 0);
     q('size').value = String(Prefs.get('gifSize') || 1);
     q('bounce').checked = Prefs.get('gifBounce') !== false;
+    q('mix').checked = Prefs.get('gifMix') !== false;
+    q('bg').checked = Prefs.get('gifBg') === true;
+    q('content').value = Prefs.get('gifContent') === 'sfw' ? 'sfw' : 'all';
     const shown = this.items.find((i) => i.id === this.shownId) || cur;
     options(q('loop'), [['auto', 'Auto (fits the tempo)'], ...LOOP_CHOICES.map((c) => [String(c), c < 1 ? 'half a beat' : c === 1 ? '1 beat' : `${c} beats`])]);
     q('loop').value = shown && this.loopOf(shown) ? String(this.loopOf(shown)) : 'auto';
+    options(q('hold'), [['auto', 'for as long as suits it'], ...[1, 2, 3, 4, 6, 8, 12, 16, 32].map((n) => [String(n), n === 1 ? '1 bar' : `${n} bars`])]);
+    q('hold').value = shown && (Prefs.get('gifHold') || {})[shown.id] ? String((Prefs.get('gifHold') || {})[shown.id]) : 'auto';
     this.panel.querySelector('[data-act=remove]').hidden = !shown || !!shown.builtin;               // the GIFs that come with the site stay
     this.panel.querySelector('.dancer-acts').hidden = false;
   }
 
   // ---------- the GIFs ----------
   async add(files) {
-    const gifs = files.filter((f) => /gif$/i.test(f.type) || /\.gif$/i.test(f.name));
-    if (!gifs.length) { toast('Pick GIF files'); return; }
+    const isVideo = (f) => /^video\//i.test(f.type) || /\.(mp4|webm|mov|m4v)$/i.test(f.name);
+    const gifs = files.filter((f) => /gif$/i.test(f.type) || /\.gif$/i.test(f.name) || isVideo(f));
+    if (!gifs.length) { toast('Pick GIF or video files'); return; }
     let added = 0, bad = 0;
     for (const f of gifs) {
       if (this.items.some((i) => i.name === f.name && i.blob?.size === f.size)) continue;
       try {
         const rec = { id: (crypto.randomUUID?.() || `${Date.now()}${Math.random()}`), name: f.name, blob: f, loop: null, added: Date.now() + added };
-        const probe = await readGif(f);                                  // is it a GIF this can read? (the same work is kept for playing it)
+        let probe;
+        if (isVideo(f)) {                                                // a video: its rhythm comes from the clip lab (by file name), or is found now
+          rec.kind = 'video';
+          const known = this.sidecar[f.name];
+          if (known && known.size === f.size) rec.clip = known;
+          else { toast('Reading the clip…', 1800); rec.clip = await (await import('./clipscan.js')).analyseClip({ src: f, file: f.name, size: f.size }); }
+          if (!rec.clip.rhythms?.length) throw new Error('no rhythm');
+          probe = await readVideoLoop(f, rec.clip.rhythms[rec.clip.active || 0]);
+        } else probe = await readGif(f);                                 // is it a GIF this can read? (the same work is kept for playing it)
         this.cache.set(rec.id, probe); this.trim();
         this.mine.push(rec); added++;
         await putOne(rec).catch(() => toast('It could not be saved: it is gone after a reload'));
@@ -260,7 +334,7 @@ export class GifDancer {
       } catch { bad++; }
     }
     this.fillPanel(); this.onChange();
-    toast(added ? `${added} GIF${added > 1 ? 's' : ''} added${bad ? `, ${bad} could not be read` : ''}` : bad ? 'That GIF could not be read' : 'They are already here');
+    toast(added ? `${added} clip${added > 1 ? 's' : ''} added${bad ? `, ${bad} could not be read` : ''}` : bad ? 'That file could not be read' : 'They are already here');
     if (added && !this.on) this.setOn(true);
   }
   async remove(item) {
@@ -276,7 +350,7 @@ export class GifDancer {
     const hit = this.cache.get(item.id);
     if (hit && !(hit instanceof Promise)) { this.cache.delete(item.id); this.cache.set(item.id, hit); return hit; }   // most recently used last
     if (!hit) {
-      const p = (item.blob ? readGif(item.blob) : fetch(item.url).then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(readGif)).then((g) => { this.cache.set(item.id, g); this.trim(); this.onChange(); }).catch(() => { this.cache.delete(item.id); toast(`${item.name} could not be read`); });
+      const p = (item.kind === 'video' ? readVideoLoop(item.blob, item.clip.rhythms[item.clip.active || 0]) : item.blob ? readGif(item.blob) : fetch(item.url).then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(readGif)).then((g) => { this.cache.set(item.id, g); this.trim(); this.onChange(); }).catch(() => { this.cache.delete(item.id); toast(`${item.name} could not be read`); });
       this.cache.set(item.id, p);
     }
     return null;
@@ -305,12 +379,24 @@ export class GifDancer {
   // ---------- drawing ----------
   /** the frame this GIF shows at this moment of the song, and the loop it was cut into */
   pose(item, gif, at) {
+    const rhythm = item.clip && gif.t0 !== undefined ? item.clip.rhythms[item.clip.active || 0] : null;
+    if (rhythm) return this.poseRhythm(item, gif, rhythm, at);
     if (!at) return { frame: suggestMarks(gif.frames.length, 1, gif.motion)[0] || 0 };       // nothing playing: the GIF waits on its best frame
     const loop = this.loopFor(item, gif, at.P);
     let marks = gif.marks.get(loop);
     if (!marks) { marks = suggestMarks(gif.frames.length, Math.max(1, Math.round(loop)), gif.motion); gif.marks.set(loop, marks); }
     const u = phaseAt(at.b, loop, marks.length, Prefs.get('gifShift') || 0);
     return { frame: frameAt(marks, gif.cum, u, FEELS[Prefs.get('gifFeel')] || FEELS.even), loop, marks };
+  }
+  /** A video clip with a rhythm (js/clipgrid.js): the loop is spread over whole beats of the song so that its hits (the grid of the clip) fall on
+   *  the beats: the clip's own time runs through the loop in step with the song's beat position. */
+  poseRhythm(item, gif, r, at) {
+    const hits = hitTimes(r), first = hits[0] ?? r.in, last = gif.frames.length - 1;
+    if (!at) return { frame: clamp(frameAtMs(gif.cum, first - gif.t0), 0, last) };
+    const fit = fitLoop(r, at.P * 1000), L = this.loopOf(item) || fit.songBeats;
+    const u0 = r.anchors?.length ? 0 : (first - r.in) / Math.max(1, r.out - r.in);
+    const u = ((((at.b - (Prefs.get('gifShift') || 0)) / L + u0) % 1) + 1) % 1;
+    return { frame: clamp(frameAtMs(gif.cum, clipTimeAt(r, u) - gif.t0), 0, last), loop: L, marks: hits, rhythm: r, speed: fit.speed };
   }
   /** one GIF's frame on one canvas (only redrawn when something changed) */
   paint(c, item, gif, frame, w, h) {
@@ -341,16 +427,24 @@ export class GifDancer {
   }
   draw(now = performance.now()) {
     if (!this.shown) return;
-    const at = this.beat(), want = this.current(at?.b);
+    const at = this.beat();
+    if (at) this.songBeatMs = at.P * 1000;
+    const dsc = this.stage.disco;
+    if (dsc?.bands?.length) {                                         // how loud the song is now, slowly: what pace of clip it asks for
+      let m = 0; for (const v of dsc.bands) m += v; m /= dsc.bands.length;
+      const dt = Math.min(0.1, (now - (this.eT || now)) / 1000); this.eT = now;
+      this.energy += (clamp(m * 2.2, 0, 1) - this.energy) * Math.min(1, dt / 3);
+    }
+    const seg = this.segAt(at?.b), want = seg?.item || null, segBeat = seg?.bar != null ? seg.bar * 4 : null;
     const gif = want ? this.get(want) : null;                       // null while it is still being read (it is asked for)
     this.empty.hidden = !!want;
     if (!want) this.live = this.out = null;
-    else if (gif && this.live?.item.id !== want.id) { this.out = this.live; this.live = { item: want, gif }; this.t0 = now; }   // the old one stays up until the new one is ready
-    else if (gif) this.live.gif = gif;
+    else if (gif && this.live?.item.id !== want.id) { this.out = this.live; this.live = { item: want, gif, s: segBeat }; this.t0 = now; this.tDur = transitionFor(want, this.energy).ms; }   // the old one stays up until the new one is ready
+    else if (gif) { this.live.gif = gif; this.live.s = segBeat; }
     this.readAhead(at, want);
-    const live = this.live;
+    const live = this.live, atOf = (l) => (at && l.s != null ? { b: at.b - l.s, P: at.P } : at);      // time counted from the bar line the clip came in on
     // the change from one GIF to the next: the old one shrinks away while the new one grows in, in half a second
-    const T = clamp((now - this.t0) / 520, 0, 1), ease = (x) => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+    const T = clamp((now - this.t0) / this.tDur, 0, 1), ease = (x) => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
     if (this.out && T >= 1) this.out = null;
     const out = this.out, inP = live ? (out ? ease((T - 0.2) / 0.8) : ease(T / 0.6)) : 0, outP = out ? ease(T / 0.55) : 1;
 
@@ -367,23 +461,42 @@ export class GifDancer {
     // the frames
     let pulse = 0;
     if (live) {
-      const p = this.pose(live.item, live.gif, at);
+      const p = this.pose(live.item, live.gif, atOf(live));
       if (at) {
         pulse = Prefs.get('gifBounce') !== false && !matchMedia('(prefers-reduced-motion: reduce)').matches ? spring((((at.b % 1) + 1) % 1) * at.P) : 0;
         if (this.shownId !== live.item.id || now - (this.infoAt || 0) > 800) { this.infoAt = now; this.info(live.item, live.gif, p.loop, p.marks, at.P); }
       }
       this.paint(this.canvas, live.item, live.gif, p.frame, w, h);
     }
-    if (out) this.paint(this.canvasOut, out.item, out.gif, this.pose(out.item, out.gif, at).frame, w, h);
+    if (out) this.paint(this.canvasOut, out.item, out.gif, this.pose(out.item, out.gif, atOf(out)).frame, w, h);
     const box = this.box.style;
     box.width = `${Math.round(w)}px`; box.height = `${Math.round(h)}px`;
     box.transform = `translate(${Math.round(x - w / 2)}px, ${Math.round(y - h / 2)}px) scale(${(1 + 0.035 * pulse).toFixed(3)})`;
-    box.opacity = live ? '1' : '0';
+    const bgMode = Prefs.get('gifBg') === true;
+    box.opacity = live ? '1' : '0'; box.visibility = bgMode ? 'hidden' : '';
+    if (bgMode && live) this.paintBackground(inP, !!out);
     this.canvas.style.opacity = inP.toFixed(3); this.canvas.style.transform = `scale(${(0.9 + 0.1 * inP).toFixed(3)})`;
     this.canvasOut.style.opacity = out ? (1 - outP).toFixed(3) : '0'; this.canvasOut.style.transform = `scale(${(1 - 0.1 * outP).toFixed(3)})`;
     if (live && this.shownId !== live.item.id) { this.shownId = live.item.id; this.fillPanel(); }
   }
+  /** the clip fills the whole backdrop in place of the cover art (the bars and effects are drawn over it): cover-fitted, the old clip held while the new one fades in, and the same dark fades at the top and the bottom as the cover has */
+  paintBackground(inP, hasOut) {
+    const bg = this.stage.bg, g = bg.getContext('2d'), W = bg.width, H = bg.height;
+    if (!W || !H) return;
+    g.save(); g.fillStyle = '#000'; g.fillRect(0, 0, W, H); g.imageSmoothingQuality = 'high';
+    const cover = (c, a) => { if (!c.width || !c.height || a <= 0) return; const k = Math.max(W / c.width, H / c.height); g.globalAlpha = a; g.drawImage(c, (W - c.width * k) / 2, (H - c.height * k) / 2, c.width * k, c.height * k); };
+    if (hasOut) cover(this.canvasOut, 1);
+    cover(this.canvas, hasOut ? inP : 1);
+    g.globalAlpha = 1;
+    const sc = g.createLinearGradient(0, 0, 0, H);
+    sc.addColorStop(0, 'rgba(0,0,0,.32)'); sc.addColorStop(0.14, 'rgba(0,0,0,0)'); sc.addColorStop(0.5, 'rgba(0,0,0,0)'); sc.addColorStop(0.74, 'rgba(0,0,0,.5)'); sc.addColorStop(1, 'rgba(0,0,0,.85)');
+    g.fillStyle = sc; g.fillRect(0, 0, W, H); g.restore();
+  }
   info(item, gif, loop, marks, P) {
+    if (item.clip && gif.t0 !== undefined) {
+      const r = item.clip.rhythms[item.clip.active || 0], f = fitLoop(r, P * 1000), text = `${Math.round(60000 / r.grid.period)} BPM clip (${r.source}) → ${Math.round(60 / P)} BPM song, ${f.speed.toFixed(2)}x speed, ${loop} beats, ${marks.length} hits`;
+      const el = this.q('info'); if (el.textContent !== text) el.textContent = text; return;
+    }
     const text = `${(gif.totalMs / 1000).toFixed(1)} s, ${gif.frames.length} frames → ${loop < 1 ? 'half a beat' : `${loop} beat${loop > 1 ? 's' : ''}`} = ${(loop * P).toFixed(2)} s at ${Math.round(60 / P)} BPM, ${marks.length} hit${marks.length > 1 ? 's' : ''}`;
     const el = this.q('info');
     if (el.textContent !== text) el.textContent = text;
