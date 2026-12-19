@@ -152,7 +152,7 @@
 <script type="module">
 import { analyseClip, edgesOf, openVideo, pictureAt } from '../js/clipscan.js';
 import { fitLoop, canSlow } from '../js/clipmix.js';
-import { shiftStart, stretch, spacing, addTap, autoLoop, makeRhythm, hitTimes, loopBeats, gridFromBeats } from '../js/clipgrid.js';
+import { shiftStart, stretch, spacing, addTap, autoLoop, makeRhythm, niceBpm, hitTimes, loopBeats, gridFromBeats } from '../js/clipgrid.js';
 import { joinScore, loopScore, lumaOf } from '../js/clipstyle.js';
 import { partsFor, onBeatCount, cutPhase, findCuts, orderCount, freshFor, NOVELTY_SEC } from '../js/clipcuts.js';
 import { distanceMatrix, layout, fit, tree, nearest, stress, dotColour, bpmOf as clipBpm } from '../js/clipmap.js';
@@ -237,7 +237,7 @@ async function scan(file) {
 }
 $('scanAll').onclick = async () => {
   if (scanning) return; scanning = true; $('prog').hidden = false;
-  const todo = files.filter((f) => !db.clips[f.file] || db.clips[f.file].size !== f.size || db.clips[f.file].picture.step > 60);          // new, changed, or read too coarsely before (your edits are kept)
+  const todo = files.filter((f) => !db.clips[f.file] || db.clips[f.file].size !== f.size || db.clips[f.file].picture.step > 150);          // new, changed, or read too coarsely before (your edits are kept)
   for (let i = 0; i < todo.length; i++) { $('scanMsg').textContent = `${i + 1} / ${todo.length}`; try { await scan(todo[i].file); } catch (e) { console.warn(todo[i].file, e); $('scanMsg').textContent = todo[i].file + ': ' + e.message; } }
   scanning = false; $('prog').hidden = true; $('scanMsg').textContent = `${files.filter((f) => db.clips[f.file]).length} clips scanned`; await save(true);
   if (!cur) open(files[0].file);
@@ -292,7 +292,7 @@ function show() {
 function partsOf(c, r) { return r ? partsFor(c.picture.cuts || [], r, c.cutMode, c.cutOffset || 0).parts : null; }
 function partsText(c, r) {
   if (!r) return '';
-  const coarse = c.picture.step > 60 ? `⚠ the pictures were read only every ${Math.round(c.picture.step)} ms, so cuts are missed: press Scan this (your rhythm, cuts and marks are kept)<br>` : '';
+  const coarse = c.picture.step > 150 ? `⚠ the pictures were read only every ${Math.round(c.picture.step)} ms, so cuts are missed: press Scan this (your rhythm, cuts and marks are kept)<br>` : '';
   const cuts = c.picture.cuts || [], { rhythm: rt, parts: p } = partsFor(cuts, r, c.cutMode, c.cutOffset || 0), on = onBeatCount(cuts, r, undefined, c.cutOffset || 0), own = c.cutMode === 'own', P = r.grid.period;
   const trim = rt === r ? '' : `loop trimmed to the cuts (start +${+((rt.in - r.in) / P).toFixed(1)}, end −${+((r.out - rt.out) / P).toFixed(1)} beats) · `;
   const k = p.segments.length, loopSec = (p.total * P) / 1000, f = freshFor(k, loopSec), t = f.seconds >= 7200 ? 'hours' : f.seconds >= 120 ? Math.round(f.seconds / 60) + ' min' : Math.round(f.seconds) + ' s';
@@ -581,12 +581,12 @@ $('back').onclick = () => { vid.pause(); vid.currentTime -= 1 / 30; }; $('fwd').
 
 // ---- editing
 const impacts = () => { const c = rec(); return c.picture.times.map((t, i) => ({ t, w: c.picture.impact[i] })); };
-$('useSound').onclick = () => { setTapMode('beat'); const c = rec(); set({ ...makeRhythm({ ...c.sound.grid, every: 1 }, c.duration, impacts(), 'audio'), label: 'sound grid' }); };
+$('useSound').onclick = () => { setTapMode('beat'); const c = rec(); set({ ...makeRhythm({ ...c.sound.grid, every: 1 }, c.duration, impacts(), 'audio', { whole: true }), label: 'sound grid' }); };
 $('usePicture').onclick = () => { setTapMode('cuts'); const c = rec(); set({ ...makeRhythm({ ...c.picture.grid, every: 1 }, c.duration, impacts(), 'visual'), label: 'picture grid' }); };
 $('auto').onclick = () => { const c = rec(), r = R(), l = autoLoop(r.grid, c.duration, impacts()); set({ in: l.in, out: l.out, grid: { ...r.grid, start: l.in } }); };
 $('bpm').onchange = () => { const r = R(); set({ grid: { ...r.grid, period: 60000 / Number($('bpm').value) }, source: 'hand' }); };
 $('roundBpm').onclick = () => {
-  const r = R(); if (!r) return; const bpm = 60000 / r.grid.period, nb = Math.round(bpm * 2) / 2; if (Math.abs(nb - bpm) < 1e-6) { msg(bpm.toFixed(1) + ' BPM is already round'); return; }
+  const r = R(); if (!r) return; const bpm = 60000 / r.grid.period, nb = niceBpm(bpm, rec().duration); if (Math.abs(nb - bpm) < 1e-6) { msg(bpm.toFixed(1) + ' BPM is already round'); return; }
   const P2 = 60000 / nb, mid = Math.round(((r.in + r.out) / 2 - r.grid.start) / r.grid.period);
   set({ grid: { ...r.grid, period: P2, start: Math.round((r.grid.start + mid * (r.grid.period - P2)) * 10) / 10 }, source: 'hand' }); msg(bpm.toFixed(2) + ' → ' + nb + ' BPM');
 };
@@ -612,7 +612,7 @@ function paintKick() { const k = kickFit(); const e = $('kickInfo'); if (!k) { e
   e.textContent = Math.abs(k.ms) < 3 && !fit ? 'the grid sits on the kicks' : `the typical kick sits ${k.ms >= 0 ? k.ms + ' ms after' : -k.ms + ' ms before'} its grid line (${k.n} kicks)${fit}`; }
 $('kickAlign').onclick = () => { const k = kickFit(); if (!k) { msg('Too few detected kicks to tell'); return; } set({ grid: shiftStart(R().grid, k.ms), source: 'hand' }); msg(`Grid moved ${k.ms >= 0 ? 'later' : 'earlier'} by ${Math.abs(k.ms)} ms to the kicks`); };
 $('kickFit').onclick = () => {
-  const k = kickFit(); if (!k?.line) { msg('Too few detected kicks to tell'); return; } const g = R().grid, every = g.every || 1, bpm = Math.round((60000 / (k.line.period / every)) * 2) / 2;   // a clean BPM (nearest .5), then the start from the kicks again
+  const k = kickFit(); if (!k?.line) { msg('Too few detected kicks to tell'); return; } const g = R().grid, every = g.every || 1, bpm = niceBpm(60000 / (k.line.period / every), rec().duration);   // a clean BPM (nearest .5), then the start from the kicks again
   const g2 = { ...g, period: (60000 / bpm) * every }, k2 = kickFit(g2); set({ grid: { ...g2, start: g2.start + (k2?.ms || 0) }, source: 'hand' }); msg(`Grid fitted to the kicks: ${bpm} BPM`);
 };
 document.querySelectorAll('[data-nudge]').forEach((b) => { b.onclick = () => set({ grid: shiftStart(R().grid, Number(b.dataset.nudge)), source: 'hand' }); });
@@ -689,8 +689,8 @@ let tapMode = 'beat';          // 'beat': taps make the beat grid · 'cuts': tap
 function setTapMode(m) { tapMode = m; $('tmBeat').classList.toggle('on', m === 'beat'); $('tmCut').classList.toggle('on', m === 'cuts'); $('refit').hidden = $('clearTaps').hidden = m === 'cuts'; tapInfo(); draw(); }
 $('tmBeat').onclick = () => setTapMode('beat'); $('tmCut').onclick = () => setTapMode('cuts');
 function flashTap() { $('tap').classList.add('flash'); setTimeout(() => $('tap').classList.remove('flash'), 90); }
-function roundFit(fit, tp) {          // a clean BPM (the nearest .5) and the start that fits the taps best
-  const bpm = Math.round((60000 / fit.period) * 2) / 2, P = 60000 / bpm, s = tp.map((t) => t - Math.round((t - fit.start) / fit.period) * P).sort((a, b) => a - b);
+function roundFit(fit, tp) {          // a clean BPM (a whole number, a half, or a tenth when the clip is long enough for a rounder one to drift) and the start that fits the taps best
+  const bpm = niceBpm(60000 / fit.period, rec().duration), P = 60000 / bpm, s = tp.map((t) => t - Math.round((t - fit.start) / fit.period) * P).sort((a, b) => a - b);
   return { period: P, start: Math.round(s[s.length >> 1] * 10) / 10, bpm };
 }
 function tap() {

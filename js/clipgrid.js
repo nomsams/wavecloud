@@ -98,10 +98,11 @@ export function refitFromTaps(rhythm) { const g = gridFromBeats(rhythm.anchors |
 /** The part of a clip that is the loop: whole beats (1, 2, 4, 8, 16 or 32), starting on a beat, in the stretch where the clip is most
  *  clearly on the grid. Whatever is before it (a lead-in) or after it is cropped away.
  *  @param impacts [{t, w}]  @returns {in, out, beats} */
-export function autoLoop(grid, durationMs, impacts = []) {
+export function autoLoop(grid, durationMs, impacts = [], { whole = false } = {}) {
   const P = grid.period, room = Math.floor((durationMs - grid.start) / P + 0.02);
   if (room < 1) return { in: 0, out: durationMs, beats: 1 };
-  let beats = 1; while (beats * 2 <= Math.min(room, 32)) beats *= 2;
+  // whole: as long as the clip allows, in whole bars of 4 beats (a clip that is all in time should give all of itself, not 32 beats of it)
+  let beats = 1; if (whole && room >= 8) beats = Math.min(Math.floor(room / 4) * 4, 128); else while (beats * 2 <= Math.min(room, 32)) beats *= 2;
   const onGrid = (a, b) => impacts.reduce((s, h) => { if (h.t < a || h.t >= b) return s; const r = ((h.t - grid.start) / P) % 1, d = Math.min(r, 1 - r); return s + (d < 0.12 ? h.w : 0); }, 0);
   let bestShift = 0, bestScore = -1;
   for (let j = 0; j + beats <= room; j++) { const s = onGrid(grid.start + j * P, grid.start + (j + beats) * P); if (s > bestScore + 1e-9) { bestScore = s; bestShift = j; } }
@@ -109,9 +110,14 @@ export function autoLoop(grid, durationMs, impacts = []) {
   return { in: a, out: a + beats * P, beats };
 }
 
+/** a BPM that is as round as it can be (a whole number, else a half, else a tenth) without the grid drifting more than `maxMs` away from the real beats over `spanMs` of the clip */
+export function niceBpm(bpm, spanMs, maxMs = 25) {
+  for (const step of [1, 0.5, 0.1]) { const nb = Math.round(bpm / step) * step; if (nb > 0 && Math.abs(60000 / nb - 60000 / bpm) * (spanMs / (60000 / bpm)) <= maxMs) return Math.round(nb * 10) / 10; }
+  return Math.round(bpm * 100) / 100;
+}
 /** a ready rhythm: the grid and the loop on it */
-export function makeRhythm(grid, durationMs, impacts, source) {
-  const loop = autoLoop(grid, durationMs, impacts);
+export function makeRhythm(grid, durationMs, impacts, source, opts = {}) {
+  const loop = autoLoop(grid, durationMs, impacts, opts);
   return { in: loop.in, out: loop.out, grid: { start: loop.in, period: grid.period, every: 1 }, source };
 }
 

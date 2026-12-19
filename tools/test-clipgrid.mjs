@@ -84,4 +84,12 @@ await test('makeRhythm: from a found grid to a ready rhythm in one go', () => {
   assert.equal(r.source, 'visual'); assert.equal(r.grid.every, 1); assert.ok(r.out > r.in); assert.equal(G.hitTimes(r)[0], r.in);
 });
 
+await test('autoLoop whole: all the bars the clip has; niceBpm: round unless that drifts', () => {
+  const grid = { start: 199, period: 460.98, every: 1 }, w = G.autoLoop(grid, 29967, [], { whole: true }), p = G.autoLoop(grid, 29967, []);
+  assert.equal(w.beats, 64); assert.equal(p.beats, 32); assert.ok(w.out <= 29967); assert.ok(w.in >= 199);
+  assert.equal(G.autoLoop({ start: 0, period: 500, every: 1 }, 3000, [], { whole: true }).beats, 4);        // a short clip: as before
+  assert.equal(G.niceBpm(132.49, 14700), 132.5); assert.equal(G.niceBpm(178.92, 8000), 179); assert.equal(G.niceBpm(130.2, 29000), 130.2);
+  assert.equal(G.niceBpm(120.02, 29000), 120); assert.equal(G.niceBpm(130.2, 3000), 130);
+});
+
 console.log(`${ran} checks passed`);
