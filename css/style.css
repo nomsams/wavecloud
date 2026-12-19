@@ -776,3 +776,7 @@ body.ctl-open { overflow: hidden; }
 .cs-log { position: absolute; inset: 0; overflow: auto; font: 12px/1.7 ui-monospace, monospace; touch-action: pan-y; }
 .cs-log div { border-bottom: 1px solid #161b21; padding: 2px 4px; } .cs-log i { font-style: normal; color: #8b95a1; margin-right: 8px; } .cs-log b { margin-right: 6px; } .cs-log small { color: #8b95a1; }
 .ctl-chip small { margin-left: 4px; font-size: 11px; font-weight: 700; }
+
+/* the Hero view (a highway of notes): tall, no box: it is added to the cover (or the clip) behind it and fades out at the top and the edges */
+.s-wave.s-hero, .sheet-main > .s-wave.s-hero { height: clamp(230px, 40vh, 460px); margin-inline: -20px; width: calc(100% + 40px); max-width: none; }
+.s-wave.s-hero #sheetWave { mix-blend-mode: screen; filter: none; -webkit-mask-image: radial-gradient(ellipse 62% 78% at 50% 62%, #000 48%, transparent 100%); mask-image: radial-gradient(ellipse 62% 78% at 50% 62%, #000 48%, transparent 100%); }

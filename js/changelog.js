@@ -2,6 +2,13 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.42.0', date: '2026-12-19', title: 'Hero: a highway of notes for the song',
+    items: [
+      'A new view, Hero (tab next to Spectrogram, or press S): the notes of the song come down a neon road in five lanes to a hit line, with the beat lines of the song on the floor. For looking at, not playing: few chunky notes in three strengths.',
+      'It blends into the cover or the clip behind it, with no box.',
+    ],
+  },
+  {
     v: '3.41.0', date: '2026-12-19', title: 'A cleaner look, fillers, and clips for build-ups and drops',
     items: [
       'New default look: no frequency bars, no hearts or bouncing layers, no black between cuts. Each can be turned back on.',

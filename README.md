@@ -400,6 +400,12 @@ about 350 to 400 KB each, 14 MB for 38 clips) with the times and the motion that
 played while the song is on. Clips that have no sheet yet are made ready in the background, one at a time, a pause between, and only while no clip is being read for the song
 (the line under *Clips from Dropbox* says "getting N clips ready to play"); only one video is played through at a time.
 
+**Hero (the highway).** A fifth view next to Waveform / Spectrogram / Disco / DJ (`S` cycles through them): five lanes (bass, low mid, mid, high mid, treble) and the song's notes come down a neon road to a hit line, with the
+beat lines of the song's own grid on the floor (a stronger one on the first beat of each bar). It is made for looking at, not for playing: low-bit on purpose, a note has only three strengths (soft, medium, strong: different size and
+brightness) and the lights at the hit line step in four levels, there are few chunky notes (about 4 a second, never closer than 0.2 s in a lane) and a held sound gets a tail in quarter seconds. `js/hero.js` `extractNotes` finds them from
+the same spectrogram the Spectrogram view uses (a band rising clearly above the last 0.3 s and above a share of how much it moves around there), so a song needs nothing extra; `tools/test-hero.mjs` checks it on a made-up spectrogram
+with known hits. The road is only added to the cover or the clip behind it (no box) and fades out at the top and the sides.
+
 **The look, and fillers.** Out of the box (set once, each can be turned on again in the panels): no frequency bars, no hearts / bouncing layers over the back, no black between cuts (the clips crossfade). A very subtle pink bloom
 (the picture shrunk and added back over itself, no blur filter) is on; the *blinds* cut effect is now thin neon shutters that slide open one after the other, not black bars.
 Clips of one source video are mostly played as they are. About one clip in seven (never the first of a source video, and at most a third of the bars so far) is a filler: mirrored left to right, or played backwards

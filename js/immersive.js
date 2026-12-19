@@ -28,7 +28,7 @@ export class Immersive {
     if (!this.allowed()) { this.leave(); this.seen = performance.now(); return; }
     if (this.hidden) { if (!this.full && !this.player.playing) this.show(); return; }
     if (this.busy()) { this.seen = performance.now(); return; }
-    const auto = this.player.playing && (this.stage.mode === 'disco' || this.stage.mode === 'spec') && Prefs.get('idleFull') !== false;
+    const auto = this.player.playing && (this.stage.mode === 'disco' || this.stage.mode === 'spec' || this.stage.mode === 'hero') && Prefs.get('idleFull') !== false;
     if ((this.full || auto) && performance.now() - this.seen >= (this.full ? IDLE_FULL : IDLE_AUTO)) this.hide();
   }
   touched(e) {

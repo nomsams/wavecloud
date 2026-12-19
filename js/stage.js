@@ -4,7 +4,9 @@
 //   disco  live FFT lights: kick blinks on the beat, melodies in colour (see disco.js)
 // Drag the waveform to scrub; the thin bar underneath jumps anywhere in the track.
 import { Prefs } from './store.js';
-import { artReady, drawBackdrop, drawWindowWave, drawWindowSpectro, getAccent } from './waveform.js';
+import { artReady, drawBackdrop, drawWindowWave, drawWindowSpectro, getAccent, fit } from './waveform.js';
+import { drawHero } from './hero.js';
+import { gridAt } from './gridmap.js';
 import { DiscoEngine, drawDisco } from './disco.js';
 import { BAR_STYLES, BAR_PLACES, BAR_COLOURS } from './bars.js';
 import { Dancer } from './dancer.js';
@@ -115,8 +117,8 @@ export class SheetStage {
     return { ...this.free, style: Prefs.get('barStyle'), place: Prefs.get('barPlace'), colours: Prefs.get('barColor'), extras: Prefs.get('barExtras') !== 'off' && Prefs.get('barStyle') !== 'off' };
   }
 
-  get mode() { const m = Prefs.get('stage'); return m === 'spec' || m === 'disco' || m === 'dj' ? m : 'wave'; }
-  get windowSec() { return this.mode === 'spec' ? SPEC_WINDOW_SEC : WINDOW_SEC; }
+  get mode() { const m = Prefs.get('stage'); return m === 'spec' || m === 'hero' || m === 'disco' || m === 'dj' ? m : 'wave'; }
+  get windowSec() { return this.mode === 'spec' ? SPEC_WINDOW_SEC : this.mode === 'hero' ? 10 : WINDOW_SEC; }
   get duration() { return this.player.duration || this.track?.duration || 0; }
   get isCurrent() { return !!this.track && this.player.track?.id === this.track.id; }
   get time() { return this.scrubTime ?? (this.isCurrent ? this.player.smoothTime : 0); }
@@ -124,6 +126,7 @@ export class SheetStage {
   syncTabs() {
     this.tabs.querySelectorAll('[data-stage]').forEach((b) => b.classList.toggle('on', b.dataset.stage === this.mode));
     this.wave.parentElement.classList.toggle('wide', this.mode === 'spec');
+    this.wave.parentElement.classList.toggle('s-hero', this.mode === 'hero');
     this.sheetEl.classList.toggle('disco', this.mode === 'disco');
     this.sheetEl.classList.toggle('dj', this.mode === 'dj');
     if (this.linkBtn) this.syncLink();
@@ -161,7 +164,7 @@ export class SheetStage {
     this.linkBtn.textContent = on ? 'Bass link · on' : 'Bass link · off';
     if (this.buzzBtn) { const h = Prefs.get('haptic') !== false; this.buzzBtn.classList.toggle('on', h); this.buzzBtn.textContent = h ? 'Haptics · on' : 'Haptics · off'; }
   }
-  toggleMode() { this.setMode({ wave: 'spec', spec: 'disco', disco: 'dj', dj: 'wave' }[this.mode]); }
+  toggleMode() { this.setMode({ wave: 'spec', spec: 'hero', hero: 'disco', disco: 'dj', dj: 'wave' }[this.mode]); }
 
   /** Needs the Web Audio graph (an analyser on the output). Built lazily on the first Disco tap (a user gesture). */
   startDisco() {
@@ -211,7 +214,7 @@ export class SheetStage {
   refresh() {
     const t = this.track;
     if (!t) return;
-    if (this.mode !== 'spec') {
+    if (this.mode !== 'spec' && this.mode !== 'hero') {
       if (!this.loader.peaks(t) && !this.failed) {
         this.loader.analyse(t).then((r) => { if (this.track === t) { if (!r) this.failed = true; this.refresh(); } });
       }
@@ -231,7 +234,7 @@ export class SheetStage {
   }
 
   updateMsg() {
-    const t = this.track, spec = this.mode === 'spec';
+    const t = this.track, spec = this.mode === 'spec' || this.mode === 'hero';
     const have = spec ? this.spec : this.loader.peaks(t);
     let text = '';
     if (!have) {
@@ -299,6 +302,9 @@ export class SheetStage {
 
     if (this.mode === 'dj') {                                 // the DJ console draws its own waveform lanes
       this.onDjFrame?.(now);
+    } else if (this.mode === 'hero') {                         // notes come down a highway to a hit line, from the spectrogram
+      const m = t.mix, g = m?.bpm && dur ? gridAt(m, time, dur) : null;
+      drawHero(this.wave, this.spec, time, dur, { fit, grid: g ? { o: g.o, P: g.P, M: m.mt || 4 } : null, light: Prefs.get('gifLight') !== 'off' });
     } else if (this.mode === 'spec') {
       drawWindowSpectro(this.wave, this.spec, time, dur, SPEC_WINDOW_SEC);
       // the waveform rides on top of the spectrogram: where the energy is (dots) and how loud it is (bars)
