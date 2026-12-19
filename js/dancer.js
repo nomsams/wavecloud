@@ -9,7 +9,7 @@ import { readMood, fromSections, dropsOf, fallsOf, phrases } from './dancemood.j
 import { drawDancer } from './dancerig.js';
 import { CHAN } from './dancechan.js';
 import { CLASSIC } from './dancefig.js';
-import { drawStage } from './dancestage.js';
+import { drawStage, STAGE_STYLES, SEE } from './dancestage.js';
 import { COLS, stored, store, forget, readImage, guessRows, recolour, isOpaque, keyOut, cutPoses } from './dancesheet.js';
 
 const CARAMELL = ['caramell', 'bunny', 'clapfling', 'flail'];        // these bring the party stage with them
@@ -83,6 +83,8 @@ export class Dancer {
       <label>Look <select data-k="look"></select></label>
       <label>Move <select data-k="move"></select></label>
       <label>Party stage <select data-k="stage"><option value="auto">In drops and Caramell moves</option><option value="on">Always</option><option value="off">Off</option></select></label>
+      <label>Backdrop <select data-k="back"><option value="mix">Mix: a new one every 32 beats</option>${STAGE_STYLES.map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select></label>
+      <label title="How much of the video or picture behind the party stage shows through. Old: as it was">Backdrop see-through <select data-k="see"><option value="old">Old (solid)</option><option value="slight">Slightly</option><option value="more">More</option></select></label>
       <label>Speed <select data-k="speed"><option value="0.5">Half</option><option value="1">On the beat</option><option value="2">Double</option></select></label>
       <label>Timing <input data-k="nudge" type="range" min="-250" max="250" step="10" title="Left: later. Right: earlier"></label>
       <label>Size <input data-k="size" type="range" min="0.4" max="1.6" step="0.05"></label>
@@ -106,6 +108,8 @@ export class Dancer {
       if (k === 'move') Prefs.set('dancerMove', e.target.value);
       else if (k === 'speed') Prefs.set('dancerSpeed', Number(e.target.value));
       else if (k === 'stage') Prefs.set('dancerStage', e.target.value);
+      else if (k === 'back') Prefs.set('dancerBack', e.target.value);
+      else if (k === 'see') Prefs.set('dancerSee', e.target.value);
       else if (k === 'size') Prefs.set('dancerSize', Number(e.target.value));
       else if (k === 'nudge') Prefs.set('beatNudge', Number(e.target.value));
       else if (k === 'reflect') Prefs.set('dancerReflect', e.target.checked);
@@ -157,7 +161,7 @@ export class Dancer {
     options(move, [['auto', 'Auto'], ...list]);
     move.value = list.some(([v]) => v === Prefs.get('dancerMove')) ? Prefs.get('dancerMove') : 'auto';
     q('speed').value = String(Prefs.get('dancerSpeed') || 1);
-    q('stage').value = Prefs.get('dancerStage') || 'auto';
+    q('stage').value = Prefs.get('dancerStage') || 'auto'; q('back').value = Prefs.get('dancerBack') || 'mix'; q('see').value = SEE[Prefs.get('dancerSee')] ? Prefs.get('dancerSee') : 'slight';
     q('size').value = String(Prefs.get('dancerSize') || 1);
     q('nudge').value = String(Prefs.get('beatNudge') || 0);
     q('reflect').checked = Prefs.get('dancerReflect') !== false;
@@ -329,14 +333,15 @@ export class Dancer {
     const wanted = at && mode !== 'off' && (mode === 'on' || (build ? build.left <= 0 : (!this.sheet && CARAMELL.includes(this.move)) || this.phraseAt(at)?.mood === 'high'));
     this.party = clamp(this.party + (wanted ? 1 : -1) * clamp((now - this.lastDraw) / 450, 0.02, 0.34), 0, 1);
     const el = this.stageEl;
-    el.style.opacity = this.party.toFixed(2);
+    const see = SEE[Prefs.get('dancerSee')] ? Prefs.get('dancerSee') : 'slight';
+    el.style.opacity = (this.party * SEE[see].all).toFixed(2);
     this.bounce = at && !this.calm.matches ? bounceOf(at.b) * this.party : 0;    // js/stage.js moves the artwork and the lights with it
     if (!this.party || !at) return 0;
     const W = this.sheetEl.clientWidth, H = this.sheetEl.clientHeight, dpr = Math.min(1.5, devicePixelRatio || 1);
     if (el.width !== Math.round(W * dpr) || el.height !== Math.round(H * dpr)) { el.width = Math.round(W * dpr); el.height = Math.round(H * dpr); }
     const g = el.getContext('2d'), horizon = Math.round(floor * 0.56);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawStage(g, W, H, horizon, at.b, getAccent(), this.calm.matches);
+    drawStage(g, W, H, horizon, at.b, getAccent(), this.calm.matches, Prefs.get('dancerBack') || 'mix', see);
     const zoom = 0.06 * this.bounce;                                             // the camera pushes in with the bounce
     el.style.transformOrigin = `50% ${horizon}px`;
     el.style.transform = `scale(${(1 + zoom).toFixed(3)})`;

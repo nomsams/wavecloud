@@ -2,6 +2,13 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.47.0', date: '2026-12-20', title: 'More party stage backdrops, and see-through',
+    items: [
+      'Seven new backdrops for the dancer\'s party stage next to the Caramell lights: Sakura sunset, Synthwave sun, Kawaii hearts, Rainbow burst, Confetti, Star warp and Disco floor. Mix (default) changes look every 32 beats.',
+      'Backdrop see-through (Old / Slightly / More): the video behind the stage shows through. Old is the solid look from before.',
+    ],
+  },
+  {
     v: '3.46.0', date: '2026-12-20', title: 'Hero reads the music: kick, snare, hats, tune, lead',
     items: [
       'Hero listens for more: the kick on the song\'s own beat grid (on the beat to the millisecond), the snare and the hats put on the nearest eighth or sixteenth, and the melody found from the pitched peaks of the spectrum, split into a low tune and a high lead. Each lane is named under its fret and lights with what plays.',
