@@ -91,7 +91,7 @@ function clipsApi(req, res, url) {
         const edits = { version: 1, note: 'Set by hand in tools/clip-lab.html. Import it in the lab to put it back.', clips: {} };
         for (const [f, c] of Object.entries(db.clips)) {
           const p = c.picture || {};
-          if (c.edited || c.checked || c.cutOffset || c.cutMode || c.hold || (p.cuts || []).some((k) => k.hand)) edits.clips[f] = { checked: c.checked, content: c.content, cutMode: c.cutMode, cutOffset: c.cutOffset, hold: c.hold, active: c.active, rhythms: c.rhythms, cuts: p.cuts, cutsIgnored: p.cutsIgnored, cutX: p.cutX, cutIso: p.cutIso };
+          if (c.edited || c.checked || c.cutOffset || c.cutMode || c.slow || c.hold || (p.cuts || []).some((k) => k.hand)) edits.clips[f] = { checked: c.checked, content: c.content, cutMode: c.cutMode, cutOffset: c.cutOffset, slow: c.slow, hold: c.hold, active: c.active, rhythms: c.rhythms, cuts: p.cuts, cutsIgnored: p.cutsIgnored, cutX: p.cutX, cutIso: p.cutIso };
         }
         fs.writeFileSync(path.join(ROOT, 'clips', 'edits.json'), JSON.stringify(edits, null, 1) + String.fromCharCode(10));
         // the whole record (with the motion of every picture and the beats: what a model would train on) and a lean one for the app

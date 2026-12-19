@@ -89,6 +89,8 @@
         <button id="mute" title="Sound on or off (M)">🔊</button>
         <select id="speed" title="speed of playback"><option value="1">1×</option><option value="0.5">½×</option><option value="0.25">¼×</option></select>
         <label><input id="loopOn" type="checkbox" checked> loop in↔out</label>
+        <label title="Cut pins: from seeing a cut to pressing the key takes about 0.1 s (more for a mouse click). A pin is put this much earlier than the moment of the tap, then moved to the frame change that is really there (looking at the pictures around it).">cut tap lag <input id="tapLag" type="number" value="100" step="10" min="0" max="500"> ms</label>
+        <label title="Beat taps (the sound grid): tapping along to music is anticipation more than reaction, so the lag is small. A tap is put this much earlier.">beat tap lag <input id="tapLagBeat" type="number" value="20" step="5" min="0" max="300"> ms</label>
         <label title="How much later you HEAR the sound than you see the picture (Bluetooth headphones, speakers, a slow sound card: 50 to 300 ms). The waveform and the green kick ticks are drawn where you hear them, and taps are moved back by it. The file itself is in sync: this is only about your equipment.">sound delay <input id="lat" type="number" value="0" step="10" min="0" max="1000"> ms</label>
         <button id="refit" title="Make the grid from the taps">Grid from taps</button><button id="clearTaps">Clear taps</button>
       </div>
@@ -101,6 +103,7 @@
       <div class="box"><h2>Grid</h2>
         <div class="row"><label>BPM <input id="bpm" type="number" step="0.1" min="30" max="400"></label><button id="half">÷2</button><button id="double">×2</button><button id="roundBpm" title="Round the BPM to a clean number (the nearest .5), keeping the middle of the loop in place">Round</button>
           <label>hits <select id="every"><option value="0.5">half beats</option><option value="1">every beat</option><option value="2">every 2nd</option><option value="4">every 4th</option></select></label></div>
+        <div class="row"><label title="Half speed: the clip plays at half its speed, the same loop over twice the beats of the song. In the player, Half speed in the panel decides whether marked clips are used.">play at <select id="slow"><option value="">its own speed</option><option value="1">half speed</option></select></label><span id="slowInfo" class="hint"></span></div>
         <div class="row"><label>start</label><button data-nudge="-50">−50</button><button data-nudge="-10">−10</button><button data-nudge="-1">−1</button><input id="start" type="number" step="1"><button data-nudge="1">+1</button><button data-nudge="10">+10</button><button data-nudge="50">+50</button><button id="startHere" title="Set the grid start to the picture on screen">= now</button></div>
         <div class="row"><button id="kickAlign" title="Move the whole grid by the typical gap between the kicks and the grid lines">Align grid to the kicks</button><button id="kickFit" title="Also fix the BPM so the grid keeps up with the kicks over the whole clip (rounded to the nearest .5)">…and BPM</button><span id="kickInfo" class="hint"></span></div>
       </div>
@@ -148,6 +151,7 @@
 <dialog id="dlg"><div id="dlgBody"></div><div class="row" style="margin-top:8px"><button id="dlgClose">Close</button></div></dialog>
 <script type="module">
 import { analyseClip, edgesOf, openVideo, pictureAt } from '../js/clipscan.js';
+import { fitLoop, canSlow } from '../js/clipmix.js';
 import { shiftStart, stretch, spacing, addTap, autoLoop, makeRhythm, hitTimes, loopBeats, gridFromBeats } from '../js/clipgrid.js';
 import { joinScore, loopScore, lumaOf } from '../js/clipstyle.js';
 import { partsFor, onBeatCount, cutPhase, findCuts, orderCount, freshFor, NOVELTY_SEC } from '../js/clipcuts.js';
@@ -182,7 +186,7 @@ async function save(quiet) {
 const hists = new Map(); let histLock = false;
 const hist = () => { if (!hists.has(cur)) hists.set(cur, { undo: [], redo: [] }); return hists.get(cur); };
 function snapNow() {
-  const c = rec(); return JSON.stringify({ rhythms: c.rhythms, active: c.active, cutMode: c.cutMode, hold: c.hold, content: c.content, checked: c.checked, edited: c.edited, cuts: c.picture.cuts, cutsIgnored: c.picture.cutsIgnored, cutX: c.picture.cutX, cutIso: c.picture.cutIso, taps });
+  const c = rec(); return JSON.stringify({ rhythms: c.rhythms, active: c.active, cutMode: c.cutMode, slow: c.slow, hold: c.hold, content: c.content, checked: c.checked, edited: c.edited, cuts: c.picture.cuts, cutsIgnored: c.picture.cutsIgnored, cutX: c.picture.cutX, cutIso: c.picture.cutIso, taps });
 }
 function updateHist() { const h = cur && rec() ? hist() : { undo: [], redo: [] }; $('undo').disabled = !h.undo.length; $('redo').disabled = !h.redo.length; }
 function checkpoint() {
@@ -191,7 +195,7 @@ function checkpoint() {
 }
 function restore(s) {
   const o = JSON.parse(s), c = rec(); c.rhythms = o.rhythms; c.active = o.active;
-  for (const k of ['cutMode', 'hold', 'content', 'checked', 'edited']) { if (o[k] === undefined) delete c[k]; else c[k] = o[k]; }
+  for (const k of ['cutMode', 'slow', 'hold', 'content', 'checked', 'edited']) { if (o[k] === undefined) delete c[k]; else c[k] = o[k]; }
   for (const [k, v] of [['cuts', o.cuts], ['cutsIgnored', o.cutsIgnored], ['cutX', o.cutX], ['cutIso', o.cutIso]]) { if (v === undefined) delete c.picture[k]; else c.picture[k] = v; }
   c.edited = true; taps = o.taps || []; remember(); show(); paintList();
 }
@@ -282,7 +286,7 @@ function show() {
   $('facts1').textContent = `${c.rhythms.length} · ${r ? r.source : ''}`;
   $('facts').innerHTML = `${(c.duration / 1000).toFixed(1)} s · ${c.w}×${c.h} · pace ${f(c.pace)} · loops on itself ${Math.round(loopScore(c) * 100)} %<br>hue ${f(c.look.hue)} sat ${f(c.look.sat)} bright ${f(c.look.val)} contrast ${f(c.look.contrast)}<br>reveal ${f(c.style.reveal)} · scratch ${f(c.style.scratch)} · cuts ${c.style.cuts.length} · black ${Math.round(c.style.blackFraction * 100)} %<br>sound: ${c.sound.music ? 'music, ' + c.sound.beats.length + ' beats' + (c.sound.grid ? ' (' + Math.round(bpmOf(c.sound.grid.period)) + ' BPM)' : '') : c.sound.has ? 'no clear beat' : 'none'} · picture grid: ${c.picture.grid ? Math.round(bpmOf(c.picture.grid.period)) + ' BPM' : 'none'}<br>${partsText(c, r)}`;
   $('checked').classList.toggle('on', !!c.checked); $('chk').textContent = `${Object.values(db.clips).filter((x) => x.checked).length} / ${files.length} checked`;
-  updateHist(); $('cutOff').value = c.cutOffset ?? ''; $('cutMode').value = c.cutMode || 'beat'; $('cutX').value = c.picture.cutX ?? 25; $('cutIso').checked = c.picture.cutIso !== false; previewCuts();
+  updateHist(); $('cutOff').value = c.cutOffset ?? ''; $('slow').value = c.slow ? '1' : ''; paintSlow(); $('cutMode').value = c.cutMode || 'beat'; $('cutX').value = c.picture.cutX ?? 25; $('cutIso').checked = c.picture.cutIso !== false; previewCuts();
   tapInfo(); draw();
 }
 function partsOf(c, r) { return r ? partsFor(c.picture.cuts || [], r, c.cutMode, c.cutOffset || 0).parts : null; }
@@ -362,6 +366,10 @@ function drawLanes(c, B, LANE, H) {
   (c.picture.cuts || []).forEach((k, i) => mark('cuts', i, k.t, { pill: k.hand ? '#ff5fb8' : '#c2478f', line: 'rgba(255,102,204,.3)' }, y2));
 }
 // the waveform of the clip's own sound under the timeline, on the same time scale
+try { const v = localStorage.getItem('wavecloud.lab.taplag'); if (v !== null) $('tapLag').value = v; } catch { /* no storage */ }
+try { const v = localStorage.getItem('wavecloud.lab.taplagbeat'); if (v !== null) $('tapLagBeat').value = v; } catch { /* no storage */ }
+$('tapLagBeat').oninput = () => { try { localStorage.setItem('wavecloud.lab.taplagbeat', String(Math.max(0, Number($('tapLagBeat').value) || 0))); } catch { /* no storage */ } };
+$('tapLag').oninput = () => { try { localStorage.setItem('wavecloud.lab.taplag', String(Math.max(0, Number($('tapLag').value) || 0))); } catch { /* no storage */ } };
 const latMs = () => Math.max(0, Number($('lat').value) || 0);
 try { const v = localStorage.getItem('wavecloud.lab.delay'); if (v !== null) $('lat').value = v; } catch { /* no storage */ }
 $('lat').oninput = () => { try { localStorage.setItem('wavecloud.lab.delay', String(latMs())); } catch { /* no storage */ } draw(); };
@@ -631,15 +639,15 @@ $('cutMeasure').onclick = () => {
 };
 // the exact frame change of each cut: the frames around it are looked at one by one (by seeking, so every one is the right one) and the cut goes
 // between the two that differ most: at the start of the first picture of the new shot
-async function refineCuts(list, file = cur) {
+async function refineCuts(list, file = cur, span = 3) {
   const c = db.clips[file]; if (!list.length) return 0; await calibrate(file); const fd = frameDur(c), t0 = framesInfo.get(file)?.t0 ?? (c.picture.t0 || 0);
   const o = await openVideo('/__clips/file/' + encodeURIComponent(file)); let moved = 0;
   try {
     for (const k of list) {
       const j0 = Math.round((k.t - t0) / fd), L = {};
-      for (let j = Math.max(0, j0 - 3); j <= j0 + 2; j++) L[j] = lumaOf(await pictureAt(o.video, t0 + (j + 0.5) * fd));
+      for (let j = Math.max(0, j0 - span); j <= j0 + span - 1; j++) L[j] = lumaOf(await pictureAt(o.video, t0 + (j + 0.5) * fd));
       let best = -1, bd = -1;
-      for (let j = j0 - 2; j <= j0 + 2; j++) { const a = L[j], b = L[j - 1]; if (!a || !b) continue; let s = 0; for (let q = 0; q < a.length; q++) s += Math.abs(a[q] - b[q]); s /= a.length; if (s > bd) { bd = s; best = j; } }
+      for (let j = j0 - span + 1; j <= j0 + span - 1; j++) { const a = L[j], b = L[j - 1]; if (!a || !b) continue; let s = 0; for (let q = 0; q < a.length; q++) s += Math.abs(a[q] - b[q]); s /= a.length; if (s > bd) { bd = s; best = j; } }
       if (best >= 0 && bd > 6) { const nt = Math.round(t0 + best * fd); if (nt !== k.t) { k.t = nt; moved++; } }
     }
   } finally { o.revoke(); }
@@ -657,6 +665,14 @@ $('snapCuts').onclick = async () => {
   const c = rec(); if (!c?.picture.cuts?.length) { msg('No cuts to snap'); return; } checkpoint(); msg('Looking at the frames around every cut…');
   const n = await refineCuts(c.picture.cuts); c.picture.cuts.sort((a, b) => a.t - b.t); c.edited = true; remember(); show(); msg(n + ' of ' + c.picture.cuts.length + ' cuts moved to the frame change (Undo brings them back)');
 };
+// half speed: what it would play like at the tempo of the clip's own sound (and at 120 BPM, a common one)
+function paintSlow() {
+  const c = rec(), r = c && R(); if (!r) { $('slowInfo').textContent = ''; return; }
+  const own = c.sound?.grid?.period || r.grid.period, bits = [];
+  for (const [name, ms] of [['clip tempo', own], ['120 BPM', 500]]) { const q = canSlow(r, ms); bits.push(`${name}: ${q.ok ? `${q.speed.toFixed(2)}× over ${q.songBeats} beats` : `does not fit (the loop would be ${q.songBeats} beats)`}`); }
+  $('slowInfo').textContent = bits.join(' · ');
+}
+$('slow').onchange = () => { checkpoint(); const c = rec(); if ($('slow').value) c.slow = true; else delete c.slow; c.edited = true; remember(); paintSlow(); };
 $('cutMode').onchange = () => { checkpoint(); rec().cutMode = $('cutMode').value; remember(); show(); };
 $('checked').onclick = () => { const c = rec(); if (!c) return; checkpoint(); c.checked = !c.checked; remember(); show(); paintList(); };
 function nextUnchecked() { const i = files.findIndex((f) => f.file === cur), order = [...files.slice(i + 1), ...files.slice(0, i + 1)]; const n = order.find((f) => db.clips[f.file] && !db.clips[f.file].checked); if (n) open(n.file); else msg('All clips are checked'); }
@@ -679,12 +695,16 @@ function roundFit(fit, tp) {          // a clean BPM (the nearest .5) and the st
 }
 function tap() {
   checkpoint();
-  if (!cur || !R()) return; const t = Math.round(vid.currentTime * 1000 - Number($('lat').value));
-  if (tapMode === 'cuts') {
-    const c = rec(), at = frameStart(t); c.picture.cuts = c.picture.cuts || [];
-    if (!c.picture.cuts.some((k) => Math.abs(k.t - at) < 20)) { c.picture.cuts.push({ t: at, v: 999, hand: true }); c.picture.cuts.sort((a, b) => a.t - b.t); c.edited = true; remember(); show(); }
+  if (!cur || !R()) return;
+  if (tapMode === 'cuts') {                                          // a pin: the moment of the tap, minus the time it takes to see a cut and press (the cut tap lag), then moved to the frame change that is really there
+    const c = rec(), file = cur, at = frameStart(Math.round(vid.currentTime * 1000 - Math.max(0, Number($('tapLag').value) || 0))); c.picture.cuts = c.picture.cuts || [];
+    if (!c.picture.cuts.some((k) => Math.abs(k.t - at) < 20)) {
+      const pin = { t: at, v: 999, hand: true }; c.picture.cuts.push(pin); c.picture.cuts.sort((a, b) => a.t - b.t); c.edited = true; remember(); show();
+      refineCuts([pin], file, 5).then((n) => { if (n && db.clips[file] === c) { const dup = c.picture.cuts.find((k) => k !== pin && Math.abs(k.t - pin.t) < 20); if (dup) c.picture.cuts.splice(c.picture.cuts.indexOf(pin), 1); c.picture.cuts.sort((a, b) => a.t - b.t); remember(); if (cur === file) show(); } }).catch(() => {});
+    }
     flashTap(); return;
   }
+  const t = Math.round(vid.currentTime * 1000 - latMs() - Math.max(0, Number($('tapLagBeat').value) || 0));      // minus the sound's delay to your ears and the small lag of a tap along to music
   const near = addTap({ ...R(), anchors: taps }, t).tapNear; taps.push(t);
   $('tapinfo').textContent = `${taps.length} taps · ${near ? 'on the grid' : 'off the grid'}`; $('tap').classList.add('flash'); setTimeout(() => $('tap').classList.remove('flash'), 90); draw();
 }
@@ -748,7 +768,7 @@ $('impFile').onchange = async () => {
     for (const [name, c] of Object.entries(src)) {
       if (c.picture && c.look) { if (!confirm(`Replace ${name} with the exported record? (undo cannot bring it back)`)) continue; db.clips[name] = c; full++; n++; continue; }
       const d = db.clips[name]; if (!d) continue;                                 // only edits (clips/edits.json): put on top of what is scanned
-      for (const k of ['checked', 'content', 'cutMode', 'cutOffset', 'hold', 'active']) { if (c[k] === undefined) delete d[k]; else d[k] = c[k]; }
+      for (const k of ['checked', 'content', 'cutMode', 'cutOffset', 'slow', 'hold', 'active']) { if (c[k] === undefined) delete d[k]; else d[k] = c[k]; }
       if (c.rhythms) d.rhythms = c.rhythms; if (c.cuts) d.picture.cuts = c.cuts;
       for (const k of ['cutsIgnored', 'cutX', 'cutIso']) { if (c[k] === undefined) delete d.picture[k]; else d.picture[k] = c[k]; }
       d.edited = true; n++;

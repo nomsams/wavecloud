@@ -55,4 +55,19 @@ await test('transition: a fast clip is cut in on the beat, a calm one fades', ()
   assert.equal(M.transitionFor({ id: 'gif' }).kind, 'fade');
 });
 
+await test('half speed: the same loop over twice the beats, at half the speed, only where it fits', () => {
+  const r = rhythm(120, 8), a = M.fitLoop(r, 500), b = M.fitLoop(r, 500, true);
+  assert.equal(a.songBeats, 8); assert.equal(b.songBeats, 16); assert.ok(Math.abs(b.speed - a.speed / 2) < 1e-9); assert.equal(b.slow, true);
+  assert.equal(M.fitLoop(r, 500, false).slow, undefined);
+  const long = rhythm(120, 40), c = M.fitLoop(long, 500, true);                                       // 40 beats would become 80: refused, played as it is
+  assert.equal(c.songBeats, 40); assert.equal(c.slow, undefined);
+  assert.equal(M.canSlow(r, 500).ok, true); assert.equal(M.canSlow(r, 500).songBeats, 16); assert.equal(M.canSlow(long, 500).ok, false);
+  const edge = M.canSlow(rhythm(60, 8), 1000 / 3);                                                       // 32 beats now, 64 at half speed: just allowed
+  assert.equal(edge.ok, true); assert.equal(edge.songBeats, 64);
+  assert.ok(M.tempoFit(r, 500, true) < M.tempoFit(r, 500), 'at its own tempo half speed fits worse than normal');
+  const now = clip('now'), sl = clip('s'); sl.clip.slow = true;
+  assert.ok(M.mixScore(now, sl, { songBeatMs: 500 }) < M.mixScore(now, clip('p'), { songBeatMs: 500 }), 'a clip marked slow is judged at half speed');
+  assert.equal(M.mixScore(now, sl, { songBeatMs: 500, slow: 'off' }), M.mixScore(now, clip('p'), { songBeatMs: 500 }));
+});
+
 console.log(`${ran} checks passed`);

@@ -158,11 +158,13 @@ export class GifDancer {
   /** How many bars a clip stays before the next one is cut in. Cutting is fine: a clip is not played through again and again. What it is
    *  set to (in the panel, or in the clip lab) wins; otherwise about two to three passes of its loop (a calm clip, like a cat, more; a busy one, less),
    *  at least 2 bars, and never more than the Switch setting. */
+  /** half speed for this clip: as marked in the lab, for all, or never (Half speed in the panel); only where it fits (see clipmix.slowOk) */
+  slowOf(item) { const m = Prefs.get('gifSlow') || 'marked'; return m === 'all' || (m === 'marked' && item.clip?.slow === true); }
   holdBars(item) {
     const set = (Prefs.get('gifHold') || {})[item.id] ?? item.clip?.hold;
     if (set > 0) return Math.max(1, Math.round(set));
     const max = Number(Prefs.get('gifSwitch')) || 8, P = this.songBeatMs || 500;
-    const loopBeats = item.clip?.rhythms?.length ? fitLoop(item.clip.rhythms[item.clip.active || 0], P).songBeats : this.loopOf(item) || 8;
+    const loopBeats = item.clip?.rhythms?.length ? fitLoop(item.clip.rhythms[item.clip.active || 0], P, this.slowOf(item)).songBeats : this.loopOf(item) || 8;
     const passes = 1.5 + 2 * (1 - clamp(item.clip ? item.clip.pace : 0.3, 0, 1));
     let bars = Math.round((loopBeats / 4) * passes);
     if (bars >= 4) bars = Math.round(bars / 2) * 2;                                       // whole phrases
@@ -185,7 +187,7 @@ export class GifDancer {
     for (let guard = 0; segs[segs.length - 1].bar + segs[segs.length - 1].bars <= bar && guard < 400; guard++) {
       const last = segs[segs.length - 1], span = Math.ceil(NOVELTY_SEC / (4 * ((this.songBeatMs || 500) / 1000))), recent = [];         // what was shown in the last 47 seconds is old news
       for (let i = segs.length - 1; i >= 0 && recent.length < 6 && last.bar - segs[i].bar <= span; i--) if (!recent.includes(segs[i].item.id)) recent.push(segs[i].item.id);
-      const next = use ? pickNext(last.item, use, { energy: this.energy, songBeatMs: this.songBeatMs || 500, recent }, segs.length) || last.item
+      const next = use ? pickNext(last.item, use, { energy: this.energy, songBeatMs: this.songBeatMs || 500, recent, slow: Prefs.get('gifSlow') || 'marked' }, segs.length) || last.item
         : items[(items.indexOf(last.item) + 1) % items.length];
       segs.push({ item: next, bar: last.bar + last.bars, bars: this.holdBars(next) });
     }
@@ -236,6 +238,7 @@ export class GifDancer {
       <label>Effects at the cuts <select data-k="fx"><option value="full">Full neon</option><option value="subtle">Subtle</option><option value="off">Off</option></select></label>
       <label class="tick">Neon grade (violet corners, scan lines) <input data-k="grade" type="checkbox"></label>
       <label>Black between cuts <select data-k="black"><option value="cuts">At the cuts</option><option value="beat2">At the cuts and every 2nd beat</option><option value="off">Off (fade instead)</option></select></label>
+      <label title="Play clips at half their speed (the same loop over twice the beats): the clips you marked in the lab, all of them, or none. Only where it fits the tempo.">Half speed <select data-k="slow"><option value="marked">Clips marked in the lab</option><option value="all">All clips</option><option value="off">Never</option></select></label>
       <label>Show <select data-k="content"><option value="all">SFW + NSSFW (clips behind the bars)</option><option value="sfw">SFW only (GIFs)</option></select></label>
       <div class="dancer-acts">
         <button data-act="pick">Add GIFs or videos…</button>
@@ -272,6 +275,7 @@ export class GifDancer {
       else if (k === 'feel') Prefs.set('gifFeel', v);
       else if (k === 'black') Prefs.set('gifBlack', v);
       else if (k === 'fx') Prefs.set('gifFx', v);
+      else if (k === 'slow') { Prefs.set('gifSlow', v); this.loops.clear(); this.segs.length = 0; }
       else if (k === 'beat') Prefs.set('gifBeat', v);
       else if (k === 'content') { Prefs.set('gifContent', v); this.segs.length = 0; }
       else if (k === 'hold') { const it = this.items.find((i) => i.id === this.shownId); if (it) { const m = { ...(Prefs.get('gifHold') || {}) }; if (v === 'auto') delete m[it.id]; else m[it.id] = Number(v); Prefs.set('gifHold', m); this.segs.length = 0; } }
@@ -322,6 +326,7 @@ export class GifDancer {
     q('shuffle').checked = Prefs.get('gifShuffle') !== false;
     q('black').value = Prefs.get('gifBlack') || 'cuts';
     q('fx').value = Prefs.get('gifFx') || 'full';
+    q('slow').value = Prefs.get('gifSlow') || 'marked';
     q('hq').checked = Prefs.get('gifHq') === true;
     q('beat').value = Prefs.get('gifBeat') || 'soft';
     q('grade').checked = Prefs.get('gifGrade') !== false;
@@ -457,7 +462,7 @@ export class GifDancer {
     const r = this.trimmed(item, r0);
     const hits = hitTimes(r), first = hits[0] ?? r.in, last = gif.frames.length - 1;
     if (!at) return { frame: clamp(frameAtMs(gif.cum, first - gif.t0), 0, last) };
-    const fit = fitLoop(r, at.P * 1000), L = this.loopOf(item) || fit.songBeats;
+    const fit = fitLoop(r, at.P * 1000, this.slowOf(item)), L = this.loopOf(item) || fit.songBeats;
     const parts = this.partsOf(item, r), u0 = parts || r.anchors?.length ? 0 : (first - r.in) / Math.max(1, r.out - r.in);
     const x = (at.b - (Prefs.get('gifShift') || 0)) / L + u0, pass = Math.floor(x), u = x - pass;
     let tClip;
@@ -597,7 +602,7 @@ export class GifDancer {
   }
   info(item, gif, loop, marks, P) {
     if (item.clip && gif.t0 !== undefined) {
-      const r = this.trimmed(item, item.clip.rhythms[item.clip.active || 0]), f = fitLoop(r, P * 1000), text = `${Math.round(60000 / r.grid.period)} BPM clip (${r.source}) → ${Math.round(60 / P)} BPM song, ${f.speed.toFixed(2)}x speed${(() => { const pt = this.partsOf(item, r); return pt ? `, ${pt.segments.length} parts in ${orderCount(pt.segments.length)} orders` : ''; })()}, ${loop} beats, ${marks.length} hits`;
+      const r = this.trimmed(item, item.clip.rhythms[item.clip.active || 0]), f = fitLoop(r, P * 1000, this.slowOf(item)), text = `${Math.round(60000 / r.grid.period)} BPM clip (${r.source}) → ${Math.round(60 / P)} BPM song, ${f.speed.toFixed(2)}x speed${f.slow ? ' (half speed)' : ''}${(() => { const pt = this.partsOf(item, r); return pt ? `, ${pt.segments.length} parts in ${orderCount(pt.segments.length)} orders` : ''; })()}, ${loop} beats, ${marks.length} hits`;
       const el = this.q('info'); if (el.textContent !== text) el.textContent = text; return;
     }
     const text = `${(gif.totalMs / 1000).toFixed(1)} s, ${gif.frames.length} frames → ${loop < 1 ? 'half a beat' : `${loop} beat${loop > 1 ? 's' : ''}`} = ${(loop * P).toFixed(2)} s at ${Math.round(60 / P)} BPM, ${marks.length} hit${marks.length > 1 ? 's' : ''}`;
