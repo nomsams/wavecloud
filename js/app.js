@@ -617,30 +617,46 @@ loader.addEventListener('peaks', (e) => {
     if (!go) return;
     const dy = e.touches[0].clientY - sy, dx = e.touches[0].clientX - sx;
     if (dy < -22 && Math.abs(dy) > Math.abs(dx) * 1.2) { go = false; openSheet(); }
+    else if (Math.abs(dx) > SWIPE_MIN && Math.abs(dx) > Math.abs(dy) * 1.5) { go = false; swipeSong(dx); }          // sideways: next / previous song
   }, { passive: true });
 })();
 
-// Full player: drag down anywhere (not on the waveform / seek bar) to minimise. The sheet follows the finger.
+/** a sideways swipe changes the song: left = next, right = previous (the same as the next / previous buttons) */
+const SWIPE_MIN = 70;                      // px
+function swipeSong(dx) {
+  if (!player.track) return;
+  if (dx < 0) player.next(); else player.prev();
+  navigator.vibrate?.(12);
+}
+
+// Full player: drag down anywhere (not on the waveform / seek bar) to minimise (the sheet follows the finger), or sideways to change the song.
 (() => {
-  let sy = 0, sx = 0, dy = 0, t0 = 0, mode = null;
+  let sy = 0, sx = 0, dy = 0, dx = 0, t0 = 0, mode = null;
   const body = $('.sheet-body', sheet);
   sheet.addEventListener('touchstart', (e) => {
     const tg = e.target;
-    mode = e.touches.length !== 1 || tg.closest('#sheetSeek, #sheetWave, input, select, .modal, .dancer, .gifdancer, .dancer-panel') || (tg.closest('.sheet-body') && body.scrollTop > 0) ? 'ignore' : null;
+    mode = e.touches.length !== 1 || tg.closest('#sheetSeek, #sheetWave, input, select, .modal, .dancer, .gifdancer, .dancer-panel, .sheet-queue') || sheet.classList.contains('dj') || (tg.closest('.sheet-body') && body.scrollTop > 0) ? 'ignore' : null;
     sy = e.touches[0].clientY; sx = e.touches[0].clientX; dy = 0; t0 = performance.now();
   }, { passive: true });
   sheet.addEventListener('touchmove', (e) => {
     if (mode === 'ignore') return;
     dy = e.touches[0].clientY - sy;
-    const dx = e.touches[0].clientX - sx;
+    dx = e.touches[0].clientX - sx;
     if (mode === null) {
       if (Math.abs(dy) < 10 && Math.abs(dx) < 10) return;
-      mode = dy > 0 && dy > Math.abs(dx) * 1.3 ? 'drag' : 'ignore';
+      mode = dy > 0 && dy > Math.abs(dx) * 1.3 ? 'drag' : Math.abs(dx) > Math.abs(dy) * 1.3 ? 'swipe' : 'ignore';
       if (mode === 'drag') sheet.style.transition = 'none';
     }
+    if (mode === 'swipe') e.preventDefault();
     if (mode === 'drag') { e.preventDefault(); sheet.style.transform = `translateY(${Math.max(0, dy)}px)`; }
   }, { passive: false });
   const finish = (cancel) => {
+    if (mode === 'swipe') {
+      mode = null;
+      const fast = Math.abs(dx) / Math.max(1, performance.now() - t0) > 0.5;      // px per ms
+      if (!cancel && (Math.abs(dx) > SWIPE_MIN * 1.4 || (fast && Math.abs(dx) > 40))) swipeSong(dx);
+      return;
+    }
     if (mode !== 'drag') { mode = null; return; }
     mode = null;
     const fast = dy / Math.max(1, performance.now() - t0) > 0.6;      // px per ms

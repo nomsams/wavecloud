@@ -58,7 +58,30 @@ export class SheetStage {
     this.dancer = document.getElementById('discoDance') ? new Dancer({ stage: this, player, onChange: () => this.onChange() }) : null;
     this.gifs = document.getElementById('discoGif') ? new GifDancer({ stage: this, player, onChange: () => this.onChange() }) : null;
     this.buildBars();
+    this.closePanelsOnOutsideTap();
     this.syncTabs();
+  }
+
+  /** a tap anywhere outside the settings panels of Disco mode (dancer, GIF, bars) closes them; a drag (moving a dancer, scrolling) does not */
+  closePanelsOnOutsideTap() {
+    const panels = () => [this.barsPanel, this.dancer?.panel, this.gifs?.panel].filter(Boolean);
+    const keep = '.dancer-panel, #discoBars, #discoDanceSet, #discoGifSet';           // the panels, and the gears that open and close them themselves
+    let down = null;
+    document.addEventListener('pointerdown', (e) => {
+      down = panels().some((p) => !p.hidden) && !e.target.closest(keep) ? { x: e.clientX, y: e.clientY, id: e.pointerId } : null;
+    }, true);
+    document.addEventListener('pointerup', (e) => {
+      if (!down || down.id !== e.pointerId) return;
+      const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y) > 10;
+      down = null;
+      if (moved) return;
+      for (const p of panels()) p.hidden = true;
+      // the tap only closes the panels: what is under the finger (a link, a button) does not get it
+      const eat = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
+      document.addEventListener('click', eat, { capture: true, once: true });
+      setTimeout(() => document.removeEventListener('click', eat, true), 450);
+    }, true);
+    document.addEventListener('pointercancel', () => { down = null; }, true);
   }
 
   // ---------- the frequency bars: how they look and where they stand ----------
