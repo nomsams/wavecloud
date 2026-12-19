@@ -2,6 +2,12 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.39.1', date: '2026-12-19', title: 'Clip lab: every picture of a clip',
+    items: [
+      'Reading a new clip now looks at every picture it has (30 a second for a 30 a second clip) instead of about 24 an uneven second, so cuts land on the exact frame and the automatic cut finder finds more of them. Clips already in the lab keep what they have until you read them again.',
+    ],
+  },
+  {
     v: '3.39.0', date: '2026-12-19', title: 'NSSFW clips come by themselves',
     items: [
       'GIF settings → Show → NSSFW only (or switching the GIFs on with it chosen) fetches the clips that are not on this device yet, once, from the site\'s Dropbox list. A note says how big it is; data saver and "Never" in Clips from Dropbox hold it back.',

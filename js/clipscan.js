@@ -33,19 +33,35 @@ function grabber() {
   return (video) => { mg.drawImage(video, 0, 0, mid.width, mid.height); sg.drawImage(mid, 0, 0, SIDE, SIDE); return new Uint8ClampedArray(sg.getImageData(0, 0, SIDE, SIDE).data); };
 }
 
-/** pictures every `step` ms: by playing the video fast (and writing down each picture shown), or by jumping from time to time. @returns [{t, rgba}] */
-export async function samplePictures(video, { step = 30, maxSamples = 1400, onProgress, how = 'auto', rate = 2 } = {}) {
-  const grab = grabber(), total = video.duration * 1000, every = Math.max(step, total / maxSamples), out = [];
+/** The clip's own frame period (ms) from the times of the pictures it showed: the lower quartile of the gaps (a dropped picture only makes a gap longer), 0 if there are too few. */
+export function framePeriod(times) {
+  if (times.length < 8) return 0;
+  const gaps = []; for (let i = 1; i < times.length; i++) gaps.push(times[i] - times[i - 1]);
+  return gaps.slice().sort((a, b) => a - b)[Math.floor(gaps.length / 4)];
+}
+/** a pass at the clip's own frame rate is complete when (nearly) no gap is longer than one and a half frames, and the browser says it presented (nearly) no picture that was not written down
+ *  (`missed`: the pictures it presented between two that were; a pass that only ever sees every other picture has even gaps and is caught by that count alone) */
+export function passComplete(times, missed = 0) {
+  const p = framePeriod(times); if (!p) return false;
+  let late = 0; for (let i = 1; i < times.length; i++) if (times[i] - times[i - 1] > 1.5 * p) late++;
+  return late <= 0.03 * (times.length - 1) && missed <= 0.03 * times.length;
+}
+
+/** The pictures of a clip, as small copies: EVERY picture the clip has (step 0, the default: 30 a second for a 30 a second clip; the lab used to take about 24 and unevenly), or one every `step` ms.
+ *  By playing the video fast and writing down each picture shown, or by jumping from picture to picture. @returns [{t, rgba}] */
+export async function samplePictures(video, { step = 0, maxSamples = 3000, onProgress, how = 'auto', rate = 2 } = {}) {
+  const grab = grabber(), total = video.duration * 1000, native = !(step > 0), every = native ? 12 : Math.max(step, total / maxSamples), out = [];
   // by playing fast, writing down every picture shown. A pass that missed many pictures (a slow machine drops frames at 2x: one clip came back with a picture every 1.1 s)
   // is not accepted: it is done again at normal speed, and then by jumping from picture to picture, which misses nothing
-  const need = Math.min(total / 44, (0.85 * total) / every);
+  const need = Math.min(total / 44, (0.85 * total) / every); let seen = 0, missed = 0;
   if (how !== 'seek' && 'requestVideoFrameCallback' in video) {
     for (const r of [rate, 1]) {
       video.currentTime = 0; await seek(video, 0); out.length = 0;
-      let last = -1e9, ended = false, stalled = performance.now();
+      let last = -1e9, ended = false, stalled = performance.now(), shown = -1; missed = 0;
       video.playbackRate = r; video.muted = true;
       const frame = (now, meta) => {
         stalled = performance.now();
+        if (meta.presentedFrames != null) { if (shown >= 0 && meta.presentedFrames - shown > 1) missed += meta.presentedFrames - shown - 1; shown = meta.presentedFrames; }
         if (meta.mediaTime * 1000 - last >= every * 0.9) { last = meta.mediaTime * 1000; out.push({ t: last, rgba: grab(video) }); onProgress?.(last / total); }
         if (!ended) video.requestVideoFrameCallback(frame);
       };
@@ -54,12 +70,15 @@ export async function samplePictures(video, { step = 30, maxSamples = 1400, onPr
       try { await video.play(); } catch { ended = true; }
       while (!ended && performance.now() - stalled < 3000) await wait(40);
       video.pause(); video.onended = null; video.playbackRate = 1;
-      if (out.length >= need) return out;                                                 // it worked
+      if (native ? passComplete(out.map((s) => s.t), missed) : out.length >= need) return out;    // it worked
+      seen = native ? framePeriod(out.map((s) => s.t)) || seen : 0;
       if (r === 1) break;
     }
     out.length = 0;
   }
-  for (let t = 0; t < total; t += every) { await seek(video, t); out.push({ t, rgba: grab(video) }); onProgress?.(t / total); }
+  const hop = native ? Math.max(12, Math.min(100, seen || 1000 / 30)) : every;                // jumping: one stop per picture of the clip (its period as the passes saw it, else 30 a second)
+  if (native && total / hop > maxSamples) { for (let t = 0; t < total; t += total / maxSamples) { await seek(video, t); out.push({ t, rgba: grab(video) }); onProgress?.(t / total); } return out; }
+  for (let t = 0; t < total; t += hop) { await seek(video, native ? t + hop / 2 : t); out.push({ t, rgba: grab(video) }); onProgress?.(t / total); }
   return out;
 }
 /** the pictures at an exact time of the clip */
