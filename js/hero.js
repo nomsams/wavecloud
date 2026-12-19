@@ -1,18 +1,19 @@
-// The "Hero" view of a song, like a guitar game: five lanes (bass, low mid, mid, high mid, treble), and the notes of the song come
-// down the highway to a hit line. A note is where the energy of a band of the spectrogram starts to rise (a kick, a snare, a hi-hat, a
-// synth stab); a note that goes on is drawn with a tail (a held chord, a pad, a long bass). The beat lines of the song's own grid run
+// The "Hero" view of a song, like a guitar game: five lanes (kick, snare, hats, tune, lead), and the notes of the song come
+// down the highway to a hit line. The kick, snare and hats are found in their bands of the spectrogram and put on the song's own beat
+// grid (so the kick is on the beat to the millisecond); the tune and the lead are the pitched peaks of the spectrum, a new note each
+// time the pitch moves; a note that goes on is drawn with a tail (a held chord, a pad, a long bass). The beat lines of the song's own grid run
 // down the floor, a thicker one on the first beat of a bar. Everything is drawn from the spectrogram that the spectrogram view uses,
 // so a song needs nothing extra. extractNotes is plain numbers (tools/test-hero.mjs); drawHero needs a canvas.
 
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 
-/** the five lanes: where each starts in the spectrogram (0 = the lowest row, 1 = the highest; the rows are log-spaced) and its neon colour */
+/** the five lanes: the kick, the snare, the hats and the tune (low and high), where each listens in the spectrogram (0 = the lowest row, 1 = the highest; the rows are log-spaced; the tune lanes look for pitched peaks in the middle of it) and its neon colour */
 export const LANES = [
-  { name: 'bass', from: 0, to: 0.17, colour: [255, 45, 149] },
-  { name: 'low mid', from: 0.17, to: 0.34, colour: [255, 140, 40] },
-  { name: 'mid', from: 0.34, to: 0.52, colour: [255, 230, 80] },
-  { name: 'high mid', from: 0.52, to: 0.74, colour: [60, 235, 150] },
-  { name: 'treble', from: 0.74, to: 1, colour: [0, 229, 255] },
+  { name: 'kick', label: 'KICK', from: 0, to: 0.15, colour: [255, 45, 149] },
+  { name: 'snare', label: 'SNARE', from: 0.22, to: 0.55, colour: [255, 140, 40] },
+  { name: 'hats', label: 'HATS', from: 0.78, to: 1, colour: [60, 235, 150] },
+  { name: 'tune', label: 'TUNE', from: 0.2, to: 0.86, colour: [255, 230, 80] },
+  { name: 'lead', label: 'LEAD', from: 0.2, to: 0.86, colour: [0, 229, 255] },
 ];
 const LOOK_AHEAD = 3;         // seconds of the song that are on the highway
 const MIN_GAP = 0.2;          // seconds between two notes of one lane (a few chunky notes, not every little sound)
@@ -22,23 +23,30 @@ export const stepOf = (v) => (v < 0.25 ? 0 : v < 0.5 ? 0.4 : v < 0.75 ? 0.7 : 1)
 
 const cache = new WeakMap();
 
-/** The notes of every lane: [{ t (s), len (s, 0 for a short note), s (strength 0..1) }], oldest first.
- *  @param spec {cols, rows, data[col * rows + row]} (the spectrogram)  @param duration seconds */
-export function extractNotes(spec, duration) {
+/** The notes of every lane: [{ t (s), len (s, 0 for a short note), s (strength 0..1) }], oldest first. What each lane listens for:
+ *    kick    the bass band (about 40-100 Hz), on the beats and eighths of the song's own grid (kick-locked: the same grid as the waveform)
+ *    snare   the broad body of a snare or clap (about 150 Hz - 1 kHz), put on the nearest eighth when it is close to one
+ *    hats    the highs (above 3 kHz), put on the nearest sixteenth
+ *    tune    a melody below the middle of the song's own pitches, and lead above it: the strongest PITCHED peak of the spectrum (a peak that
+ *            stands out from its neighbours, so drums are not taken for it), a new note whenever that pitch moves more than about 1.5 semitones
+ *  @param spec {cols, rows, data[col * rows + row]} (the spectrogram)  @param duration seconds
+ *  @param grid {at(t) -> {o, P}} the beat grid (seconds), or nothing: then the notes stay where the spectrogram puts them */
+export function extractNotes(spec, duration, grid = null) {
   if (!spec || !duration) return null;
   const hit = cache.get(spec);
   if (hit) return hit;
   const { cols: C, rows: R, data } = spec, per = C / duration, lanes = [], env = [];
-  for (const L of LANES) {
-    const r0 = Math.floor(L.from * R), r1 = Math.max(r0 + 1, Math.floor(L.to * R)), e = new Float32Array(C);
-    for (let c = 0; c < C; c++) { let s = 0; for (let r = r0; r < r1; r++) s += data[c * R + r]; e[c] = s / (r1 - r0); }
+  const norm = (e) => {                                                                       // 0..1 against the loud end of this lane, a little smoothed
     const sample = []; const stepS = Math.max(1, Math.floor(C / 1500)); for (let c = 0; c < C; c += stepS) sample.push(e[c]);
-    sample.sort((a, b) => a - b); const top = Math.max(1, sample[Math.floor(sample.length * 0.97)] || 1);
+    sample.sort((a, b) => a - b); const top = Math.max(1, sample[Math.floor(sample.length * 0.97)] || 1), s = new Float32Array(C);
     for (let c = 0; c < C; c++) e[c] = clamp(e[c] / top);
-    const s = new Float32Array(C);                                                            // a little smoothing
     for (let c = 0; c < C; c++) s[c] = (e[Math.max(0, c - 1)] + 2 * e[c] + e[Math.min(C - 1, c + 1)]) / 4;
-    env.push(s);
-    // an onset: the band rises clearly above what it was in the last 0.3 s, and by a fair share of how much it moves around here (a second either side), at its peak
+    return s;
+  };
+  const band = (L) => { const r0 = Math.floor(L.from * R), r1 = Math.max(r0 + 1, Math.floor(L.to * R)), e = new Float32Array(C); for (let c = 0; c < C; c++) { let s = 0; for (let r = r0; r < r1; r++) s += data[c * R + r]; e[c] = s / (r1 - r0); } return norm(e); };
+  const snap = (t, sub, tol = 0.07) => { if (!grid) return t; const g = grid.at(t); if (!(g?.P > 0)) return t; const q = g.P / sub, ts = g.o + Math.round((t - g.o) / q) * q; return Math.abs(ts - t) <= tol ? ts : t; };
+  // an onset: the band rises clearly above what it was in the last 0.3 s, and by a fair share of how much it moves around here (a second either side), at its peak
+  const onsets = (s) => {
     const back = Math.max(2, Math.round(per * 0.3)), wnd = Math.max(4, Math.round(per)), gap = Math.max(2, Math.round(per * MIN_GAP)), notes = []; let lastC = -1e9;
     for (let c = back; c < C - 1; c++) {
       let mn = 1; for (let k = c - back; k < c; k++) if (s[k] < mn) mn = s[k];
@@ -51,8 +59,63 @@ export function extractNotes(spec, duration) {
       const len = (k - c) / per;
       notes.push({ t: (c - 0.5) / per, len: len >= 0.3 ? Math.round(len * 4) / 4 : 0, s: s[c] }); lastC = c;
     }
-    lanes.push(notes);
+    return notes;
+  };
+  /** the notes at their grid places: two notes that land on one place are one (the stronger), and none stands closer than the gap */
+  const settle = (notes, sub, tol) => {
+    for (const n of notes) { const t = snap(n.t, sub, tol); n.t = Math.max(0, t); }
+    notes.sort((a, b) => a.t - b.t);
+    const out = [];
+    for (const n of notes) { const p = out[out.length - 1]; if (p && n.t - p.t < MIN_GAP * 0.6) { if (n.s > p.s) out[out.length - 1] = n; } else out.push(n); }
+    return out;
+  };
+  const sK = band(LANES[0]), sS = band(LANES[1]), sH = band(LANES[2]);
+  // kick: found on the bass band, on the grid; and every beat (and eighth) of the grid where the bass clearly jumps counts too, even when the bass line never quite dies away
+  let kick = onsets(sK);
+  if (grid) {
+    const P0 = grid.at(0)?.P || 0, have = new Set(kick.map((n) => Math.round(snap(n.t, 2, 0.09) * 100)));
+    for (let t0 = 0; P0 > 0 && t0 < duration; t0 += P0 / 2) {
+      const tb = snap(t0, 2, P0 / 4), c = Math.round(tb * per), onBeat = Math.abs(snap(tb, 1, 0.01) - tb) < 0.01;
+      if (c < 3 || c >= C - 1 || have.has(Math.round(tb * 100))) continue;
+      let pk = 0, base = 1; for (let k = c - 1; k <= c + 1; k++) pk = Math.max(pk, sK[k]); for (let k = c - Math.max(2, Math.round(per * 0.4)); k < c - 1; k++) base = Math.min(base, sK[Math.max(0, k)]);
+      if (pk >= (onBeat ? 0.4 : 0.55) && pk - base >= (onBeat ? 0.12 : 0.2)) { kick.push({ t: tb, len: 0, s: pk }); have.add(Math.round(tb * 100)); }
+    }
   }
+  kick = settle(kick, 2, 0.09);
+  const snare = settle(onsets(sS), 2, 0.07), hats = settle(onsets(sH), 4, 0.07);
+  // the tune: per column the strongest peak that stands out from its neighbouring rows, in the middle of the spectrum (about 130 Hz - 7 kHz)
+  const t0r = Math.floor(0.2 * R), t1r = Math.floor(0.86 * R), wide = Math.max(3, Math.round(R * 0.05)), rowP = new Float32Array(C), val = new Float32Array(C), voiced = new Uint8Array(C);
+  const tonal = new Float32Array(C);
+  for (let c = 0; c < C; c++) {
+    let p = t0r, v = 0; for (let r = t0r; r < t1r; r++) if (data[c * R + r] > v) { v = data[c * R + r]; p = r; }
+    // a pitch stands out from BOTH sides: the edge of a broad block (a hi-hat, a snare) is high on one side, so it is not one
+    let sl = 0, nl = 0, sr = 0, nr = 0;
+    for (let r = Math.max(0, p - wide); r <= Math.min(R - 1, p + wide); r++) if (Math.abs(r - p) > 1) { if (r < p) { sl += data[c * R + r]; nl++; } else { sr += data[c * R + r]; nr++; } }
+    const contrast = nl || nr ? v - Math.max(nl ? sl / nl : 0, nr ? sr / nr : 0) : 0;
+    rowP[c] = p; val[c] = v; tonal[c] = contrast;
+  }
+  const vs = Array.from(val).sort((a, b) => a - b), vTop = Math.max(1, vs[Math.floor(vs.length * 0.95)] || 1), cs = Array.from(tonal).sort((a, b) => a - b), cTop = Math.max(10, cs[Math.floor(cs.length * 0.9)] || 10);
+  for (let c = 0; c < C; c++) voiced[c] = tonal[c] >= Math.max(14, 0.3 * cTop) && val[c] >= 0.35 * vTop ? 1 : 0;
+  const tone = [], tol = Math.max(1.6, R / 70), gapC = Math.max(2, Math.round(per * 0.25));                                               // 1.5 semitones in rows
+  for (let c = 0; c < C;) {
+    if (!voiced[c]) { c++; continue; }
+    let k = c, sum = rowP[c], n = 1, str = 0;
+    for (;;) {                                                                                // goes on while the pitch holds; a drum hit over it (up to 0.2 s) does not end it
+      let j = k + 1; while (j < C && j <= k + gapC + 1 && !voiced[j]) j++;
+      if (j >= C || !voiced[j] || Math.abs(rowP[j] - sum / n) > tol) break;
+      sum += rowP[j] * (j - k); n += j - k; k = j;
+    }
+    for (let j = c; j <= k; j++) str = Math.max(str, Math.min(1, tonal[j] / (1.4 * cTop)));
+    if (n >= 2) { const len = n / per; tone.push({ t: Math.max(0, (c - 0.5) / per), len: len >= 0.3 ? Math.round(len * 4) / 4 : 0, s: str, row: sum / n }); }
+    c = k + 1;
+  }
+  const rowsSorted = tone.map((x) => x.row).sort((a, b) => a - b), mid = rowsSorted.length ? rowsSorted[Math.floor(rowsSorted.length / 2)] : (t0r + t1r) / 2;
+  const low = settle(tone.filter((x) => x.row < mid), 4, 0.06), lead = settle(tone.filter((x) => x.row >= mid), 4, 0.06);
+  lanes.push(kick, snare, hats, low, lead);
+  // what is playing now, per lane (the frets light with it): the three bands, and the tune on its low or high side
+  const eLow = new Float32Array(C), eLead = new Float32Array(C);
+  for (let c = 0; c < C; c++) if (voiced[c]) { const v = clamp(tonal[c] / (1.4 * cTop)); if (rowP[c] < mid) eLow[c] = v; else eLead[c] = v; }
+  env.push(sK, sS, sH, eLow, eLead);
   for (const l of lanes) for (const n of l) n.lv = levelOf(n.s);
   const out = { lanes, env, per };
   cache.set(spec, out);
@@ -63,7 +126,7 @@ const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${clamp(a)})`;
 const mix = (c, k) => [c[0] + (255 - c[0]) * k, c[1] + (255 - c[1]) * k, c[2] + (255 - c[2]) * k].map(Math.round);
 
 /** Draws the highway on the canvas of `canvas`. @param grid {o (a bar line, s), P (s per beat), M (beats per bar)} or null  @param fit the canvas sizer of waveform.js (returns {w, h, dpr}) @param light fewer glows (a phone)  @param game a HeroGame (when it is on, hit notes go, missed ones fade, and a tap flashes its lane) */
-export function drawHero(canvas, spec, time, duration, { fit, grid = null, light = false, game = null } = {}) {
+export function drawHero(canvas, spec, time, duration, { fit, grid = null, light = false, game = null, noteGrid = null } = {}) {
   const f = fit(canvas);
   if (!f) return;
   const { w, h, dpr } = f, g = canvas.getContext('2d');
@@ -90,7 +153,7 @@ export function drawHero(canvas, spec, time, duration, { fit, grid = null, light
       g.beginPath(); g.moveTo(vx - hw * s, y); g.lineTo(vx + hw * s, y); g.stroke();
     }
   }
-  const song = extractNotes(spec, duration), flash = new Float32Array(N), laneW = (2 * hw) / N;
+  const song = extractNotes(spec, duration, noteGrid), flash = new Float32Array(N), laneW = (2 * hw) / N;
   const gl = song && game?.on ? game.playing(song) : null;
   if (song) {
     for (let l = 0; l < N; l++) {
@@ -124,11 +187,13 @@ export function drawHero(canvas, spec, time, duration, { fit, grid = null, light
   const pop = gl && game.pop ? game.pop : null, popAge = pop ? (performance.now() - pop.at) / 1000 : 9;
   if (pop && pop.grade !== 'miss' && popAge < 0.18) flash[pop.lane] = Math.max(flash[pop.lane], 1 - popAge / 0.18);
   const at = song ? clamp(Math.floor(time * song.per), 0, song.env[0].length - 1) : 0;
+  g.font = `700 ${Math.round(Math.max(9 * dpr, laneW * 0.15))}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'top';
   for (let l = 0; l < N; l++) {
     const col = LANES[l].colour, cx = xOf(l, 1), lv = song ? stepOf(song.env[l][at]) : 0, fl = flash[l], rad = laneW * (0.3 + 0.07 * lv + 0.12 * fl);
     if (fl > 0 && !light) { gr = g.createRadialGradient(cx, hy, 0, cx, hy, rad * 3); gr.addColorStop(0, rgba(col, 0.6 * fl)); gr.addColorStop(1, rgba(col, 0)); g.fillStyle = gr; g.fillRect(cx - rad * 3, hy - rad * 3, rad * 6, rad * 6); }
     g.fillStyle = rgba(col, 0.15 + 0.45 * lv + 0.4 * fl); g.beginPath(); g.arc(cx, hy, rad, 0, 7); g.fill();
     g.strokeStyle = rgba(mix(col, 0.3), 0.95); g.lineWidth = Math.max(1.5, 2 * dpr); g.beginPath(); g.arc(cx, hy, rad, 0, 7); g.stroke();
+    g.fillStyle = rgba(mix(col, 0.4), 0.45 + 0.4 * lv); g.fillText(LANES[l].label, cx, hy + laneW * 0.5);        // what the lane listens for, brighter while it is playing
   }  if (pop && popAge < 0.6) {                                                                  // Perfect / Good / Miss above the fret that was tapped
     const cx = xOf(pop.lane, 1), a = 1 - popAge / 0.6;
     g.font = `700 ${Math.round(Math.max(12 * dpr, laneW * 0.26))}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';

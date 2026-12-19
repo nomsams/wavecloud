@@ -631,7 +631,7 @@ loader.addEventListener('peaks', (e) => {
 /** a sideways swipe changes the song: left = next, right = previous (the same as the next / previous buttons) */
 const SWIPE_MIN = 70;                      // px
 function swipeSong(dx) {
-  if (!player.track) return;
+  if (!player.track || stage.game?.on) return;                       // not while a Hero game is on: the finger is playing
   if (dx < 0) player.next(); else player.prev();
   navigator.vibrate?.(12);
 }
@@ -642,7 +642,7 @@ function swipeSong(dx) {
   const body = $('.sheet-body', sheet);
   sheet.addEventListener('touchstart', (e) => {
     const tg = e.target;
-    mode = e.touches.length !== 1 || tg.closest('#sheetSeek, #sheetWave, input, select, .modal, .dancer, .gifdancer, .dancer-panel, .sheet-queue') || sheet.classList.contains('dj') || (tg.closest('.sheet-body') && body.scrollTop > 0) ? 'ignore' : null;
+    mode = e.touches.length !== 1 || tg.closest('#sheetSeek, #sheetWave, input, select, .modal, .dancer, .gifdancer, .dancer-panel, .sheet-queue') || stage.game?.on || sheet.classList.contains('dj') || (tg.closest('.sheet-body') && body.scrollTop > 0) ? 'ignore' : null;
     sy = e.touches[0].clientY; sx = e.touches[0].clientX; dy = 0; t0 = performance.now();
   }, { passive: true });
   sheet.addEventListener('touchmove', (e) => {

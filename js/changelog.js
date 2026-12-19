@@ -2,6 +2,13 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.46.0', date: '2026-12-20', title: 'Hero reads the music: kick, snare, hats, tune, lead',
+    items: [
+      'Hero listens for more: the kick on the song\'s own beat grid (on the beat to the millisecond), the snare and the hats put on the nearest eighth or sixteenth, and the melody found from the pitched peaks of the spectrum, split into a low tune and a high lead. Each lane is named under its fret and lights with what plays.',
+      'Swiping to change song (and the minimise drag) is off while a Hero game is on.',
+    ],
+  },
+  {
     v: '3.45.0', date: '2026-12-20', title: 'R tag, choose next, new standard look, symbols',
     items: [
       'R tag for songs in Russian, with an R switch on the Stream page: off, and only the other tracks play.',

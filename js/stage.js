@@ -158,8 +158,10 @@ export class SheetStage {
     this.heroBar.hidden = !on; this.heroHint.hidden = !hero || on;
     this.heroBar.querySelectorAll('[data-g]').forEach((b) => b.classList.toggle('on', b.dataset.g === this.game.diff));
   }
+  /** the song's own beat grid for the notes of Hero (the kick lands on the beat) */
+  noteGrid() { const m = this.track?.mix, d = this.duration; return m?.bpm && d ? { at: (x) => gridAt(m, x, d) } : null; }
   tapLane(e) {
-    const r = this.wave.getBoundingClientRect(), song = extractNotes(this.spec, this.duration);
+    const r = this.wave.getBoundingClientRect(), song = extractNotes(this.spec, this.duration, this.noteGrid());
     if (!song || !this.isCurrent) return;
     this.game.tap(song, laneAtX(e.clientX - r.left, r.width, r.height), this.player.smoothTime);
   }
@@ -336,9 +338,9 @@ export class SheetStage {
       this.onDjFrame?.(now);
     } else if (this.mode === 'hero') {                         // notes come down a highway to a hit line, from the spectrogram
       const m = t.mix, g = m?.bpm && dur ? gridAt(m, time, dur) : null;
-      drawHero(this.wave, this.spec, time, dur, { fit, grid: g ? { o: g.o, P: g.P, M: m.mt || 4 } : null, light: Prefs.get('gifLight') !== 'off', game: this.game });
+      drawHero(this.wave, this.spec, time, dur, { fit, grid: g ? { o: g.o, P: g.P, M: m.mt || 4 } : null, light: Prefs.get('gifLight') !== 'off', game: this.game, noteGrid: this.noteGrid() });
       if (this.game.on) {
-        this.game.update(extractNotes(this.spec, dur), time);
+        this.game.update(extractNotes(this.spec, dur, this.noteGrid()), time);
         const txt = `${this.game.score} · ×${this.game.combo} · ${Math.round(this.game.accuracy * 100)}%`, el = this.heroBar.querySelector('.hero-score');
         if (el.textContent !== txt) el.textContent = txt;
       }
