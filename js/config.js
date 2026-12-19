@@ -9,6 +9,9 @@ export const CONFIG = {
 
   // Folder of GIFs that dance on the beat (Disco mode, js/gifdancer.js) with its list gifs/index.json, written by: node tools/build-gifs.mjs
   gifsDir: 'gifs/',
+  // Folder of video clips that come with the site (played like the clips you add yourself) with its list index.json, written by: node tools/build-clips.mjs
+  // Any folder of the site, or an absolute URL of another site (then the browser, not the service worker, keeps them).
+  clipsDir: 'clips/video/',
   manifest: 'index.json',            // relative to songsDir
 
   // Fallback when index.json is missing: list the repo through the GitHub API.

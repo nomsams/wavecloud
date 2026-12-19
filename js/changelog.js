@@ -4,6 +4,7 @@ export const CHANGELOG = [
   {
     v: '3.38.0', date: '2026-12-19', title: 'Visual DJ: video clips with their own rhythm',
     items: [
+      'Video clips can come with the site: tools/build-clips.mjs re-encodes the clips of a folder small (480 px, no sound, about 2-3 MB each) into CONFIG.clipsDir (clips/video/ unless you change it), with who made each one and its licence, shown under the clip\'s name. They are downloaded once and stay on the device, like the GIFs. Where nothing of your own is on the device, Show is all clips instead of NSSFW only.',
       'You can add videos (MP4 and more) next to GIFs. A video is played over the part of it that has the rhythm, speeded up or slowed down so that its hits land on the beats of the song.',
       'Each clip has a rhythm: BPM, where the grid starts, how many beats the loop has. It is found from the clip\'s own music or from its picture, and can be set by hand in the clip lab (tools/clip-lab.html on a computer).',
       'The next clip is chosen to fit: its first picture joins the last one before it, its colours look alike, its pace suits how loud the song is, and its tempo needs the least speeding up. Fast clips are cut in on the beat, calm ones fade in.',

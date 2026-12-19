@@ -346,6 +346,26 @@ shows these links ready to copy. GitHub Pages sends `Access-Control-Allow-Origin
 
 To stream from a different repo, set `songsDir` in `js/config.js` to its absolute `songs/` URL.
 
+## Video clips on the site (visual DJ)
+
+Clips that may be shared (your own, or a licence that allows it) can come with the site and play like the clips you add yourself. They are NOT the
+clips on your computer: those are never uploaded.
+
+```powershell
+winget install Gyan.FFmpeg                      # once
+node tools/build-clips.mjs                      # reads ~/Downloads/visualdj/web, writes clips/video/*.mp4 and clips/video/index.json
+node tools/build-clips.mjs --from=D:\clips\web --to=media/video --set-config    # other folders
+```
+
+* A folder of videos holds `credits.json`: `{ "_default": { "licence": "CC0", "author": "…" }, "some-clip.mp4": { "source": "https://…", "licence": "CC-BY 4.0" } }`.
+  A clip without a licence and a source, a clip not scanned in the clip lab, or one not marked SFW there, is skipped (and the tool says why).
+* Each clip is re-encoded to H.264, at most 480 px tall, a steady 30 fps, no sound (about 2-3 MB for 15 s); the length is checked against the scan so the lab's cuts still fit.
+* **Where the folder is** is `clipsDir` in `js/config.js` (default `clips/video/`; `--set-config` writes it for you). It has to be a folder of this site.
+  The rhythm, cuts and labels come from `clips/clips.json` (written by the lab), matched by the id of the file name, so rename the file freely but keep the name you scanned.
+* Budget: GitHub Pages holds 1 GB in all and git keeps every version of a file for good. The tool warns above 150 MB (`--budget=`).
+* The service worker fetches each clip once and keeps it (a replaced clip gets a new `?v=`; removed clips are dropped from the device).
+* Then: `git add clips && git commit && git push`.
+
 ## Mix lab
 
 `mixlab.html` (the **Mix lab** button in the DJ panel) shows the mix the Auto-DJ plans for any two songs and lets you change it:

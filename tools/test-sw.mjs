@@ -49,6 +49,15 @@ await test('a GIF is fetched once, then served from the device for good', async 
   assert.ok(w.stores.get('wavecloud-media-v1').has('http://localhost/gifs/kim-jong-un.gif?v=11153422'));
 });
 
+await test('a video clip of the site (any folder, .mp4) is fetched once; the lab\'s own /__clips/ files are left alone', async () => {
+  const w = boot();
+  for (const u of ['http://localhost/clips/video/a.mp4?v=9', 'http://localhost/media/x/b.mp4?v=3']) { await w.go(u); await w.go(u); await w.go(u); }
+  assert.equal(w.net.calls.length, 2);
+  assert.ok(w.stores.get('wavecloud-media-v1').has('http://localhost/clips/video/a.mp4?v=9'));
+  assert.equal(w.stores.get('wavecloud-media-v1').has('http://localhost/__clips/file/c.mp4'), false); await w.go('http://localhost/__clips/file/c.mp4'); await w.go('http://localhost/__clips/file/c.mp4');
+  assert.equal(w.stores.get('wavecloud-media-v1').has('http://localhost/__clips/file/c.mp4'), false);
+});
+
 await test('a replaced GIF (new ?v=) is fetched again, the old one is not touched', async () => {
   const w = boot();
   await w.go('http://localhost/gifs/a.gif?v=1'); await w.go('http://localhost/gifs/a.gif?v=2'); await w.go('http://localhost/gifs/a.gif?v=2');

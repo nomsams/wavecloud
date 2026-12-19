@@ -16,7 +16,7 @@ try {
   if (!had.barsV && had.barStyle === 'led' && had.barPlace === 'middle' && had.barColor === 'mixed') { delete had.barStyle; delete had.barPlace; delete had.barColor; }
   // bars from the middle line replaced the ring as the standard look; and the clips you made (NSSFW) are what is shown: both were asked for, once
   if ((had.barsV || 0) < 2) { if (!had.barPlace || had.barPlace === 'ring') had.barPlace = 'mirror'; had.barsV = 2; }
-  if (!had.gifContentV) { had.gifContent = 'nssfw'; had.gifContentV = 2; }
+  if (!had.gifContentV) { if (had.gifCur) had.gifContent = 'nssfw'; had.gifContentV = 2; }
   prefs = { ...defaults, ...had };
 } catch { /* ignore */ }
 let saveTimer, touched = false;

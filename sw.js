@@ -1,7 +1,7 @@
 // WaveCloud service worker
 //  - app shell: stale-while-revalidate (instant load, updates in the background)
 //  - songs/index.json: network-first (new songs appear), cached copy when offline
-//  - covers, analysis files (.wcdata) and the GIFs of the GIF dancer: cache-first in their own cache ("wavecloud-media-v1"), fetched once
+//  - covers, analysis files (.wcdata), the GIFs of the GIF dancer and its video clips (.mp4): cache-first in their own cache ("wavecloud-media-v1"), fetched once
 //    and then never again
 //  The audio and media caches are never touched by an app update: only the app shell ("wavecloud-shell-*") is replaced. They are
 //  emptied only by Settings → Offline cache → Clear, or by the browser itself when the device is out of space.
@@ -10,10 +10,11 @@
 //    everything else goes straight to the network.
 //  - periodic background sync (installed Chrome on Android): looks for tracks you have not seen yet, puts a number on
 //    the app icon and (if you allowed it) shows a notification. No push server involved.
-const VERSION = 'wavecloud-shell-v77';
+const VERSION = 'wavecloud-shell-v78';
 const AUDIO_CACHE = 'wavecloud-audio-v1';      // keep these two names: a new name would throw away everything that was downloaded
 const MEDIA_CACHE = 'wavecloud-media-v1';
 const MEDIA = /\/(?:songs|gifs)\/.*\.(?:wcdata|art|jpe?g|png|webp|gif|svg)$/i;
+const VIDEO = /^(?!.*\/__clips\/).*\.(?:mp4|m4v)$/i;                 // the video clips that come with the site (CONFIG.clipsDir, any folder)
 const META_CACHE = 'wavecloud-meta-v1';      // the page writes "__seen" (the tracks it has shown you), this worker writes "__notified"
 const PERIODIC_TAG = 'wavecloud-new-tracks';
 const TYPES = { mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', m4a: 'audio/mp4', aac: 'audio/aac', flac: 'audio/flac', weba: 'audio/webm', webm: 'audio/webm' };
@@ -50,7 +51,7 @@ self.addEventListener('fetch', (e) => {
 
   if (url.pathname.endsWith('/index.json') || url.pathname.endsWith('/playlist.m3u') || url.pathname.endsWith('/clips/clips.json')) {
     e.respondWith(networkFirst(req));
-  } else if (MEDIA.test(url.pathname)) {
+  } else if (MEDIA.test(url.pathname) || VIDEO.test(url.pathname)) {
     e.respondWith(mediaFirst(req));
   } else {
     e.respondWith(staleWhileRevalidate(req, e));

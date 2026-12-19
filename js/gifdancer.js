@@ -93,7 +93,7 @@ export class GifDancer {
   constructor({ stage, player, onChange }) {
     this.stage = stage; this.player = player; this.onChange = onChange;
     this.sheetEl = stage.sheetEl;
-    this.builtin = []; this.mine = []; this.ready = false;      // builtin: the GIFs that come with the site (gifs/index.json); mine: the ones you added
+    this.builtin = []; this.hosted = []; this.mine = []; this.ready = false;      // builtin: the GIFs that come with the site (gifs/index.json); mine: the ones you added
     this.cache = new Map();           // id -> decoded GIF, or the promise of it
     this.loops = new Map();           // id -> { P, beats }: the loop length picked for this tempo (kept until the tempo moves by 6 %)
     this.live = null; this.out = null; this.t0 = 0;        // the GIF on the floor, the one that is leaving, and when the change began
@@ -108,12 +108,14 @@ export class GifDancer {
     this.gear.addEventListener('click', () => { this.panel.hidden = !this.panel.hidden; });
     listAll().then((all) => { this.mine = all.sort((a, b) => a.added - b.added); this.ready = true; this.attachClips(); this.fillPanel(); this.onChange(); }).catch(() => { this.ready = true; });
     this.loadBuiltin();
+    this.loadHosted();
+    this.loadSidecar();
     this.probeLocal();
     this.sync();
   }
 
   /** every GIF there is: the ones that come with the site first, then yours */
-  get items() { return [...this.builtin, ...this.mine]; }
+  get items() { return [...this.builtin, ...this.hosted, ...this.mine]; }
   /** gifs/index.json lists the GIFs that ship with the site; each is only fetched when it is about to dance */
   async loadBuiltin() {
     try {
@@ -134,7 +136,8 @@ export class GifDancer {
     } catch { /* ignore */ }
   }
   /** clips/clips.json (written by tools/clip-lab.html): look, pace, rhythms of the video clips, under an id made from the file name (js/clipid.js). */
-  async loadSidecar() {
+  loadSidecar() { return (this.sidecarP ||= this.fetchSidecar()); }          // once, whoever asks first
+  async fetchSidecar() {
     try {
       const r = await fetch(new URL('clips/clips.json', document.baseURI), { cache: 'no-cache' });
       if (!r.ok) return;
@@ -142,15 +145,39 @@ export class GifDancer {
       await this.attachClips();
     } catch { /* none */ }
   }
+  /** clips/video/index.json (written by tools/build-clips.mjs): the video clips that come with the site, each with who made it and under which licence */
+  async loadHosted() {
+    try {
+      const dir = new URL(CONFIG.clipsDir, document.baseURI), res = await fetch(new URL('index.json', dir), { cache: 'no-cache' });
+      if (!res.ok) return;
+      const list = (await res.json()).videos || [];
+      const videos = list.filter((v) => v && /^[\w.-]+\.mp4$/i.test(v.file)).map((v) => ({
+        id: 'v:' + v.file, kind: 'video', builtin: true, name: v.name || v.file, key: v.key || '', bytes: v.bytes || 0, url: new URL(v.file, dir).href + '?v=' + (v.bytes || 0),
+        credit: [v.author, v.licence, v.source].filter(Boolean).join(' · '),
+      }));
+      this.hosted = videos;
+      this.pruneHosted(dir, videos);
+      await this.attachClips(); this.fillPanel(); this.onChange();
+    } catch { /* no hosted clips */ }
+  }
+  /** the copies of a hosted clip that was replaced or removed are dropped from the device (sw.js keeps every clip it has fetched for good) */
+  async pruneHosted(dir, videos) {
+    try {
+      const keep = new Set(videos.map((v) => v.url)), c = await caches.open('wavecloud-media-v1');
+      for (const r of await c.keys()) if (r.url.startsWith(dir.href) && /\.mp4(\?|$)/i.test(r.url) && !keep.has(r.url)) await c.delete(r);
+    } catch { /* ignore */ }
+  }
   /** what the lab found out about a video, by its file name */
   async sidecarOf(name) { return this.sidecar[await clipId(name)] || this.sidecar[name] || null; }
   /** the videos you added get what the lab set for them (the same file: same name and size); runs when the list of videos and the lab's data are both here */
   async attachClips() {
     if (!this.sidecarLoaded) return;
-    for (const it of this.mine) {
+    for (const it of [...this.hosted, ...this.mine]) {
       if (it.kind !== 'video') continue;
-      const c = await this.sidecarOf(it.name);
-      if (c && c.size === it.blob?.size) { it.clip = c; this.cache.delete(it.id); putOne(it).catch(() => {}); }
+      const c = it.key ? this.sidecar[it.key] : await this.sidecarOf(it.name);
+      if (!c) continue;
+      if (it.builtin) { it.clip = c; this.cache.delete(it.id); }                                  // a hosted clip is a re-encoded copy: its size is not the scanned file's
+      else if (c.size === it.blob?.size) { it.clip = c; this.cache.delete(it.id); putOne(it).catch(() => {}); }
     }
     this.segs.length = 0; this.fillPanel(); this.onChange();
   }
@@ -183,7 +210,7 @@ export class GifDancer {
   get shown() { return this.on && this.stage.mode === 'disco'; }
   /** the GIF that is on the floor now: the one you picked, or (with auto-switch) the one the song's bar count calls for */
   /** the items that may be shown: all of them, or only the SFW ones */
-  get contentMode() { const m = Prefs.get('gifContent'); return m === 'sfw' || m === 'all' ? m : 'nssfw'; }          // NSSFW only is what it is unless you say otherwise
+  get contentMode() { const m = Prefs.get('gifContent'); return m === 'sfw' || m === 'all' || m === 'nssfw' ? m : this.items.some((i) => contentOf(i) === 'nssfw') ? 'nssfw' : 'all'; }          // unless you say otherwise: NSSFW only when this device has NSSFW clips, else all of them
   get allowed() { const m = this.contentMode; return m === 'all' ? this.items : this.items.filter((i) => contentOf(i) === (m === 'sfw' ? 'sfw' : 'nssfw')); }
 
   /** How many bars a clip stays before the next one is cut in. Cutting is fine: a clip is not played through again and again. What it is
@@ -279,6 +306,7 @@ export class GifDancer {
         <button data-act="home">Reset place</button>
       </div>
       <small data-k="info"></small>
+      <small data-k="credit"></small>
       <input data-k="files" type="file" accept="image/gif,.gif,video/*" multiple hidden>
       <input data-k="dir" type="file" webkitdirectory multiple hidden>`;
     document.querySelector('#sheet .disco-top').append(panel);
@@ -418,7 +446,7 @@ export class GifDancer {
     const hit = this.cache.get(item.id);
     if (hit && !(hit instanceof Promise)) { this.cache.delete(item.id); this.cache.set(item.id, hit); return hit; }   // most recently used last
     if (!hit) {
-      const p = (item.kind === 'video' ? readVideoLoop(item.blob, clipRhythm(item.clip)) : item.blob ? readGif(item.blob) : fetch(item.url).then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(readGif)).then((g) => { this.cache.set(item.id, g); this.trim(); this.onChange(); }).catch(() => { this.cache.delete(item.id); toast(`${item.name} could not be read`); });
+      const p = (item.kind === 'video' ? (item.blob ? Promise.resolve(item.blob) : fetch(item.url).then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then((b) => { item.blob = new Blob([b], { type: 'video/mp4' }); return item.blob; })).then((b) => readVideoLoop(b, clipRhythm(item.clip))) : item.blob ? readGif(item.blob) : fetch(item.url).then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(readGif)).then((g) => { this.cache.set(item.id, g); this.trim(); this.onChange(); }).catch(() => { this.cache.delete(item.id); toast(`${item.name} could not be read`); });
       this.cache.set(item.id, p);
     }
     return null;
@@ -636,6 +664,7 @@ export class GifDancer {
     g.restore();
   }
   info(item, gif, loop, marks, P) {
+    { const el = this.q('credit'), text = item.credit ? 'Clip: ' + item.credit : ''; if (el && el.textContent !== text) el.textContent = text; }
     if (item.clip && gif.t0 !== undefined) {
       const r = this.trimmed(item, clipRhythm(item.clip)), f = fitLoop(r, P * 1000, this.slowOf(item)), text = `${Math.round(60000 / r.grid.period)} BPM clip (${r.source}) → ${Math.round(60 / P)} BPM song, ${f.speed.toFixed(2)}x speed${f.slow ? ' (half speed)' : ''}${(() => { const pt = this.partsOf(item, r); return pt ? `, ${pt.segments.length} parts in ${orderCount(pt.segments.length)} orders` : ''; })()}, ${loop} beats, ${marks.length} hits`;
       const el = this.q('info'); if (el.textContent !== text) el.textContent = text; return;
