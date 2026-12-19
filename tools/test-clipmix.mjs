@@ -122,3 +122,27 @@ await test('moving on: to a neighbouring source video, and which one depends on 
 });
 
 console.log(`${ran} checks passed`);
+
+// ---- sections of the song, and fillers (mirrored / backwards clips)
+{
+  const { sectionAt, sectionFit, fillerMode } = await import('../js/clipmix.js');
+  const mix = { drops: [64, 160], breaks: [32] };
+  const kinds = [[10, 'flow'], [36, 'break'], [40, 'break'], [50, 'build'], [70, 'drop'], [100, 'flow'], [150, 'build'], [170, 'drop']].map(([s, k]) => [sectionAt(mix, s, { barSec: 2 }).kind, k]);
+  for (const [got, want] of kinds) assert.equal(got, want);
+  assert.equal(sectionAt(null, 5, { energy: 0.9 }).kind, 'drop'); assert.equal(sectionAt(null, 5, { energy: 0.1 }).kind, 'break'); assert.equal(sectionAt(null, 5, { energy: 0.5, trend: 0.8 }).kind, 'build');
+  const fast = { pace: 0.9, duration: 10000, style: { cuts: Array(14).fill(1), reveal: 0 } }, calm = { pace: 0.1, duration: 10000, style: { cuts: [], reveal: 0 } }, rev = { pace: 0.55, duration: 10000, style: { cuts: [1, 2, 3, 4, 5], reveal: 1 } };
+  assert.ok(sectionFit(fast, 'drop') > sectionFit(calm, 'drop') + 0.3, 'a drop wants the busy clip');
+  assert.ok(sectionFit(calm, 'break') > sectionFit(fast, 'break') + 0.3, 'a breakdown wants the calm one');
+  assert.ok(sectionFit(rev, 'build') > sectionFit(calm, 'build') && sectionFit(rev, 'build') > sectionFit(fast, 'build'), 'a build-up wants the revealing, medium one');
+  let n = 0, fills = 0, firstFill = 0, tot = 0, fill = 0, revBuild = 0, revDrop = 0, fb = 0, fd = 0;
+  for (let i = 0; i < 4000; i++) {                                               // 10 clips per source video, 2 bars each
+    const first = i % 4 === 0; if (first) { tot = 0; fill = 0; }
+    const kind = i % 20 < 10 ? 'build' : 'drop', m = fillerMode(i * 7 + 3, { first, total: tot, fill, bars: 8, kind });
+    tot += 8; n++; if (m !== 'normal') { fills++; fill += 8; if (first) firstFill++; if (kind === 'build') { fb++; if (m === 'reverse') revBuild++; } else { fd++; if (m === 'reverse') revDrop++; } }
+    assert.ok(fill <= 0.34 * tot + 1e-9, 'never more than a third of a source video');
+  }
+  assert.equal(firstFill, 0, 'the first clip of a source video is never a filler');
+  assert.ok(fills / n > 0.05 && fills / n < 0.2, 'fillers are few: ' + (fills / n).toFixed(3));
+  assert.ok(revBuild / fb > revDrop / fd + 0.1, 'backwards more in build-ups than drops');
+  console.log('sections and fillers: ok (fillers', (100 * fills / n).toFixed(1) + ' %)');
+}

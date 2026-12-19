@@ -400,6 +400,13 @@ about 350 to 400 KB each, 14 MB for 38 clips) with the times and the motion that
 played while the song is on. Clips that have no sheet yet are made ready in the background, one at a time, a pause between, and only while no clip is being read for the song
 (the line under *Clips from Dropbox* says "getting N clips ready to play"); only one video is played through at a time.
 
+**The look, and fillers.** Out of the box (set once, each can be turned on again in the panels): no frequency bars, no hearts / bouncing layers over the back, no black between cuts (the clips crossfade). A very subtle pink bloom
+(the picture shrunk and added back over itself, no blur filter) is on; the *blinds* cut effect is now thin neon shutters that slide open one after the other, not black bars.
+Clips of one source video are mostly played as they are. About one clip in seven (never the first of a source video, and at most a third of the bars so far) is a filler: mirrored left to right, or played backwards
+(backwards more in build-ups and breakdowns, mirrored more in drops). What part of the song it is decides which clips come: `sectionAt` finds a drop (16 bars from where the bass returns), a build-up (8 bars before one),
+a breakdown or just flow from the song's analysis (or from loudness and its trend when there is none), and `sectionFit` scores each clip by what the lab found out about it (pace, cuts a second, reveal): drops want fast and busy, build-ups
+medium and revealing, breakdowns calm. In those parts pace counts for more in the choice of the next clip.
+
 **Ready-made sheets from your own Dropbox (nothing to play through on the phone):** `node tools/build-sheets.mjs` makes `clips/local/sheets.pack` on a computer, from the small copies and
 `clips/clips.json` (1 s a clip with ffmpeg; 38 clips = 17 MB, against 104 MB of videos). Upload that one file to your Dropbox, make a link for it, and give the link to the list:
 `node tools/dropbox-list.mjs --links=links.txt --sheets=<link of sheets.pack>`; upload the new `clips-list.json` over the old one (same name, so the link stays). From then on the app

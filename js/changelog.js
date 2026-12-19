@@ -2,6 +2,15 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.41.0', date: '2026-12-19', title: 'A cleaner look, fillers, and clips for build-ups and drops',
+    items: [
+      'New default look: no frequency bars, no hearts or bouncing layers, no black between cuts. Each can be turned back on.',
+      'A very subtle neon glow over the clip (can be turned off), and the blinds effect is now thin neon shutters instead of black bars.',
+      'A few filler clips (about 1 in 7): mirrored, or played backwards, from the same source video. Never the first clip of a source, and they can be turned off.',
+      'The part of the song counts: drops get fast, busy clips, build-ups medium ones that reveal, breakdowns calm ones.',
+    ],
+  },
+  {
     v: '3.40.2', date: '2026-12-19', title: 'Ready-made picture sheets, lighter big canvases',
     items: [
       'The picture sheets can be made on a computer (tools/build-sheets.mjs: one file, 17 MB for 38 clips) and put in your Dropbox: the list names the file, and the app installs the sheets from it, so a phone never has to play a clip through.',

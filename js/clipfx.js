@@ -77,12 +77,12 @@ const EFFECT_DRAW = {
     g.save(); g.globalCompositeOperation = 'lighter'; g.fillStyle = gr; g.fillRect(0, y - band, W, band * 1.4);
     g.fillStyle = rgba([255, 200, 235], 0.9 * (1 - p)); g.fillRect(0, y - 1, W, Math.max(2, H / 450)); g.restore();
   },
-  blinds(g, W, H, p, k) {
-    const n = 10, sh = H / n;
+  blinds(g, W, H, p, k) {                                               // neon shutters: thin slats that fade and slide open one after the other, with a glowing edge (not black bars)
+    const n = 16, sh = H / n;
     for (let i = 0; i < n; i++) {
-      const e = ease(p * 1.5 - (i / n) * 0.5), open = sh * e;
-      g.fillStyle = '#000'; g.fillRect(0, i * sh + open, W, sh - open);
-      g.fillStyle = rgba(PINK, 0.5 * k * (1 - e)); g.fillRect(0, i * sh + open, W, Math.max(1, H / 600));
+      const e = ease(p * 1.7 - (i / n) * 0.7), open = sh * e;
+      g.fillStyle = `rgba(12,0,34,${(0.78 * (1 - e)).toFixed(3)})`; g.fillRect(0, i * sh + open, W, sh - open);
+      g.save(); g.globalCompositeOperation = 'lighter'; g.fillStyle = rgba(i % 2 ? CYAN : PINK, 0.5 * k * (1 - e)); g.fillRect(0, i * sh + open, W, Math.max(1, H / 500)); g.restore();
     }
   },
   pulse(g, W, H, p, k) {

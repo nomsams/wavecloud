@@ -39,15 +39,55 @@ export const tempoFit = (rhythm, songBeatMs, slow = false) => 1 - clamp(Math.abs
 export const wantedPace = (energy) => 0.15 + 0.75 * clamp(energy);
 export const paceFit = (pace, energy) => 1 - clamp(Math.abs(pace - wantedPace(energy)) * 1.6);
 
+const rnd = (s) => { const x = Math.sin(s * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+
+/** What part of the song a moment is in: 'drop' (the first 16 bars after the bass crashes back), 'build' (the last 8 bars before a drop), 'break' (a breakdown: no bass), or 'flow'.
+ *  From the song's own analysis (mix.drops and mix.breaks, in seconds) when it has one; else from how loud it is and which way that is going (`trend` -1..1).
+ *  @param sec where in the song  @param barSec how long a bar is */
+export function sectionAt(mix, sec, { barSec = 2, energy = 0.5, trend = 0 } = {}) {
+  const drops = mix?.drops || [], breaks = mix?.breaks || [];
+  if (drops.length || breaks.length) {
+    const lastDrop = [...drops].reverse().find((d) => d <= sec), nextDrop = drops.find((d) => d > sec);
+    if (lastDrop != null && sec - lastDrop < 16 * barSec) return { kind: 'drop' };
+    if (nextDrop != null && nextDrop - sec <= 8 * barSec) return { kind: 'build' };
+    const lastBreak = [...breaks].reverse().find((b) => b <= sec);
+    if (lastBreak != null && sec - lastBreak < 24 * barSec && (lastDrop == null || lastDrop < lastBreak)) return { kind: 'break' };
+    return { kind: 'flow' };
+  }
+  if (trend > 0.25 && energy < 0.8) return { kind: 'build' };
+  if (energy > 0.72) return { kind: 'drop' };
+  if (energy < 0.25) return { kind: 'break' };
+  return { kind: 'flow' };
+}
+/** how well a clip suits that part of the song, 0..1 (what the clip lab found out about it: its pace, how many cuts it has, whether it blacks out and reveals):
+ *  a drop wants the fastest, busiest clips, a build-up the ones that reveal and have a medium pace, a breakdown the calm ones */
+export function sectionFit(c, kind, energy = 0.5) {
+  if (!c) return 0.5;
+  const cuts = clamp(((c.style?.cuts?.length || 0) / Math.max(1, (c.duration || 10000) / 1000)) / 1.2), reveal = clamp(c.style?.reveal ?? 0);
+  if (kind === 'drop') return 0.6 * paceFit(c.pace ?? 0.4, 0.95) + 0.4 * cuts;
+  if (kind === 'build') return 0.55 * paceFit(c.pace ?? 0.4, 0.6) + 0.3 * reveal + 0.15 * cuts;
+  if (kind === 'break') return paceFit(c.pace ?? 0.4, 0.1);
+  return paceFit(c.pace ?? 0.4, energy);
+}
+/** Whether a clip is shown as it is, backwards ('reverse') or mirrored ('mirror'). Mostly as it is: the first clip of a source video never, and over a source video at most a third of the
+ *  bars so far are fillers like these (about one clip in 7 overall). A reversed clip comes more in build-ups and breakdowns (tension), a mirrored one in drops.
+ *  @param seed same for the same place in the song  @param s {first (the first clip of a run of one source video), total (bars played of it so far), fill (bars of them that were fillers), bars (of this clip), kind (the part of the song)} */
+export function fillerMode(seed, { first = false, total = 0, fill = 0, bars = 2, kind = 'flow' } = {}) {
+  if (first) return 'normal';
+  if (fill + bars > 0.34 * (total + bars)) return 'normal';
+  if (rnd(seed) > 0.3) return 'normal';
+  return rnd(seed + 9.1) < (kind === 'build' || kind === 'break' ? 0.65 : 0.35) ? 'reverse' : 'mirror';
+}
+
 /** how good `to` is after `from` right now. Clips are { clip: record, ... } items: record has look, pace, edges/loopEdges, rhythms. */
-export function mixScore(from, to, { energy = 0.5, songBeatMs = 500, recent = [], slow = 'marked' } = {}) {
+export function mixScore(from, to, { energy = 0.5, songBeatMs = 500, recent = [], slow = 'marked', section = null } = {}) {
   const a = from?.clip, b = to.clip;
   const join = a && b ? joinScore((a.loopEdges || a.edges)?.last, (b.loopEdges || b.edges)?.first) : 0.5;
   const look = a?.look && b?.look ? 1 - lookDistance(a.look, b.look) : 0.5;
-  const pace = b ? paceFit(b.pace, energy) : 0.5;
+  const sec = section && section.kind !== 'flow' ? section.kind : null, pace = b ? (sec ? sectionFit(b, sec, energy) : paceFit(b.pace, energy)) : 0.5, wp = sec ? 0.4 : 0.25;      // in a build-up, a drop or a breakdown the pace counts for more
   const rhythm = b ? clipRhythm(b) : null, tempo = rhythm ? tempoFit(rhythm, songBeatMs, slow === 'all' || (slow !== 'off' && b.slow === true)) : 0.5;
   const seen = recent.indexOf(to.id), fresh = seen < 0 ? 0 : 0.6 - 0.1 * seen;                           // the one that just played is penalised most
-  return 0.3 * join + 0.25 * look + 0.25 * pace + 0.2 * tempo - fresh;
+  return (0.55 - wp) * join + 0.25 * look + wp * pace + 0.2 * tempo - fresh;
 }
 
 /** Which clips come from the same source video (the "mother clip"; these clips are cut from longer videos, and several short ones from one video look and feel alike).
