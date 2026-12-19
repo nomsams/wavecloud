@@ -207,8 +207,8 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
   when idle*). On iPhone, which has no browser full screen, the page does it alone.
 - **Disco mode** (the *Disco* tab, or `D`): a live FFT of the output drives the lights. The kick blinks (screen flash,
   burst, ring) on the song's precomputed beat grid, and the frequency bars fall with gravity, keep floating peak caps and bounce on the
-  kick. The *Bars* button chooses their style (LED, neon tubes, neon wave, liquid blob, lasers), place (middle, bottom, sides, top and bottom,
-  ring) and colours (mixed: bass in the theme colour, the rest full colour; theme; synthwave); neon tubes in a synthwave ring are the
+  kick. The *Bars* button chooses their style (LED, neon tubes, neon wave, liquid blob, lasers), place (mirror: the bass in the middle of the screen and the bars growing up and down from the middle line, the standard; middle, bottom, sides, top and bottom,
+  ring), extras (a bead on every bar, a ghost of the bars a moment ago, sparks off the tops on every kick, light running out along the middle line) and colours (mixed: bass in the theme colour, the rest full colour; theme; synthwave); neon tubes in a synthwave mirror are the
   standard, see `js/bars.js`;
   and melodic hits throw sparkles. Flashes are capped (soft, ≤ 3 per second at 180 BPM), but skip it if you are sensitive
   to flashing light.

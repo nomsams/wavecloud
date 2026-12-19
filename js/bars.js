@@ -2,7 +2,7 @@
 // a place lays out "runs" of bars (each with a foot, a way it grows and a longest length), a style draws along them.
 
 export const BAR_STYLES = [['led', 'LED'], ['tubes', 'Neon tubes'], ['ribbon', 'Neon wave'], ['liquid', 'Liquid blob'], ['laser', 'Lasers']];
-export const BAR_PLACES = [['middle', 'Middle'], ['bottom', 'Bottom'], ['sides', 'Sides'], ['frame', 'Top + bottom'], ['ring', 'Ring']];
+export const BAR_PLACES = [['mirror', 'Mirror (from the middle)'], ['middle', 'Middle'], ['bottom', 'Bottom'], ['sides', 'Sides'], ['frame', 'Top + bottom'], ['ring', 'Ring']];
 export const BAR_COLOURS = [['mixed', 'Mixed'], ['theme', 'Theme'], ['synth', 'Synthwave']];
 
 const TAU = Math.PI * 2;
@@ -30,6 +30,11 @@ function colourAt(scheme, u, accent, bass, t) {
  */
 export function layout(place, N, { w, h, top, bottom, full, dpr }) {
   const run = (n, at) => ({ bars: Array.from({ length: n }, (_, k) => at(k, (k + 0.5) / n)) });
+  if (place === 'mirror') {                    // the bass in the middle of the screen, the highs towards both edges, and up and down from the middle line: a spectrogram that starts at the middle
+    const cy = full ? h * 0.5 : (top + bottom) / 2, len = (full ? h * 0.38 : (bottom - top) * 0.47), p = w / N;
+    const side = (dy) => run(N, (k, v) => ({ u: Math.min(0.999, Math.abs(v - 0.5) * 2), x: (k + 0.5) * p, y: cy, dx: 0, dy, len, wide: p * 0.74 }));
+    return { runs: [side(-1), side(1)], floor: null, spine: cy };
+  }
   if (place === 'bottom') {
     const y = full ? h - 4 * dpr : bottom - 6 * dpr, len = full ? h * 0.34 : (bottom - top) * 0.55, p = w / N;
     return { runs: [run(N, (k, u) => ({ u, x: (k + 0.5) * p, y, dx: 0, dy: -1, len, wide: p * 0.74 }))], floor: full ? null : y };
@@ -188,6 +193,66 @@ function liquid(g, bars, { level, cap, colour, dpr, closed, t, kick }) {
 }
 
 const DRAW = { led, tubes, ribbon, liquid, laser };
+
+/** What is added to the bars, whatever their look (switched off with Extras): a bright bead on top of every bar, a ghost of where the bars were a moment ago, sparks
+ *  thrown off the tops on every kick, and light that runs out from the middle along the line the bars stand on. The state lives on the engine (eng.fx). */
+export function drawExtras(g, eng, plan, { colours, accent, t, w, h, dpr }) {
+  const N = eng.N, fx = (eng.fx ||= { last: -1e9, lt: t, pulses: [], sparks: [], trail: new Float32Array(N) });
+  if (fx.trail.length !== N) fx.trail = new Float32Array(N);
+  const dt = Math.min(0.05, Math.max(0, t - fx.lt)); fx.lt = t;
+  const bass = eng.bassBands / N, at = (b) => Math.min(N - 1, Math.floor(b.u * N)), bounce = 1 + 0.1 * eng.kickSharp;
+  const level = (b) => Math.min(1, eng.bands[at(b)] * bounce), colour = (b) => colourAt(colours, b.u, accent, bass, t);
+  const bars = plan.runs.flatMap((r) => r.bars), spine = plan.spine ?? plan.floor, grav = plan.spine != null || plan.floor != null;
+  for (let i = 0; i < N; i++) fx.trail[i] = Math.max(Math.min(1, eng.bands[i] * bounce), fx.trail[i] - 0.5 * dt);
+  // a kick: sparks off the loudest bars, and a pulse along the line
+  if (eng.ringAt !== fx.last) {
+    fx.last = eng.ringAt;
+    if (t - eng.ringAt < 0.2) {
+      if (spine != null) fx.pulses.push({ t });
+      const loud = bars.filter((b) => level(b) > 0.3);
+      for (let i = 0; i < Math.min(14, loud.length); i++) {
+        const b = loud[Math.floor(Math.random() * loud.length)], at0 = along(b, level(b) * b.len), v = (60 + Math.random() * 160) * dpr, side = (Math.random() - 0.5) * 120 * dpr;
+        fx.sparks.push({ x: at0[0], y: at0[1], vx: b.dx * v + (b.dy ? side : 0), vy: b.dy * v + (b.dx ? side : 0), t, life: 0.55 + Math.random() * 0.6, c: colour(b), r: (1.2 + Math.random() * 2.2) * dpr });
+      }
+      if (fx.sparks.length > 160) fx.sparks.splice(0, fx.sparks.length - 160);
+    }
+  }
+  g.lineCap = 'round';
+  // the ghost of the bars a moment ago
+  for (const b of bars) {
+    const tr = fx.trail[at(b)], lv = level(b);
+    if (tr > lv + 0.04) { const p0 = along(b, tr * b.len); line(g, p0[0] - b.wide * 0.4 * Math.abs(b.dy), p0[1] - b.wide * 0.4 * Math.abs(b.dx), p0[0] + b.wide * 0.4 * Math.abs(b.dy), p0[1] + b.wide * 0.4 * Math.abs(b.dx), Math.max(1.5 * dpr, b.wide * 0.18), rgba(colour(b), 0.35)); }
+  }
+  // a bead on the top of every bar
+  for (const b of bars) {
+    const lv = level(b); if (lv < 0.06) continue;
+    const p0 = along(b, lv * b.len + 2 * dpr), c = colour(b);
+    line(g, ...p0, ...p0, Math.max(3 * dpr, b.wide * 0.55), rgba(c, 0.28 * Math.min(1, lv * 1.6)));
+    line(g, ...p0, ...p0, Math.max(1.6 * dpr, b.wide * 0.22), rgba(white(c, 0.7), 0.9));
+  }
+  // light that runs out of the middle along the line
+  if (spine != null) {
+    const cx = w / 2;
+    for (const p of fx.pulses) {
+      const a = (t - p.t) / 0.95; if (a >= 1) continue;
+      const off = (1 - Math.pow(1 - a, 2)) * w * 0.52, fade = (1 - a) * 0.85;
+      for (const s of [-1, 1]) {
+        const x = cx + s * off, grad = g.createLinearGradient(x - s * w * 0.16, 0, x, 0);
+        grad.addColorStop(0, rgba(accent, 0)); grad.addColorStop(1, rgba(white(accent, 0.6), fade));
+        g.strokeStyle = grad; g.lineWidth = (3 + 5 * (1 - a)) * dpr; g.beginPath(); g.moveTo(x - s * w * 0.16, spine); g.lineTo(x, spine); g.stroke();
+      }
+    }
+    fx.pulses = fx.pulses.filter((p) => t - p.t < 0.95);
+  }
+  // the sparks
+  for (const s of fx.sparks) {
+    const a = (t - s.t) / s.life; if (a >= 1) continue;
+    s.x += s.vx * dt; s.y += s.vy * dt; s.vx *= 1 - 1.4 * dt; s.vy = s.vy * (1 - 1.4 * dt) + (grav ? 220 * dpr * dt : 0);
+    line(g, s.x, s.y, s.x, s.y, s.r * 3.2, rgba(s.c, 0.22 * (1 - a)));
+    line(g, s.x, s.y, s.x, s.y, s.r, rgba(white(s.c, 0.6), 0.95 * (1 - a)));
+  }
+  fx.sparks = fx.sparks.filter((s) => t - s.t < s.life);
+}
 
 /** draws the bars of `eng` and returns the layout (the sparkles are placed with it) */
 export function drawBars(g, eng, { style, place, colours, accent, t, w, h, top, bottom, full, dpr }) {

@@ -6,7 +6,7 @@
 //  * melodic hits in the high bands throw sparkles
 import { fit, getAccent } from './waveform.js';
 import { clamp } from './util.js';
-import { drawBars } from './bars.js';
+import { drawBars, drawExtras } from './bars.js';
 
 const F_MIN = 38, F_MAX = 14000;
 
@@ -211,7 +211,7 @@ export function drawDisco(canvas, eng, now, look = {}) {
   // ---- bars ----
   g.globalCompositeOperation = 'lighter';
   const top = (look.top ?? h * 0.14 / dpr) * dpr, bottom = (look.bottom ?? h * 0.55 / dpr) * dpr;
-  const floorAt = !look.place || look.place === 'middle' ? h * 0.5 : look.place === 'bottom' && !look.full ? bottom - 6 * dpr : null;
+  const floorAt = !look.place || look.place === 'middle' ? h * 0.5 : look.place === 'mirror' ? (look.full ? h * 0.5 : (top + bottom) / 2) : look.place === 'bottom' && !look.full ? bottom - 6 * dpr : null;
   if (floorAt != null) {                                  // a glowing horizon that flashes on the kick, and a pool of accent light
     const line = g.createLinearGradient(0, 0, w, 0);
     line.addColorStop(0, acc(0)); line.addColorStop(0.5, acc((0.35 + 0.55 * k).toFixed(3))); line.addColorStop(1, acc(0));
@@ -223,6 +223,8 @@ export function drawDisco(canvas, eng, now, look = {}) {
     g.fillStyle = pool; g.fillRect(-R, -R, R * 2, R * 2); g.restore();
   }
   const plan = drawBars(g, eng, { style: look.style, place: look.place, colours: look.colours, accent: [ar, ag, ab], t, w, h, top, bottom, full: !!look.full, dpr });
+
+  if (look.extras !== false) drawExtras(g, eng, plan, { colours: look.colours, accent: [ar, ag, ab], t, w, h, dpr });
 
   // sparkles for melodic hits: they pop beyond the end of the bar that triggered them
   const bars = plan.runs[0].bars;

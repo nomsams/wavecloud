@@ -5,7 +5,7 @@ import { CONFIG } from './config.js';
 const PREF_KEY = 'wavecloud.prefs.v1';
 const defaults = {
   theme: 'red', themeV: 1, volume: 0.9, shuffle: false, repeat: 'off', bass: false,
-  likes: [], recent: [], saveData: false, viz: 'art', stage: 'wave', last: null, sort: 'time', tag: '', playlists: [], wake: 'off', logo: 'cloud', eq: null, haptic: true, alerts: false, seenVersion: '', dancer: false, dancerLook: '', dancerStage: 'auto', barStyle: 'tubes', barPlace: 'ring', barColor: 'synth', barsV: 1, idleFull: true, beatNudge: 0, dancerMove: 'auto', dancerSpeed: 1, dancerSize: 1, dancerReflect: true, dancerTint: true, dancerPos: null, gif: false, gifCur: '', gifSwitch: 16, gifFeel: 'even', gifShift: 0, gifSize: 1, gifBounce: true, gifLoops: {}, gifPos: null, djStyle: 'wave', djLength: 'normal', djEndless: true, taste: {},
+  likes: [], recent: [], saveData: false, viz: 'art', stage: 'wave', last: null, sort: 'time', tag: '', playlists: [], wake: 'off', logo: 'cloud', eq: null, haptic: true, alerts: false, seenVersion: '', barExtras: 'on', dancer: false, dancerLook: '', dancerStage: 'auto', barStyle: 'tubes', barPlace: 'mirror', barColor: 'synth', barsV: 1, idleFull: true, beatNudge: 0, dancerMove: 'auto', dancerSpeed: 1, dancerSize: 1, dancerReflect: true, dancerTint: true, dancerPos: null, gif: false, gifCur: '', gifSwitch: 16, gifFeel: 'even', gifShift: 0, gifSize: 1, gifBounce: true, gifLoops: {}, gifPos: null, djStyle: 'wave', djLength: 'normal', djEndless: true, taste: {},
 };
 let prefs = { ...defaults };
 try {
@@ -14,6 +14,9 @@ try {
   if (had.theme === 'auto' && !had.themeV) delete had.theme;
   // neon tubes in a ring became the standard bars: the first defaults were saved along with everything else, so they do not count as a choice
   if (!had.barsV && had.barStyle === 'led' && had.barPlace === 'middle' && had.barColor === 'mixed') { delete had.barStyle; delete had.barPlace; delete had.barColor; }
+  // bars from the middle line replaced the ring as the standard look; and the clips you made (NSSFW) are what is shown: both were asked for, once
+  if ((had.barsV || 0) < 2) { if (!had.barPlace || had.barPlace === 'ring') had.barPlace = 'mirror'; had.barsV = 2; }
+  if (!had.gifContentV) { had.gifContent = 'nssfw'; had.gifContentV = 2; }
   prefs = { ...defaults, ...had };
 } catch { /* ignore */ }
 let saveTimer, touched = false;

@@ -1,7 +1,7 @@
 // The visual DJ's choices, as plain calculations (no page): how a clip's loop is fitted to the song's beat, which clip comes next
 // (a clip that joins the last picture, looks alike, has a pace that suits the part of the song, and fits the tempo), and how it comes in.
 import { joinScore, lookDistance } from './clipstyle.js';
-import { loopBeats } from './clipgrid.js';
+import { loopBeats, clipRhythm } from './clipgrid.js';
 
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 
@@ -44,7 +44,7 @@ export function mixScore(from, to, { energy = 0.5, songBeatMs = 500, recent = []
   const join = a && b ? joinScore((a.loopEdges || a.edges)?.last, (b.loopEdges || b.edges)?.first) : 0.5;
   const look = a?.look && b?.look ? 1 - lookDistance(a.look, b.look) : 0.5;
   const pace = b ? paceFit(b.pace, energy) : 0.5;
-  const rhythm = b?.rhythms?.[b.active || 0], tempo = rhythm ? tempoFit(rhythm, songBeatMs, slow === 'all' || (slow !== 'off' && b.slow === true)) : 0.5;
+  const rhythm = b ? clipRhythm(b) : null, tempo = rhythm ? tempoFit(rhythm, songBeatMs, slow === 'all' || (slow !== 'off' && b.slow === true)) : 0.5;
   const seen = recent.indexOf(to.id), fresh = seen < 0 ? 0 : 0.6 - 0.1 * seen;                           // the one that just played is penalised most
   return 0.3 * join + 0.25 * look + 0.25 * pace + 0.2 * tempo - fresh;
 }

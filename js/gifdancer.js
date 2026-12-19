@@ -7,7 +7,7 @@ import { clamp, toast } from './util.js';
 import { CONFIG } from './config.js';
 import { decodeGif } from './gifdecode.js';
 import { FEELS, LOOP_CHOICES, cumulative, motionOf, impactOf, pickLoopBeats, suggestMarks, frameAt, phaseAt } from './giftime.js';
-import { clipTimeAt, hitTimes, frameAtMs } from './clipgrid.js';
+import { clipTimeAt, hitTimes, frameAtMs, clipRhythm } from './clipgrid.js';
 import { fitLoop, pickNext, transitionFor } from './clipmix.js';
 import { clipId } from './clipid.js';
 import { NOVELTY_SEC, cutModeOf, trimLoop, segmentsOf, segmentsFree, arrangement, rankOfPass, clipTimeIn, orderCount } from './clipcuts.js';
@@ -106,8 +106,9 @@ export class GifDancer {
     this.build();
     this.button.addEventListener('click', () => this.setOn(!this.on));
     this.gear.addEventListener('click', () => { this.panel.hidden = !this.panel.hidden; });
-    listAll().then((all) => { this.mine = all.sort((a, b) => a.added - b.added); this.ready = true; this.fillPanel(); this.onChange(); }).catch(() => { this.ready = true; });
+    listAll().then((all) => { this.mine = all.sort((a, b) => a.added - b.added); this.ready = true; this.attachClips(); this.fillPanel(); this.onChange(); }).catch(() => { this.ready = true; });
     this.loadBuiltin();
+    this.probeLocal();
     this.sync();
   }
 
@@ -132,15 +133,43 @@ export class GifDancer {
       for (const r of await c.keys()) if (r.url.startsWith(dir.href) && /\.gif(\?|$)/i.test(r.url) && !keep.has(r.url)) await c.delete(r);
     } catch { /* ignore */ }
   }
-  /** clips/clips.json (written by tools/clip-lab.html): look, pace, rhythms of the video clips. Added videos pick theirs up by file name. */
+  /** clips/clips.json (written by tools/clip-lab.html): look, pace, rhythms of the video clips, under an id made from the file name (js/clipid.js). */
   async loadSidecar() {
     try {
       const r = await fetch(new URL('clips/clips.json', document.baseURI), { cache: 'no-cache' });
       if (!r.ok) return;
-      this.sidecar = (await r.json()).clips || {};
-      for (const it of this.mine) { if (it.kind !== 'video') continue; const c = this.sidecar[await clipId(it.name)] || this.sidecar[it.name]; if (c && c.size === it.blob?.size) { it.clip = c; this.cache.delete(it.id); putOne(it).catch(() => {}); } }
-      this.segs.length = 0; this.onChange();
+      this.sidecar = (await r.json()).clips || {}; this.sidecarLoaded = true;
+      await this.attachClips();
     } catch { /* none */ }
+  }
+  /** what the lab found out about a video, by its file name */
+  async sidecarOf(name) { return this.sidecar[await clipId(name)] || this.sidecar[name] || null; }
+  /** the videos you added get what the lab set for them (the same file: same name and size); runs when the list of videos and the lab's data are both here */
+  async attachClips() {
+    if (!this.sidecarLoaded) return;
+    for (const it of this.mine) {
+      if (it.kind !== 'video') continue;
+      const c = await this.sidecarOf(it.name);
+      if (c && c.size === it.blob?.size) { it.clip = c; this.cache.delete(it.id); putOne(it).catch(() => {}); }
+    }
+    this.segs.length = 0; this.fillPanel(); this.onChange();
+  }
+  /** the clips on this computer (tools/serve.mjs lists the folder of the clip lab): only there is there something to add from it */
+  async probeLocal() {
+    try { const r = await fetch('/__clips/list', { cache: 'no-store' }); if (r.ok) { this.localClips = (await r.json()).files.filter((f) => /\.(mp4|webm|mov|m4v)$/i.test(f.file)); this.fillPanel(); } } catch { /* not served from there */ }
+  }
+  /** adds every clip of that folder that is not here yet, without dialogs */
+  async addLocal() {
+    const todo = (this.localClips || []).filter((f) => !this.items.some((i) => i.name === f.file && i.blob?.size === f.size));
+    if (!todo.length) { toast('All the clips on this computer are here'); return; }
+    let n = 0, bad = 0;
+    for (const f of todo) {
+      toast(`Adding clips… ${++n} of ${todo.length}`, 2200);
+      try { const blob = await (await fetch('/__clips/file/' + encodeURIComponent(f.file))).blob(); await this.add([new File([blob], f.file, { type: blob.type || 'video/mp4' })], { quiet: true }); } catch { bad++; }
+    }
+    this.fillPanel(); this.onChange();
+    toast(`${todo.length - bad} clips added${bad ? `, ${bad} could not be read` : ''}`, 2600);
+    if (!this.on) this.setOn(true);
   }
   loopOf(item) { return item.builtin ? (Prefs.get('gifLoops') || {})[item.id] || null : item.loop; }
   setLoopOf(item, v) {
@@ -154,7 +183,8 @@ export class GifDancer {
   get shown() { return this.on && this.stage.mode === 'disco'; }
   /** the GIF that is on the floor now: the one you picked, or (with auto-switch) the one the song's bar count calls for */
   /** the items that may be shown: all of them, or only the SFW ones */
-  get allowed() { return Prefs.get('gifContent') === 'sfw' ? this.items.filter((i) => contentOf(i) === 'sfw') : this.items; }
+  get contentMode() { const m = Prefs.get('gifContent'); return m === 'sfw' || m === 'all' ? m : 'nssfw'; }          // NSSFW only is what it is unless you say otherwise
+  get allowed() { const m = this.contentMode; return m === 'all' ? this.items : this.items.filter((i) => contentOf(i) === (m === 'sfw' ? 'sfw' : 'nssfw')); }
 
   /** How many bars a clip stays before the next one is cut in. Cutting is fine: a clip is not played through again and again. What it is
    *  set to (in the panel, or in the clip lab) wins; otherwise about two to three passes of its loop (a calm clip, like a cat, more; a busy one, less),
@@ -165,7 +195,7 @@ export class GifDancer {
     const set = (Prefs.get('gifHold') || {})[item.id] ?? item.clip?.hold;
     if (set > 0) return Math.max(1, Math.round(set));
     const max = Number(Prefs.get('gifSwitch')) || 8, P = this.songBeatMs || 500;
-    const loopBeats = item.clip?.rhythms?.length ? fitLoop(item.clip.rhythms[item.clip.active || 0], P, this.slowOf(item)).songBeats : this.loopOf(item) || 8;
+    const loopBeats = item.clip ? fitLoop(clipRhythm(item.clip), P, this.slowOf(item)).songBeats : this.loopOf(item) || 8;
     const passes = 1.5 + 2 * (1 - clamp(item.clip ? item.clip.pace : 0.3, 0, 1));
     let bars = Math.round((loopBeats / 4) * passes);
     if (bars >= 4) bars = Math.round(bars / 2) * 2;                                       // whole phrases
@@ -200,7 +230,7 @@ export class GifDancer {
   setOn(on) {
     Prefs.set('gif', on);
     this.sync();
-    if (on && !this.items.length) { this.panel.hidden = false; toast('Add some GIFs: they dance on the beat', 2400); }
+    if (on && !this.allowed.length) { this.panel.hidden = false; toast(this.contentMode === 'nssfw' && this.items.length ? 'No NSSFW clips on this device yet: add your clips' : 'Add some GIFs: they dance on the beat', 2800); }
     this.onChange();
   }
   sync() {
@@ -240,8 +270,9 @@ export class GifDancer {
       <label class="tick">Neon grade (violet corners, scan lines) <input data-k="grade" type="checkbox"></label>
       <label>Black between cuts <select data-k="black"><option value="cuts">At the cuts</option><option value="beat2">At the cuts and every 2nd beat</option><option value="off">Off (fade instead)</option></select></label>
       <label title="Play clips at half their speed (the same loop over twice the beats): the clips you marked in the lab, all of them, or none. Only where it fits the tempo.">Half speed <select data-k="slow"><option value="marked">Clips marked in the lab</option><option value="all">All clips</option><option value="off">Never</option></select></label>
-      <label>Show <select data-k="content"><option value="all">SFW + NSSFW (clips behind the bars)</option><option value="sfw">SFW only (GIFs)</option></select></label>
+      <label>Show <select data-k="content"><option value="nssfw">NSSFW only (your clips behind the bars)</option><option value="all">SFW + NSSFW</option><option value="sfw">SFW only (GIFs)</option></select></label>
       <div class="dancer-acts">
+        <button data-act="local" hidden>Add the clips from this computer</button>
         <button data-act="pick">Add GIFs or videos…</button>
         <button data-act="folder">Add a folder…</button>
         <button data-act="remove">Remove this one</button>
@@ -285,6 +316,7 @@ export class GifDancer {
     });
     panel.addEventListener('click', (e) => {
       const a = e.target.dataset.act;
+      if (a === 'local') this.addLocal();
       if (a === 'pick') q('files').click();
       if (a === 'folder') q('dir').click();
       if (a === 'remove') this.remove(this.mine.find((i) => i.id === this.shownId));
@@ -313,8 +345,9 @@ export class GifDancer {
 
   fillPanel() {
     const q = this.q, options = (el, pairs) => el.replaceChildren(...pairs.map(([v, t]) => Object.assign(document.createElement('option'), { value: v, textContent: t })));
-    options(q('cur'), this.items.length ? this.items.map((i) => [i.id, i.name.replace(/\.gif$/i, '')]) : [['', 'none yet']]);
-    const cur = this.items.find((i) => i.id === Prefs.get('gifCur')) || this.items[0];
+    const list = this.allowed;
+    options(q('cur'), list.length ? list.map((i) => [i.id, i.name.replace(/\.(gif|mp4|webm|mov|m4v)$/i, '')]) : [['', this.contentMode === 'nssfw' ? 'no NSSFW clips here yet' : 'none yet']]);
+    const cur = list.find((i) => i.id === Prefs.get('gifCur')) || list[0];
     q('cur').value = cur?.id || '';
     q('switch').value = String(Prefs.get('gifSwitch') ?? 16);
     q('feel').value = Prefs.get('gifFeel') || 'even';
@@ -331,7 +364,8 @@ export class GifDancer {
     q('hq').checked = Prefs.get('gifHq') === true;
     q('beat').value = Prefs.get('gifBeat') || 'soft';
     q('grade').checked = Prefs.get('gifGrade') !== false;
-    q('content').value = Prefs.get('gifContent') === 'sfw' ? 'sfw' : 'all';
+    q('content').value = this.contentMode;
+    const local = this.panel.querySelector('[data-act=local]'); local.hidden = !(this.localClips || []).some((f) => !this.items.some((i) => i.name === f.file && i.blob?.size === f.size));
     const shown = this.items.find((i) => i.id === this.shownId) || cur;
     options(q('loop'), [['auto', 'Auto (fits the tempo)'], ...LOOP_CHOICES.map((c) => [String(c), c < 1 ? 'half a beat' : c === 1 ? '1 beat' : `${c} beats`])]);
     q('loop').value = shown && this.loopOf(shown) ? String(this.loopOf(shown)) : 'auto';
@@ -342,7 +376,7 @@ export class GifDancer {
   }
 
   // ---------- the GIFs ----------
-  async add(files) {
+  async add(files, { quiet = false } = {}) {
     const isVideo = (f) => /^video\//i.test(f.type) || /\.(mp4|webm|mov|m4v)$/i.test(f.name);
     const gifs = files.filter((f) => /gif$/i.test(f.type) || /\.gif$/i.test(f.name) || isVideo(f));
     if (!gifs.length) { toast('Pick GIF or video files'); return; }
@@ -354,18 +388,18 @@ export class GifDancer {
         let probe;
         if (isVideo(f)) {                                                // a video: its rhythm comes from the clip lab (by file name), or is found now
           rec.kind = 'video';
-          const known = this.sidecar[f.name];
+          const known = await this.sidecarOf(f.name);
           if (known && known.size === f.size) rec.clip = known;
           else { toast('Reading the clip…', 1800); rec.clip = await (await import('./clipscan.js')).analyseClip({ src: f, file: f.name, size: f.size }); }
-          if (!rec.clip.rhythms?.length) throw new Error('no rhythm');
-          probe = await readVideoLoop(f, rec.clip.rhythms[rec.clip.active || 0]);
+          probe = quiet && known ? null : await readVideoLoop(f, clipRhythm(rec.clip));
         } else probe = await readGif(f);                                 // is it a GIF this can read? (the same work is kept for playing it)
-        this.cache.set(rec.id, probe); this.trim();
+        if (!quiet) { this.cache.set(rec.id, probe); this.trim(); }
         this.mine.push(rec); added++;
         await putOne(rec).catch(() => toast('It could not be saved: it is gone after a reload'));
         if (!Prefs.get('gifCur') || !this.items.some((i) => i.id === Prefs.get('gifCur'))) Prefs.set('gifCur', rec.id);
       } catch { bad++; }
     }
+    if (quiet) return;
     this.fillPanel(); this.onChange();
     toast(added ? `${added} clip${added > 1 ? 's' : ''} added${bad ? `, ${bad} could not be read` : ''}` : bad ? 'That file could not be read' : 'They are already here');
     if (added && !this.on) this.setOn(true);
@@ -384,7 +418,7 @@ export class GifDancer {
     const hit = this.cache.get(item.id);
     if (hit && !(hit instanceof Promise)) { this.cache.delete(item.id); this.cache.set(item.id, hit); return hit; }   // most recently used last
     if (!hit) {
-      const p = (item.kind === 'video' ? readVideoLoop(item.blob, item.clip.rhythms[item.clip.active || 0]) : item.blob ? readGif(item.blob) : fetch(item.url).then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(readGif)).then((g) => { this.cache.set(item.id, g); this.trim(); this.onChange(); }).catch(() => { this.cache.delete(item.id); toast(`${item.name} could not be read`); });
+      const p = (item.kind === 'video' ? readVideoLoop(item.blob, clipRhythm(item.clip)) : item.blob ? readGif(item.blob) : fetch(item.url).then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(readGif)).then((g) => { this.cache.set(item.id, g); this.trim(); this.onChange(); }).catch(() => { this.cache.delete(item.id); toast(`${item.name} could not be read`); });
       this.cache.set(item.id, p);
     }
     return null;
@@ -413,7 +447,7 @@ export class GifDancer {
   // ---------- drawing ----------
   /** the frame this GIF shows at this moment of the song, and the loop it was cut into */
   pose(item, gif, at) {
-    const rhythm = item.clip && gif.t0 !== undefined ? item.clip.rhythms[item.clip.active || 0] : null;
+    const rhythm = item.clip && gif.t0 !== undefined ? clipRhythm(item.clip) : null;
     if (rhythm) return this.poseRhythm(item, gif, rhythm, at);
     if (!at) return { frame: suggestMarks(gif.frames.length, 1, gif.motion)[0] || 0 };       // nothing playing: the GIF waits on its best frame
     const loop = this.loopFor(item, gif, at.P);
@@ -555,7 +589,7 @@ export class GifDancer {
       }
       this.paint(this.canvas, live.item, live.gif, p.frame, w, h);
       if (Prefs.get('gifBg') !== false && Prefs.get('gifHq') === true && live.item.clip && live.item.blob && at && p.t != null) {
-        const base = atOf(live), it = live.item, r0 = it.clip.rhythms[it.clip.active || 0];
+        const base = atOf(live), it = live.item, r0 = clipRhythm(it.clip);
         sharp = this.layerFor(it);
         sharp.update((d) => this.poseRhythm(it, live.gif, r0, { b: base.b + d, P: base.P }).t, p.rate, p.msPerBeat);
       }
@@ -603,7 +637,7 @@ export class GifDancer {
   }
   info(item, gif, loop, marks, P) {
     if (item.clip && gif.t0 !== undefined) {
-      const r = this.trimmed(item, item.clip.rhythms[item.clip.active || 0]), f = fitLoop(r, P * 1000, this.slowOf(item)), text = `${Math.round(60000 / r.grid.period)} BPM clip (${r.source}) → ${Math.round(60 / P)} BPM song, ${f.speed.toFixed(2)}x speed${f.slow ? ' (half speed)' : ''}${(() => { const pt = this.partsOf(item, r); return pt ? `, ${pt.segments.length} parts in ${orderCount(pt.segments.length)} orders` : ''; })()}, ${loop} beats, ${marks.length} hits`;
+      const r = this.trimmed(item, clipRhythm(item.clip)), f = fitLoop(r, P * 1000, this.slowOf(item)), text = `${Math.round(60000 / r.grid.period)} BPM clip (${r.source}) → ${Math.round(60 / P)} BPM song, ${f.speed.toFixed(2)}x speed${f.slow ? ' (half speed)' : ''}${(() => { const pt = this.partsOf(item, r); return pt ? `, ${pt.segments.length} parts in ${orderCount(pt.segments.length)} orders` : ''; })()}, ${loop} beats, ${marks.length} hits`;
       const el = this.q('info'); if (el.textContent !== text) el.textContent = text; return;
     }
     const text = `${(gif.totalMs / 1000).toFixed(1)} s, ${gif.frames.length} frames → ${loop < 1 ? 'half a beat' : `${loop} beat${loop > 1 ? 's' : ''}`} = ${(loop * P).toFixed(2)} s at ${Math.round(60 / P)} BPM, ${marks.length} hit${marks.length > 1 ? 's' : ''}`;

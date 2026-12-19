@@ -88,4 +88,13 @@ await test('completeRhythm: a rhythm without a loop gets the whole clip, one wit
   assert.equal(G.completeRhythm(undefined, 100), undefined);
 });
 
+await test('clipRhythm: the chosen rhythm, else the beat heard in the sound, else the one seen in the pictures, else 120 BPM: a clip always plays', () => {
+  const own = { duration: 10000, active: 1, rhythms: [{ grid: { start: 0, period: 400 }, in: 0, out: 4000 }, { grid: { start: 100, period: 500 }, in: 100, out: 5100 }] };
+  assert.equal(G.clipRhythm(own).grid.period, 500);
+  const noEnds = G.clipRhythm({ duration: 10000, rhythms: [{ grid: { start: 700, period: 500, every: 1 }, source: 'tap' }] }); assert.ok(Number.isFinite(noEnds.in) && noEnds.out > noEnds.in);
+  assert.equal(G.clipRhythm({ duration: 10000, rhythms: [], sound: { has: true, grid: { start: 40, period: 450 } }, picture: { grid: { start: 0, period: 900 } } }).grid.period, 450);
+  assert.equal(G.clipRhythm({ duration: 10000, rhythms: [], sound: { has: false, grid: { start: 40, period: 450 } }, picture: { grid: { start: 0, period: 900 } } }).grid.period, 900);
+  const none = G.clipRhythm({ duration: 8000, rhythms: [] }); assert.equal(none.grid.period, 500); assert.ok(none.out > none.in);
+});
+
 console.log(`${ran} checks passed`);

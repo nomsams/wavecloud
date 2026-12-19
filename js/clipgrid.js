@@ -103,6 +103,14 @@ export function completeRhythm(r, durationMs) {
   const l = wholeLoop(r.grid, durationMs);
   return { ...r, in: Number.isFinite(r.in) ? r.in : l.in, out: Number.isFinite(r.out) ? r.out : l.out };
 }
+/** The rhythm a clip is played with: the one chosen in the lab; or, for a clip that has none (the rhythm was deleted, or it was never set), the beat the scan heard in its
+ *  sound (else the one it saw in its pictures, else 120 BPM), over the whole clip. So a clip always plays. */
+export function clipRhythm(c) {
+  const r = c?.rhythms?.[c.active || 0] || c?.rhythms?.find((x) => x?.grid?.period > 0);
+  if (r?.grid?.period > 0) return completeRhythm(r, c.duration);
+  const g = (c?.sound?.has && c.sound.grid?.period > 0 ? c.sound.grid : null) || (c?.picture?.grid?.period > 0 ? c.picture.grid : null) || { start: 0, period: 500 };
+  return completeRhythm({ grid: { start: g.start || 0, period: g.period, every: 1 }, source: 'auto', label: 'auto' }, c?.duration || 10000);
+}
 export function wholeLoop(grid, durationMs) {
   const P = grid.period, first = ((grid.start % P) + P) % P, n = Math.floor((durationMs - first) / P + 0.02);
   if (n < 1) return { in: 0, out: durationMs, beats: 1 };

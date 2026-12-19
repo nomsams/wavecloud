@@ -16,7 +16,9 @@ export const CHANGELOG = [
       'A clip can have a cut grid of its own: cuts that do not sit on the beat are kept where they are (the parts then are not whole beats long) instead of being ignored. Set per clip in the lab (Cuts: parts follow the beat grid / their own cut grid).',
       'Neon effects at every cut and change of clip (a scan line drawing the picture in, venetian blinds, a heartbeat push with a red vignette, a pink flash, a red / cyan split, glitch, pixels that sharpen, worn tape): the calm, slow ones for soft clips and quiet parts, the busy ones for fast clips; Subtle / Off in the panel, plus a dark violet grade with fine scan lines. Bouncing layers over the back (hearts that rise and pop on the beat, rings, twinkling stars; Full adds a grid floor and jumping bars; Soft by default, Off in the panel). A sharp backdrop option plays the video itself behind the bars (heavier, off by default). A loop that does not join itself gets a blink at the jump back.',
       'Video clips fill the backdrop in place of the cover by default; plain GIFs stay on the floor.',
-      'Every clip is labelled SFW or NSSFW (videos are NSSFW unless set otherwise in the clip lab); Show can be set to SFW only.',
+      'Every clip is labelled SFW or NSSFW (videos are NSSFW unless set otherwise in the clip lab). Show is now NSSFW only by default: only your own clips are shown, no GIFs of the site mixed in (SFW + NSSFW and SFW only are still there).',
+      'Your clips are found by an id made from the file name, so the lab\'s data reaches them again; a clip without a rhythm plays with the beat heard in its sound. From localhost, Add the clips from this computer adds the whole folder of the lab in one go.',
+      'New bars place, Mirror: the bass is in the middle, the highs go out to both edges, and the bars grow up and down from the middle line (it replaces the ring as the standard). New Extras: a bead on every bar, a ghost of where the bars were, sparks off the tops on every kick and light running out along the middle line.',
     ],
   },
   {

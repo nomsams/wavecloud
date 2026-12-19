@@ -87,7 +87,7 @@ export class SheetStage {
   // ---------- the frequency bars: how they look and where they stand ----------
   buildBars() {
     const panel = this.barsPanel = document.getElementById('barsPanel');
-    const rows = [['barStyle', 'Style', BAR_STYLES], ['barPlace', 'Place', BAR_PLACES], ['barColor', 'Colours', BAR_COLOURS]];
+    const rows = [['barStyle', 'Style', BAR_STYLES], ['barPlace', 'Place', BAR_PLACES], ['barColor', 'Colours', BAR_COLOURS], ['barExtras', 'Extras', [['on', 'Sparks, pulses, glow beads'], ['off', 'Off']]]];
     panel.innerHTML = rows.map(([key, label, list]) => `<div class="bars-row" role="group" aria-label="${label}"><span>${label}</span>${list.map(([v, name]) => `<button data-key="${key}" data-v="${v}">${name}</button>`).join('')}</div>`).join('');
     document.getElementById('discoBars').addEventListener('click', () => { panel.hidden = !panel.hidden; if (this.dancer) this.dancer.panel.hidden = true; if (this.gifs) this.gifs.panel.hidden = true; });
     document.getElementById('discoDanceSet')?.addEventListener('click', () => { panel.hidden = true; if (this.gifs) this.gifs.panel.hidden = true; });
@@ -112,7 +112,7 @@ export class SheetStage {
       const box = this.sheetEl.getBoundingClientRect(), edge = (q, side) => this.sheetEl.querySelector(q).getBoundingClientRect()[side] - box.top;
       this.free = { at: now, full, top: full ? 0 : edge('.disco-btns', 'bottom'), bottom: full ? box.height : edge('.sheet-info', 'top') };
     }
-    return { ...this.free, style: Prefs.get('barStyle'), place: Prefs.get('barPlace'), colours: Prefs.get('barColor') };
+    return { ...this.free, style: Prefs.get('barStyle'), place: Prefs.get('barPlace'), colours: Prefs.get('barColor'), extras: Prefs.get('barExtras') !== 'off' };
   }
 
   get mode() { const m = Prefs.get('stage'); return m === 'spec' || m === 'disco' || m === 'dj' ? m : 'wave'; }
