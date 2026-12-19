@@ -2,6 +2,12 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.43.0', date: '2026-12-19', title: 'Hero: tap it to play (Easy or Hard)',
+    items: [
+      'Tap the Hero highway and a game starts: tap the lane when a note reaches the hit line. Easy has few strong notes and forgives wrong taps; Hard has every note, a tight window and a combo that breaks. A bar shows the score, combo and accuracy, and ✕ stops it.',
+    ],
+  },
+  {
     v: '3.42.0', date: '2026-12-19', title: 'Hero: a highway of notes for the song',
     items: [
       'A new view, Hero (tab next to Spectrogram, or press S): the notes of the song come down a neon road in five lanes to a hit line, with the beat lines of the song on the floor. For looking at, not playing: few chunky notes in three strengths.',

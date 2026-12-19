@@ -5,7 +5,7 @@
 // Drag the waveform to scrub; the thin bar underneath jumps anywhere in the track.
 import { Prefs } from './store.js';
 import { artReady, drawBackdrop, drawWindowWave, drawWindowSpectro, getAccent, fit } from './waveform.js';
-import { drawHero } from './hero.js';
+import { drawHero, extractNotes, HeroGame, laneAtX, DIFFS } from './hero.js';
 import { gridAt } from './gridmap.js';
 import { DiscoEngine, drawDisco } from './disco.js';
 import { BAR_STYLES, BAR_PLACES, BAR_COLOURS } from './bars.js';
@@ -38,6 +38,8 @@ export class SheetStage {
       const b = e.target.closest('[data-stage]');
       if (b) this.setMode(b.dataset.stage);
     });
+    this.game = new HeroGame();
+    this.buildHeroBar();
     this.bindWaveDrag();
     this.bindSeekBar();
     this.linkBtn.addEventListener('click', () => {
@@ -132,13 +134,41 @@ export class SheetStage {
     if (this.linkBtn) this.syncLink();
     this.dancer?.sync();
     this.gifs?.sync();
+    this.syncHero();
     if (this.mode !== 'disco') this.barsPanel.hidden = true;
+  }
+
+  /** Hero: watch it, or tap it to play (Easy or Hard). The little bar with the difficulty and the score shows while a game is on. */
+  buildHeroBar() {
+    const box = this.wave.parentElement;
+    this.heroBar = document.createElement('div'); this.heroBar.className = 'hero-bar'; this.heroBar.hidden = true;
+    this.heroBar.innerHTML = Object.entries(DIFFS).map(([k, d]) => `<button type="button" data-g="${k}">${d.label}</button>`).join('') + '<span class="hero-score"></span><button type="button" data-g="exit" aria-label="Stop the game">✕</button>';
+    this.heroHint = document.createElement('div'); this.heroHint.className = 'hero-hint'; this.heroHint.hidden = true; this.heroHint.textContent = 'Tap to play';
+    box.append(this.heroBar, this.heroHint);
+    this.heroBar.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-g]'); if (!b) return;
+      if (b.dataset.g === 'exit') this.game.stop(); else { Prefs.set('heroDiff', b.dataset.g); this.game.start(b.dataset.g); }
+      this.syncHero(); this.onChange();
+    });
+  }
+  startGame() { const d = Prefs.get('heroDiff'); this.game.start(DIFFS[d] ? d : 'easy'); this.syncHero(); }
+  syncHero() {
+    if (!this.heroBar) return;
+    const hero = this.mode === 'hero', on = hero && this.game.on;
+    this.heroBar.hidden = !on; this.heroHint.hidden = !hero || on;
+    this.heroBar.querySelectorAll('[data-g]').forEach((b) => b.classList.toggle('on', b.dataset.g === this.game.diff));
+  }
+  tapLane(e) {
+    const r = this.wave.getBoundingClientRect(), song = extractNotes(this.spec, this.duration);
+    if (!song || !this.isCurrent) return;
+    this.game.tap(song, laneAtX(e.clientX - r.left, r.width, r.height), this.player.smoothTime);
   }
 
   setMode(m) {
     const was = this.mode;
+    if (was === 'hero' && m !== 'hero') this.game.stop();
     Prefs.set('stage', m);
-    this.syncTabs();
+    this.syncTabs(); this.syncHero();
     if (m === 'disco') { this.startDisco(); if (Prefs.get('discoBass') !== false) this.enableLink(); }
     else if (was === 'disco') this.disableLink();
     this.refresh();
@@ -250,6 +280,7 @@ export class SheetStage {
     let drag = null;
     el.addEventListener('pointerdown', (e) => {
       if (!this.track) return;
+      if (this.mode === 'hero' && this.game.on) { e.preventDefault(); this.tapLane(e); return; }                  // in a game a touch is a tap on a lane, not a scrub
       el.setPointerCapture(e.pointerId);
       drag = { x: e.clientX, t: this.time, moved: false };
     });
@@ -262,6 +293,7 @@ export class SheetStage {
     const end = (e, commit) => {
       if (!drag) return;
       const d = drag; drag = null;
+      if (!d.moved && this.mode === 'hero') { this.scrubTime = null; if (commit) this.startGame(); this.onChange(); return; }          // a tap on the highway starts the game
       let target = this.scrubTime;
       if (!d.moved) target = clamp(d.t + ((e.clientX - el.getBoundingClientRect().left) / el.clientWidth - 0.5) * this.windowSec, 0, this.duration);
       this.scrubTime = null;
@@ -304,7 +336,12 @@ export class SheetStage {
       this.onDjFrame?.(now);
     } else if (this.mode === 'hero') {                         // notes come down a highway to a hit line, from the spectrogram
       const m = t.mix, g = m?.bpm && dur ? gridAt(m, time, dur) : null;
-      drawHero(this.wave, this.spec, time, dur, { fit, grid: g ? { o: g.o, P: g.P, M: m.mt || 4 } : null, light: Prefs.get('gifLight') !== 'off' });
+      drawHero(this.wave, this.spec, time, dur, { fit, grid: g ? { o: g.o, P: g.P, M: m.mt || 4 } : null, light: Prefs.get('gifLight') !== 'off', game: this.game });
+      if (this.game.on) {
+        this.game.update(extractNotes(this.spec, dur), time);
+        const txt = `${this.game.score} · ×${this.game.combo} · ${Math.round(this.game.accuracy * 100)}%`, el = this.heroBar.querySelector('.hero-score');
+        if (el.textContent !== txt) el.textContent = txt;
+      }
     } else if (this.mode === 'spec') {
       drawWindowSpectro(this.wave, this.spec, time, dur, SPEC_WINDOW_SEC);
       // the waveform rides on top of the spectrogram: where the energy is (dots) and how loud it is (bars)

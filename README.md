@@ -406,6 +406,10 @@ brightness) and the lights at the hit line step in four levels, there are few ch
 the same spectrogram the Spectrogram view uses (a band rising clearly above the last 0.3 s and above a share of how much it moves around there), so a song needs nothing extra; `tools/test-hero.mjs` checks it on a made-up spectrogram
 with known hits. The road is only added to the cover or the clip behind it (no box) and fades out at the top and the sides.
 
+**Hero as a game (Easy / Hard).** The view is for watching; tap the highway and a game starts on it (a small bar shows Easy, Hard, the score, ×combo, accuracy, and ✕ to stop; dragging no longer scrubs while a game is on, the seek bar still does). A tap on a lane when a note is at the hit line is Perfect (within half the window) or Good.
+Easy: only the strong notes, never two within half a second (about one a second), a wide 0.26 s window, and a wrong tap costs nothing. Hard: every note (about 4 a second), a 0.13 s window, and a wrong tap breaks the combo. Missed notes fade away, hit ones go, and the score grows with the note's strength and the combo (up to x4).
+A note is hit by tapping on its lane's column of the road. `HeroGame` in js/hero.js holds it (no screen needed: tools/test-hero.mjs). The notes are found from the spectrogram at 10 columns a second, so a note can be about 50 ms off; the audio latency of a phone is not compensated.
+
 **The look, and fillers.** Out of the box (set once, each can be turned on again in the panels): no frequency bars, no hearts / bouncing layers over the back, no black between cuts (the clips crossfade). A very subtle pink bloom
 (the picture shrunk and added back over itself, no blur filter) is on; the *blinds* cut effect is now thin neon shutters that slide open one after the other, not black bars.
 Clips of one source video are mostly played as they are. About one clip in seven (never the first of a source video, and at most a third of the bars so far) is a filler: mirrored left to right, or played backwards
