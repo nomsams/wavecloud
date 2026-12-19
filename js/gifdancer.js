@@ -197,7 +197,7 @@ export class GifDancer {
   /** Clips from the user's own Dropbox (see js/dropbox.js): the link of the list file (clips-list.json) is asked for once and stays on this device (never in the repo); the clips
    *  in that list that are not here yet are downloaded one by one, each from its own link (once; they are then stored on the device like the ones you add). */
   async addDropbox() {
-    let link = Prefs.get('clipsLink');
+    let link = this.dbxLink;
     if (!link) {
       const text = prompt(`Paste the Dropbox link of ${LIST_NAME} (the list of your clips; it stays on this device only):`);
       if (text == null) return;
@@ -232,15 +232,23 @@ export class GifDancer {
   }
   /** Once the link is saved and the size was agreed to, every start looks at the folder's list and quietly fetches the clips that are not here yet (not on data saver, not offline). */
   get dbxMode() { const v = Prefs.get('clipsAuto'); return v === true || v === 'auto' ? 'auto' : v === 'off' ? 'off' : 'ask'; }
-  async autoDropbox() {
-    const link = Prefs.get('clipsLink'), mode = this.dbxMode;
-    if (!link || mode === 'off' || navigator.onLine === false || (mode === 'auto' && navigator.connection?.saveData)) return;
+  /** the link of the list: the one saved on this device, else the site's own (js/config.js clipsLink) */
+  get dbxLink() { return Prefs.get('clipsLink') || parseFileLink(CONFIG.clipsLink || '') || null; }
+  /** `nssfw`: NSSFW was just chosen (or the GIFs were just switched on with it chosen): the clips are wanted, so they come by themselves even where the mode is only "tell me" ("Never" stays never). At start the mode decides, as before. With the site's own link and no
+   *  NSSFW chosen, nothing happens: a visitor who never asks for NSSFW is not told about it. */
+  async autoDropbox(nssfw) {
+    const link = this.dbxLink, own = !!Prefs.get('clipsLink'), want = nssfw === true || this.contentMode === 'nssfw';
+    let mode = this.dbxMode; if (!link || mode === 'off' || navigator.onLine === false || this.dbxBusy || (!own && !want)) return;
+    if (nssfw === true && mode === 'ask') mode = 'auto';
+    if (mode === 'auto' && navigator.connection?.saveData) { if (nssfw === true) toast('Data saver is on: GIF settings → Clips from Dropbox… gets the NSSFW clips', 4200); return; }
+    this.dbxBusy = true;
     try {
       const todo = (await this.dropboxList(link)).filter((f) => !this.hasClip(f));
       if (!todo.length) return;
-      if (mode === 'auto') await this.fetchDropbox(link, todo, true);
+      if (mode === 'auto') { if (nssfw === true) toast(`Getting the NSSFW clips from Dropbox (${mb(todo.reduce((s, f) => s + f.size, 0))}), once…`, 3600); await this.fetchDropbox(link, todo, true); }
       else toast(`${todo.length} new clips in your Dropbox (${mb(todo.reduce((s, f) => s + f.size, 0))}). GIF settings → Clips from Dropbox… gets them`, 5200);
     } catch { /* offline, or the folder is not reachable now: the clips already here keep working */ }
+    finally { this.dbxBusy = false; }
   }
   /** adds these clips ({file, size}), the bytes of each from getBlob(f) */
   async addClips(todo, getBlob, where, quiet) {
@@ -318,6 +326,7 @@ export class GifDancer {
   setOn(on) {
     Prefs.set('gif', on);
     this.sync();
+    if (on && this.contentMode === 'nssfw') this.autoDropbox(true);
     if (on && !this.allowed.length) { this.panel.hidden = false; toast(this.contentMode === 'nssfw' && this.items.length ? 'No NSSFW clips on this device yet: add your clips' : 'Add some GIFs: they dance on the beat', 2800); }
     this.onChange();
   }
@@ -404,7 +413,7 @@ export class GifDancer {
       else if (k === 'mother') { Prefs.set('gifMother', v); this.segs.length = 0; }
       else if (k === 'dbxmode') { Prefs.set('clipsAuto', v); toast(v === 'auto' ? 'New Dropbox clips are downloaded at start' : v === 'ask' ? 'You are told about new Dropbox clips' : 'No download at start', 2600); if (v === 'auto') this.autoDropbox(); }
       else if (k === 'beat') Prefs.set('gifBeat', v);
-      else if (k === 'content') { Prefs.set('gifContent', v); this.segs.length = 0; }
+      else if (k === 'content') { Prefs.set('gifContent', v); this.segs.length = 0; if (v === 'nssfw') this.autoDropbox(true); }
       else if (k === 'hold') { const it = this.items.find((i) => i.id === this.shownId); if (it) { const m = { ...(Prefs.get('gifHold') || {}) }; if (v === 'auto') delete m[it.id]; else m[it.id] = Number(v); Prefs.set('gifHold', m); this.segs.length = 0; } }
       else if (k === 'loop') { const it = this.items.find((i) => i.id === this.shownId); if (it) { this.setLoopOf(it, v === 'auto' ? null : Number(v)); this.loops.delete(it.id); } }
       this.fillPanel(); this.onChange();

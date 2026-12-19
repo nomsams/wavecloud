@@ -12,6 +12,10 @@ export const CONFIG = {
   // Folder of video clips that come with the site (played like the clips you add yourself) with its list index.json, written by: node tools/build-clips.mjs
   // Any folder of the site, or an absolute URL of another site (then the browser, not the service worker, keeps them).
   clipsDir: 'clips/video/',
+  // Dropbox link of the clips list (clips-list.json, written by: node tools/dropbox-list.mjs) that this site offers to everyone. Empty: the link is asked for once and stays on the device.
+  // With a link here, choosing "NSSFW only" in the GIF settings (or having it chosen) fetches the clips that are not on the device yet, once, quietly. Anyone who reads this file can
+  // read the link, and so can download what it leads to: put one here only for clips you are happy to give away.
+  clipsLink: 'https://www.dropbox.com/scl/fi/7780ms2wa6ethqewd5d27/clips-list.json?rlkey=ncj6a674zwobzh1sfyicz8ke7&st=hb88nlbc&dl=0',
   manifest: 'index.json',            // relative to songsDir
 
   // Fallback when index.json is missing: list the repo through the GitHub API.

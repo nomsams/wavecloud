@@ -37,4 +37,8 @@ await test('the tool: links matched to the clips by name, a clip without a link 
     assert.deepEqual(l.map((f) => [f.file, f.size, f.url.includes('/id1/') || f.url.includes('/id2/')]), [['One.mp4', 4, true], ['two.mp4', 2, true]]);
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); if (had) fs.writeFileSync(listFile, had); else fs.rmSync(listFile, { force: true }); }
 });
+await test('the site\'s own link (js/config.js clipsLink): empty or a Dropbox file link the app accepts, and it is the list file', async () => {
+  const { CONFIG } = await import('../js/config.js'); if (!CONFIG.clipsLink) return;
+  const l = parseFileLink(CONFIG.clipsLink); assert.ok(l, 'not a Dropbox file link'); assert.equal(nameInLink(CONFIG.clipsLink), 'clips-list.json'); assert.ok(l.includes('dl=1'));
+});
 console.log(`${ran} checks passed`);

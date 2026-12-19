@@ -2,6 +2,12 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.39.0', date: '2026-12-19', title: 'NSSFW clips come by themselves',
+    items: [
+      'GIF settings → Show → NSSFW only (or switching the GIFs on with it chosen) fetches the clips that are not on this device yet, once, from the site\'s Dropbox list. A note says how big it is; data saver and "Never" in Clips from Dropbox hold it back.',
+    ],
+  },
+  {
     v: '3.38.1', date: '2026-12-19', title: 'Choose how Dropbox clips are downloaded',
     items: [
       'GIF settings → Clips from Dropbox: download new clips by themselves at start (the default once you have agreed to the first download), only get told when there are new ones, or never (only with the button). Clips already on the device are never downloaded again; data saver pauses the automatic mode.',
