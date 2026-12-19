@@ -11,7 +11,7 @@ import { init, zeros, forward, backward, adam } from './snn.mjs';
 
 const arg = (k, d) => { const a = process.argv.find((x) => x.startsWith('--' + k + '=')); return a ? Number(a.split('=')[1]) : d; };
 const flag = (k) => process.argv.includes('--' + k);
-const EPOCHS = arg('epochs', 120), A = arg('A', 20), W = arg('W', 16), AUG = arg('aug', 40), SEED = arg('seed', 1), LR = arg('lr', 0.004), POS = arg('pos', 6);
+const EPOCHS = arg('epochs', 120), A = arg('A', 20), W = arg('W', 16), AUG = arg('aug', 40), SEED = arg('seed', 1), LR = arg('lr', 0.004), POS = arg('pos', 6), DECAY = arg('decay', 1e-4);
 
 export function rng(seed) { let s = seed >>> 0 || 1; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
 
@@ -76,7 +76,7 @@ export function train(train, rand, { epochs = EPOCHS, onEpoch } = {}) {
       wsum += bw;
       for (const k of Object.keys(G)) for (let i = 0; i < G[k].length; i++) G[k][i] /= bw;
       let norm = 0; for (const k of Object.keys(G)) for (const g of G[k]) norm += g * g; norm = Math.sqrt(norm); if (norm > 2) for (const k of Object.keys(G)) for (let i = 0; i < G[k].length; i++) G[k][i] *= 2 / norm;     // clipped
-      adam(P, G, state, { lr: LR });
+      adam(P, G, state, { lr: LR, decay: DECAY });
     }
     if (onEpoch) onEpoch(ep, loss / wsum);
   }
