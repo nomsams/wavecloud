@@ -182,6 +182,7 @@ export class GifDancer {
       const c = it.key ? this.sidecar[it.key] : await this.sidecarOf(it.name);
       if (!c) continue;
       if (it.builtin) { it.clip = c; this.cache.delete(it.id); }                                  // a hosted clip is a re-encoded copy: its size is not the scanned file's
+      else if (it.clip && it.clip.duration === c.duration && it.clip.size === c.size) { it.clip = c; this.cache.delete(it.id); }     // already matched at an earlier start: no need to open the video again (38 clips opened at once at every start was too much for a tab)
       else if (c.size === it.blob?.size || sameClip(c, it.blob?.size, await this.durationOf(it.blob))) { it.clip = c; this.cache.delete(it.id); putOne(it).catch(() => {}); }
     }
     this.segs.length = 0; this.fillPanel(); this.onChange();

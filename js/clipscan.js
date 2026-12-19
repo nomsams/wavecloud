@@ -16,7 +16,8 @@ export async function openVideo(src) {
   const url = typeof src === 'string' ? src : URL.createObjectURL(src);
   video.src = url;
   await new Promise((res, rej) => { video.onloadedmetadata = res; video.onerror = () => rej(new Error('this video cannot be read here')); });
-  return { video, url, revoke: () => typeof src !== 'string' && URL.revokeObjectURL(url), duration: video.duration * 1000, w: video.videoWidth, h: video.videoHeight };
+  // revoke() lets go of the address AND of the video itself (its decoder stays in memory until the element is collected otherwise: 38 clips read one after the other are 38 decoders)
+  return { video, url, revoke: () => { if (typeof src !== 'string') URL.revokeObjectURL(url); video.removeAttribute('src'); video.load(); }, duration: video.duration * 1000, w: video.videoWidth, h: video.videoHeight };
 }
 export async function seek(video, ms) {
   const t = Math.max(0, Math.min(video.duration - 0.001, ms / 1000));

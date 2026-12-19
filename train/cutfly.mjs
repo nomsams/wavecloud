@@ -7,6 +7,7 @@
 //   --sound            also feeds it what the clip's own sound does around every picture (tools/audiofeat.mjs: new sound in four bands and the rise of the loudness; clips/local/audiofeat.json)
 //   --native           the clip's own frame rate instead of the lab's pictures (about 24 a second): every frame of the small copy (node tools/nativefeat.mjs; clips/local/nativefeat.json), the cuts you set moved to the frame
 //                      where the jump peaks. Uses the clips that --paired uses, so the two compare.
+//   --made-file=name   which set: clips/local/<name>.json (default made)
 //   --made=N           also learns from N clips made by tools/make-trainclips.mjs (free footage cut by ffmpeg, every cut known; clips/local/made.json). They are only for learning: the cuts set by hand stay the test.
 //   --paired           the same clips as --extra (or --sound) but with the grey movement only (the fair baseline for it)
 //   options: --epochs=120 --A=20 --W=16 --aug=40 (made-up clips per epoch, spliced from the real ones) --seed=1 --lr=0.004
@@ -19,7 +20,7 @@ import { soundAt } from '../tools/audiofeat.mjs';
 
 const arg = (k, d) => { const a = process.argv.find((x) => x.startsWith('--' + k + '=')); return a ? Number(a.split('=')[1]) : d; };
 const flag = (k) => process.argv.includes('--' + k);
-const MADE = arg('made', 0), NATIVE = flag('native'), XTRA = flag('extra'), SND = flag('sound'), PAIRED = flag('paired'), XN = [...(XTRA ? ['chroma', 'block', 'hist'] : []), ...(SND ? ['low', 'lowmid', 'highmid', 'high', 'rise'] : [])];
+const MADE_FILE = (process.argv.find((x) => x.startsWith('--made-file=')) || '--made-file=made').split('=')[1], MADE = arg('made', 0), NATIVE = flag('native'), XTRA = flag('extra'), SND = flag('sound'), PAIRED = flag('paired'), XN = [...(XTRA ? ['chroma', 'block', 'hist'] : []), ...(SND ? ['low', 'lowmid', 'highmid', 'high', 'rise'] : [])];
 const EPOCHS = arg('epochs', 120), A = arg('A', 20), W = arg('W', 16), AUG = arg('aug', 40), SEED = arg('seed', 1), LR = arg('lr', 0.004), POS = arg('pos', 6), DECAY = arg('decay', 1e-4);
 
 export function rng(seed) { let s = seed >>> 0 || 1; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
@@ -61,7 +62,7 @@ let sf = null; const soundfeat = () => (sf ||= JSON.parse(fs.readFileSync(new UR
 /** the made clips (tools/make-trainclips.mjs): picture-exact cuts, the movement of every picture; at most `MADE` of them */
 export function loadMade(count = MADE) {
   if (!count) return [];
-  const file = new URL('../clips/local/made.json', import.meta.url); if (!fs.existsSync(file)) throw new Error('no clips/local/made.json: node tools/make-trainclips.mjs first');
+  const file = new URL(`../clips/local/${MADE_FILE}.json`, import.meta.url); if (!fs.existsSync(file)) throw new Error(`no clips/local/${MADE_FILE}.json: node tools/make-trainclips.mjs first`);
   return JSON.parse(fs.readFileSync(file, 'utf8')).clips.slice(0, count).map((c, k) => {
     const m = Float64Array.from(c.motion), y = new Uint8Array(m.length); for (const i of c.cuts) y[i] = 1;
     return { id: 'made-' + k, step: c.step, t: Array.from(m, (_, i) => i * c.step), m, x: null, y, n: m.length, tuned: true };

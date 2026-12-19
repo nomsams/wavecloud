@@ -2,6 +2,12 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.39.4', date: '2026-12-19', title: 'Fix: the page crashing with many clips',
+    items: [
+      'With the 38 Dropbox clips on the device the page could crash ("Something went wrong while displaying this web page"): at every start all of them were opened one after another to check their length and none was let go of. Clips that were checked once are no longer opened again, and every video that is opened is released at once.',
+    ],
+  },
+  {
     v: '3.39.3', date: '2026-12-19', title: 'Dropbox clips: the browser\'s data saver no longer blocks them',
     items: [
       'The clips from Dropbox were held back whenever the browser said "data saver", also when you had turned nothing on. Now only WaveCloud\'s own Data saver (Settings) holds them back; if the browser reports one, the log says so and the download goes on.',

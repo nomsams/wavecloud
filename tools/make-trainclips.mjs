@@ -3,7 +3,7 @@
 // picture. They teach the cut fly (train/cutfly.mjs --made) what a hard cut looks like next to every kind of movement; the clips you set by hand stay the test.
 //   node tools/make-trainclips.mjs --synthetic                       footage that ffmpeg makes itself (moving colour fields, fractals, cellular patterns): no licence to ask about
 //   node tools/make-trainclips.mjs --from=<folder of free videos>    any videos (mp4, webm, mkv, mov, avi) in that folder, e.g. public domain films; their own cuts are found and kept out of the pieces
-//   options: --clips=120 (made clips) --maxsec=240 (of each source) --seed=1 --video=<folder> (also writes each made clip as a 30 a second mp4 there, to look at in the clip lab)
+//   options: --out=made (clips/local/made.json; another name keeps another set, e.g. --out=made-street; train/cutfly.mjs --made-file=<name> reads it) --part=first|second (only that half of every source: train on one half and test on the other, so a test never sees footage it learnt from) --near=0.5 (the share of cuts that go to a place within 3 seconds of the one before in the same source: the same shot a moment later, the hard kind of cut, where the picture hardly changes) --clips=120 (made clips) --maxsec=240 (of each source) --seed=1 --video=<folder> (also writes each made clip as a 30 a second mp4 there, to look at in the clip lab)
 // Every source is read once at 30 a second (ffmpeg `fps=30`: the length stays the same, a picture is dropped or doubled where the source has another rate), as the 24 x 24 pictures the lab sees;
 // a made clip is pieces of those, so its cuts are exactly where the pieces meet. Writes clips/local/made.json (no video, no name). A source under a licence that asks for a credit is the
 // user's to credit: keep a list of what was used with the licence (clips/local/made-sources.txt is written for that).
@@ -38,6 +38,12 @@ export function readSource(ffmpeg, { name, input }, maxsec) {
   return { name, buf, frames, cutsAt };
 }
 
+/** the first or the second half of a source (its cuts that fall in it, moved to the start of the half) */
+export function halfOf(s, part) {
+  const mid = Math.floor(s.frames / 2), from = part === 'second' ? mid : 0, to = part === 'second' ? s.frames : mid;
+  return { ...s, buf: s.buf.subarray(from * N, to * N), frames: to - from, cutsAt: s.cutsAt.filter((c) => c >= from && c < to).map((c) => c - from) };
+}
+
 /** the gaps between the cuts of the clips you set (seconds): the made clips are cut at the same pace */
 export function realGaps(file = new URL('../clips/clips.full.json', import.meta.url)) {
   const db = JSON.parse(fs.readFileSync(file, 'utf8')).clips, out = [];
@@ -46,14 +52,16 @@ export function realGaps(file = new URL('../clips/clips.full.json', import.meta.
 }
 
 /** one made clip: [{ source, from, len }] pieces (a piece never has a cut of the source inside it) and the picture numbers where a new piece starts */
-export function plan(sources, gaps, rand, seconds) {
+export function plan(sources, gaps, rand, seconds, near = 0) {
   const pieces = []; let n = 0, prev = -1;
   const fits = (s, a, len) => a >= 0 && a + len <= s.frames && !s.cutsAt.some((c) => c > a - 1 && c < a + len + 1);
   while (n < seconds * FPS) {
     const len = Math.max(3, Math.round(gaps[Math.floor(rand() * gaps.length)] * FPS));
     let done = false;
     for (let tries = 0; tries < 40 && !done; tries++) {
-      const si = prev >= 0 && rand() < 0.5 ? prev : Math.floor(rand() * sources.length), s = sources[si], a = Math.floor(rand() * Math.max(1, s.frames - len));
+      const si = prev >= 0 && rand() < 0.5 ? prev : Math.floor(rand() * sources.length), s = sources[si];
+      let a = Math.floor(rand() * Math.max(1, s.frames - len));
+      if (prev >= 0 && si === prev && rand() < near) { const end = pieces.at(-1).from + pieces.at(-1).len; a = end + Math.round((rand() < 0.5 ? -1 : 1) * (6 + rand() * 84)); }   // a moment later (or earlier) in the same shot
       if (!fits(s, a, len) || (si === prev && pieces.length && Math.abs(a - pieces.at(-1).from - pieces.at(-1).len) < 2 * FPS && si === prev && a < pieces.at(-1).from + pieces.at(-1).len + 1 && a + len > pieces.at(-1).from - 1)) continue;   // not the same stretch again
       pieces.push({ source: si, from: a, len }); n += len; prev = si; done = true;
     }
@@ -85,14 +93,15 @@ if (/[\\/]make-trainclips\.mjs$/.test(process.argv[1] || '')) {
   if (from) for (const f of fs.readdirSync(from).sort()) if (/\.(mp4|webm|mkv|mov|avi|m4v)$/i.test(f)) files.push({ name: f, input: ['-i', path.join(from, f)] });
   if (process.argv.includes('--synthetic')) files.push(...SYNTHETIC);
   if (!files.length) { console.log('No sources: give --from=<folder of free videos> or --synthetic'); process.exit(1); }
-  const sources = []; for (const f of files) { const s = readSource(ffmpeg, f, maxsec); console.log(`  ${f.name}: ${s.frames} pictures, ${s.cutsAt.length} cuts of its own`); if (s.frames >= 90) sources.push(s); }
+  const part = arg('part', null), sources = []; for (const f of files) { let s = readSource(ffmpeg, f, maxsec); if (part) s = halfOf(s, part); console.log(`  ${f.name}: ${s.frames} pictures, ${s.cutsAt.length} cuts of its own`); if (s.frames >= 90) sources.push(s); }
   const gaps = realGaps(), clips = [], vdir = arg('video', null); if (vdir) fs.mkdirSync(vdir, { recursive: true });
   for (let k = 0; k < count; k++) {
-    const p = plan(sources, gaps, rand, 8 + rand() * 12); if (p.cuts.length < 3) continue;
+    const p = plan(sources, gaps, rand, 8 + rand() * 12, Number(arg('near', 0))); if (p.cuts.length < 3) continue;
     clips.push({ step: 1000 / FPS, motion: motionOf(sources, p), cuts: p.cuts });
     if (vdir) writeVideo(ffmpeg, files, p, path.join(vdir, `made-${String(k).padStart(3, '0')}.mp4`));
   }
-  fs.writeFileSync(new URL('../clips/local/made.json', import.meta.url), JSON.stringify({ fps: FPS, clips }));
-  fs.writeFileSync(new URL('../clips/local/made-sources.txt', import.meta.url), files.map((f) => f.name).join('\n') + '\n');
-  console.log(`${clips.length} made clips, ${clips.reduce((a, c) => a + c.cuts.length, 0)} cuts, ${clips.reduce((a, c) => a + c.motion.length, 0)} pictures -> clips/local/made.json`);
+  const out = arg('out', 'made');
+  fs.writeFileSync(new URL(`../clips/local/${out}.json`, import.meta.url), JSON.stringify({ fps: FPS, clips }));
+  fs.writeFileSync(new URL(`../clips/local/${out}-sources.txt`, import.meta.url), files.map((f) => f.name).join('\n') + '\n');
+  console.log(`${clips.length} made clips, ${clips.reduce((a, c) => a + c.cuts.length, 0)} cuts, ${clips.reduce((a, c) => a + c.motion.length, 0)} pictures -> clips/local/${out}.json`);
 }
