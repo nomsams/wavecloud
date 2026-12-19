@@ -152,7 +152,8 @@
 <script type="module">
 import { analyseClip, edgesOf, openVideo, pictureAt } from '../js/clipscan.js';
 import { fitLoop, canSlow } from '../js/clipmix.js';
-import { shiftStart, stretch, spacing, addTap, wholeLoop, makeRhythm, niceBpm, hitTimes, loopBeats, gridFromBeats } from '../js/clipgrid.js';
+import { clipId } from '../js/clipid.js';
+import { shiftStart, stretch, spacing, addTap, wholeLoop, completeRhythm, makeRhythm, niceBpm, hitTimes, loopBeats, gridFromBeats } from '../js/clipgrid.js';
 import { joinScore, loopScore, lumaOf } from '../js/clipstyle.js';
 import { partsFor, onBeatCount, cutModeOf, cutRhythm, cutPhase, findCuts, orderCount, freshFor, NOVELTY_SEC } from '../js/clipcuts.js';
 import { distanceMatrix, layout, fit, tree, nearest, stress, dotColour, bpmOf as clipBpm } from '../js/clipmap.js';
@@ -301,7 +302,7 @@ function partsText(c, r) {
   const head = `${cuts.length} cuts, ${on} on the beat${own0}${!c.cutMode && own ? ' · played on their own cut grid (automatic)' : ''}${c.cutOffset ? ` (cuts sit ${c.cutOffset} ms after it)` : ''} · `, hint = late ? ` · the cuts sit ${ph.offset} ms after the beat: press Measure in Cuts` : !own && cuts.length - on >= 2 ? ' · many cuts are off the beat: try "their own cut grid" in Cuts' : '';
   return coarse + head + trim + (k === 1 ? `one part${own ? '' : ' (only cuts on the beat count)'}` : `${k} parts (${p.segments.map((s) => +s.beats.toFixed(1)).join(' + ')} beats) → ${f.orders} orders, ${t} before an order repeats ${f.enough ? '✓' : '(under ' + NOVELTY_SEC + ' s)'}`) + hint;
 }
-function set(next, edited = true) { setTimeout(paintKick); checkpoint(); const c = rec(); c.rhythms[c.active] = { ...R(), ...next, label: next.label ?? R().label }; if (edited) c.edited = true; remember(); show(); paintList(); }
+function set(next, edited = true) { setTimeout(paintKick); checkpoint(); const c = rec(); c.rhythms[c.active] = completeRhythm({ ...R(), ...next, label: next.label ?? R()?.label }, c.duration); if (edited) c.edited = true; remember(); show(); paintList(); }
 
 // ---- the timeline: zoom and scroll
 const span = () => view.b - view.a;
@@ -772,8 +773,9 @@ $('impFile').onchange = async () => {
   const f = $('impFile').files[0]; $('impFile').value = ''; if (!f) return;
   try {
     const o = JSON.parse(await f.text()), src = o.clips || (o.file ? { [o.file]: o } : null); if (!src) throw new Error('no clips');
-    let n = 0, full = 0;
-    for (const [name, c] of Object.entries(src)) {
+    let n = 0, full = 0; const byId = new Map(); for (const nm of Object.keys(db.clips)) byId.set(await clipId(nm), nm);
+    for (const [name0, c] of Object.entries(src)) {
+      const name = db.clips[name0] || !byId.has(name0) ? name0 : byId.get(name0);                // clips/edits.json has ids, an export has names
       if (c.picture && c.look) { if (!confirm(`Replace ${name} with the exported record? (undo cannot bring it back)`)) continue; db.clips[name] = c; full++; n++; continue; }
       const d = db.clips[name]; if (!d) continue;                                 // only edits (clips/edits.json): put on top of what is scanned
       for (const k of ['checked', 'content', 'cutMode', 'cutOffset', 'slow', 'hold', 'active']) { if (c[k] === undefined) delete d[k]; else d[k] = c[k]; }
@@ -858,9 +860,9 @@ new ResizeObserver(() => { if (document.body.classList.contains('mapmode')) draw
 // ---- start
 const info = await (await fetch('/__clips/list')).json();
 files = info.files; $('dir').textContent = info.dir;
-try { const r = await fetch('../clips/clips.full.json', { cache: 'no-cache' }); if (r.ok) db = await r.json(); } catch { /* none yet */ }
+try { const r = await fetch('../clips/local/clips.full.json', { cache: 'no-cache' }); if (r.ok) db = await r.json(); } catch { /* none yet */ }          // with the real names: this computer only (what is published has ids, see js/clipid.js)
 try { const l = JSON.parse(localStorage.getItem(KEY) || 'null'); if (l) for (const [f, c] of Object.entries(l.clips || {})) if (!db.clips[f] || (c.edited && !db.clips[f].edited)) db.clips[f] = c; } catch { /* ignore */ }
-for (const c of Object.values(db.clips)) c.content ||= 'nssfw';                 // the clips scanned before the label existed
+for (const c of Object.values(db.clips)) { c.content ||= 'nssfw'; c.rhythms = (c.rhythms || []).map((r) => completeRhythm(r, c.duration)); }                 // the clips scanned before the label existed
 paintList(); if (files.length) open(files[0].file);
 </script>
 </body>

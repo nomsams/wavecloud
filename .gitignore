@@ -9,6 +9,7 @@ songs/playlist.m3u
 
 # copies of the clip data from before each save (tools/serve.mjs)
 clips/backup/
+clips/local/
 
 # video clips are never stored here, only what the clip lab found out about them (clips/*.json)
 clips/*.mp4

@@ -7,6 +7,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { publish } from './clippublish.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.argv[2]) || 8080;
@@ -70,14 +71,14 @@ function clipsApi(req, res, url) {
     if ((req.headers.origin || '') !== 'http://' + req.headers.host) { res.writeHead(403).end(); return; }
     let body = '';
     req.on('data', (c) => { body += c; if (body.length > 2e7) req.destroy(); });
-    req.on('end', () => {
+    req.on('end', async () => {
       try {
         const db = JSON.parse(body);
         if (!db || typeof db.clips !== 'object') throw new Error('shape');
         fs.mkdirSync(path.join(ROOT, 'clips'), { recursive: true });
         // a copy of what is being replaced (at most one every 2 minutes, the last 40 kept; clips/backup/ is not in git): a save from a stale page cannot lose work for good
         try {
-          const fullPath = path.join(ROOT, 'clips', 'clips.full.json'), bdir = path.join(ROOT, 'clips', 'backup');
+          const fullPath = path.join(ROOT, 'clips', 'local', 'clips.full.json'), bdir = path.join(ROOT, 'clips', 'backup');
           if (fs.existsSync(fullPath)) {
             fs.mkdirSync(bdir, { recursive: true });
             const names = fs.readdirSync(bdir).filter((n) => /^clips\.full\..*\.json$/.test(n)).sort(), last = names.at(-1);
@@ -87,18 +88,8 @@ function clipsApi(req, res, url) {
             }
           }
         } catch { /* a backup that fails must not stop the save */ }
-        // only what you set by hand (rhythm, cuts, marks), small and readable, in git: it survives a rescan and can be put back with Import in the lab
-        const edits = { version: 1, note: 'Set by hand in tools/clip-lab.html. Import it in the lab to put it back.', clips: {} };
-        for (const [f, c] of Object.entries(db.clips)) {
-          const p = c.picture || {};
-          if (c.edited || c.checked || c.cutOffset || c.cutMode || c.slow || c.hold || (p.cuts || []).some((k) => k.hand)) edits.clips[f] = { checked: c.checked, content: c.content, cutMode: c.cutMode, cutOffset: c.cutOffset, slow: c.slow, hold: c.hold, active: c.active, rhythms: c.rhythms, cuts: p.cuts, cutsIgnored: p.cutsIgnored, cutX: p.cutX, cutIso: p.cutIso };
-        }
-        fs.writeFileSync(path.join(ROOT, 'clips', 'edits.json'), JSON.stringify(edits, null, 1) + String.fromCharCode(10));
-        // the whole record (with the motion of every picture and the beats: what a model would train on) and a lean one for the app
-        fs.writeFileSync(path.join(ROOT, 'clips', 'clips.full.json'), JSON.stringify(db) + String.fromCharCode(10));
-        const lean = { version: db.version, clips: {} };
-        for (const [f, c] of Object.entries(db.clips)) { const p = { ...c.picture }; delete p.times; delete p.motion; delete p.impact; lean.clips[f] = { ...c, picture: p, sound: { ...c.sound, beats: undefined } }; }
-        fs.writeFileSync(path.join(ROOT, 'clips', 'clips.json'), JSON.stringify(lean) + String.fromCharCode(10));
+        // the whole record with the real names stays in clips/local/ (not in git); what is published has ids instead of names (tools/clippublish.mjs)
+        await publish(ROOT, db);
         res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"ok":true}');
       } catch { res.writeHead(400).end(); }
     });

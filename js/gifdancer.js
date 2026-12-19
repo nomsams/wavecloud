@@ -9,6 +9,7 @@ import { decodeGif } from './gifdecode.js';
 import { FEELS, LOOP_CHOICES, cumulative, motionOf, impactOf, pickLoopBeats, suggestMarks, frameAt, phaseAt } from './giftime.js';
 import { clipTimeAt, hitTimes, frameAtMs } from './clipgrid.js';
 import { fitLoop, pickNext, transitionFor } from './clipmix.js';
+import { clipId } from './clipid.js';
 import { NOVELTY_SEC, cutModeOf, trimLoop, segmentsOf, segmentsFree, arrangement, rankOfPass, clipTimeIn, orderCount } from './clipcuts.js';
 import { readVideoLoop } from './clipvideo.js';
 import { VideoLayer } from './clipplay.js';
@@ -137,7 +138,7 @@ export class GifDancer {
       const r = await fetch(new URL('clips/clips.json', document.baseURI), { cache: 'no-cache' });
       if (!r.ok) return;
       this.sidecar = (await r.json()).clips || {};
-      for (const it of this.mine) { const c = this.sidecar[it.name]; if (it.kind === 'video' && c && c.size === it.blob?.size) { it.clip = c; this.cache.delete(it.id); putOne(it).catch(() => {}); } }
+      for (const it of this.mine) { if (it.kind !== 'video') continue; const c = this.sidecar[await clipId(it.name)] || this.sidecar[it.name]; if (c && c.size === it.blob?.size) { it.clip = c; this.cache.delete(it.id); putOne(it).catch(() => {}); } }
       this.segs.length = 0; this.onChange();
     } catch { /* none */ }
   }

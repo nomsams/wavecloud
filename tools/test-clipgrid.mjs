@@ -81,4 +81,11 @@ await test('niceBpm: round unless that drifts', () => {
   assert.equal(G.niceBpm(120.02, 29000), 120); assert.equal(G.niceBpm(130.2, 3000), 130);
 });
 
+await test('completeRhythm: a rhythm without a loop gets the whole clip, one with a loop is left as it is', () => {
+  const g = { start: 5969, period: 659.34, every: 1 }, r = G.completeRhythm({ grid: g, source: 'tap' }, 15867), w = G.wholeLoop(g, 15867);
+  assert.equal(r.in, w.in); assert.equal(r.out, w.out); assert.ok(Number.isFinite(r.in) && r.out > r.in);
+  const own = { grid: g, in: 1000, out: 4000 }; assert.equal(G.completeRhythm(own, 15867), own);
+  assert.equal(G.completeRhythm(undefined, 100), undefined);
+});
+
 console.log(`${ran} checks passed`);

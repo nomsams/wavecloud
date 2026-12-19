@@ -97,6 +97,12 @@ export function refitFromTaps(rhythm) { const g = gridFromBeats(rhythm.anchors |
 // ---- the loop
 /** The loop of a clip made from a grid: the whole clip, from the first beat on the grid to the last whole beat, nothing cropped. (It used to pick a window of 1, 2, 4 ... 32 beats
  *  where the clip was most on the grid and throw the rest away; the loop is now only where the person puts its ends.) @returns {in, out, beats} */
+/** A rhythm always has a loop (in, out): one that was made without it (a grid from taps on a clip with no rhythm yet) gets the whole clip. */
+export function completeRhythm(r, durationMs) {
+  if (!r || !r.grid || (Number.isFinite(r.in) && Number.isFinite(r.out))) return r;
+  const l = wholeLoop(r.grid, durationMs);
+  return { ...r, in: Number.isFinite(r.in) ? r.in : l.in, out: Number.isFinite(r.out) ? r.out : l.out };
+}
 export function wholeLoop(grid, durationMs) {
   const P = grid.period, first = ((grid.start % P) + P) % P, n = Math.floor((durationMs - first) / P + 0.02);
   if (n < 1) return { in: 0, out: durationMs, beats: 1 };
