@@ -144,5 +144,12 @@ console.log(`${ran} checks passed`);
   assert.equal(firstFill, 0, 'the first clip of a source video is never a filler');
   assert.ok(fills / n > 0.05 && fills / n < 0.2, 'fillers are few: ' + (fills / n).toFixed(3));
   assert.ok(revBuild / fb > revDrop / fd + 0.1, 'backwards more in build-ups than drops');
+  const { calmPart, slowChoice } = await import('../js/clipmix.js');
+  assert.ok(calmPart({ kind: 'break' }, 0.9) && calmPart({ kind: 'flow' }, 0.2) && !calmPart({ kind: 'flow' }, 0.5) && !calmPart({ kind: 'drop' }, 0.1), 'calm parts');
+  const slowClip = { pace: 0.2 }, busy = { pace: 0.8 };
+  let sb = 0, sf = 0, sn = 0, sbusy = 0; for (let i = 0; i < 2000; i++) { if (slowChoice(i, slowClip, true, 'marked', true)) sb++; if (slowChoice(i, slowClip, true, 'marked', false)) sf++; if (slowChoice(i, slowClip, false)) sn++; if (slowChoice(i, busy, true, 'marked', true)) sbusy++; }
+  assert.ok(sb / 2000 > 0.65 && sb / 2000 < 0.85 && sf / 2000 > 0.3 && sf / 2000 < 0.5 && sn === 0 && sbusy === 0, 'slow motion: ' + [sb, sf, sn, sbusy].join(','));
+  assert.ok(!slowChoice(1, slowClip, true, 'off', true) && slowChoice(1, busy, false, 'all') && slowChoice(1, { slow: true, pace: 0.9 }, false, 'marked'), 'the setting still rules');
+  assert.ok(sectionFit({ pace: 0.1, duration: 30000, style: { cuts: [], reveal: 0 } }, 'break') > sectionFit({ pace: 0.1, duration: 5000, style: { cuts: [], reveal: 0 } }, 'break'), 'a breakdown prefers the longer clip');
   console.log('sections and fillers: ok (fillers', (100 * fills / n).toFixed(1) + ' %)');
 }

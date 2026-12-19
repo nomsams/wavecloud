@@ -1,5 +1,5 @@
 // Transition effects for the visual DJ: what happens for a moment after a cut (the change of a clip, the join of two parts of a clip), in
-// a neon / cyberpunk look with a sensual tone: a scan line that draws the picture in from black, venetian blinds opening, a glitch with a
+// a neon / cyberpunk look with a sensual tone: a scan line that draws the picture in from black, a glitch with a
 // red / cyan split, a heartbeat that zooms in with a red vignette, a flash of pink, pixels that sharpen, a worn video tape. They are drawn over
 // the finished picture of the backdrop canvas (no filters of the canvas, which Safari does not have: only drawing, compositing and copies).
 // The choice of effect and the timing are plain functions (tools/test-clipfx.mjs); the drawing needs a canvas.
@@ -14,7 +14,6 @@ const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${clamp(a)})`;
 /** all the effects, with how much each suits a calm (slow, languid) or a hard (fast, busy) clip */
 export const EFFECTS = {
   scan: { calm: 3, hard: 1 },          // a line of light draws the picture in from black
-  blinds: { calm: 3, hard: 0.5 },      // venetian blinds open
   pulse: { calm: 3, hard: 1 },         // a heartbeat: a push in with a red vignette
   flash: { calm: 1, hard: 2 },         // a flash of pink
   split: { calm: 1, hard: 2 },         // red and cyan pull apart and come together
@@ -76,14 +75,6 @@ const EFFECT_DRAW = {
     gr.addColorStop(0, rgba(PINK, 0)); gr.addColorStop(0.8, rgba(PINK, 0.55 * k)); gr.addColorStop(1, rgba(PINK, 0));
     g.save(); g.globalCompositeOperation = 'lighter'; g.fillStyle = gr; g.fillRect(0, y - band, W, band * 1.4);
     g.fillStyle = rgba([255, 200, 235], 0.9 * (1 - p)); g.fillRect(0, y - 1, W, Math.max(2, H / 450)); g.restore();
-  },
-  blinds(g, W, H, p, k) {                                               // neon shutters: thin slats that fade and slide open one after the other, with a glowing edge (not black bars)
-    const n = 16, sh = H / n;
-    for (let i = 0; i < n; i++) {
-      const e = ease(p * 1.7 - (i / n) * 0.7), open = sh * e;
-      g.fillStyle = `rgba(12,0,34,${(0.78 * (1 - e)).toFixed(3)})`; g.fillRect(0, i * sh + open, W, sh - open);
-      g.save(); g.globalCompositeOperation = 'lighter'; g.fillStyle = rgba(i % 2 ? CYAN : PINK, 0.5 * k * (1 - e)); g.fillRect(0, i * sh + open, W, Math.max(1, H / 500)); g.restore();
-    }
   },
   pulse(g, W, H, p, k) {
     const z = 1 + 0.08 * k * (1 - p) * (1 - p), src = copyOf(g, 0);
@@ -167,4 +158,39 @@ export function floatFilter(kind, p, level = 1) {
   if (kind === 'split' || kind === 'glitch' || kind === 'vhs') { const d = Math.round(14 * k); return `drop-shadow(${d}px 0 0 rgba(255,23,68,.8)) drop-shadow(${-d}px 0 0 rgba(0,229,255,.8))`; }
   if (kind === 'mosaic') return `contrast(${(1 + 0.6 * k).toFixed(2)}) saturate(${(1 + 1.2 * k).toFixed(2)})`;
   return `hue-rotate(${Math.round(40 * k)}deg) saturate(${(1 + 0.8 * k).toFixed(2)})`;
+}
+
+// ---------- reeded glass: the picture seen through fluted glass, with the flutes lying (horizontal strips)
+/** how each strip of the glass bends what is behind it: a shift of the picture up or down (in strip heights) and a little sideways (-1..1). The same for the same strip and time; a slow drift.
+ *  @param strength 0..1 (0.5 is very subtle) */
+export function reededStrips(n, t = 0, strength = 0.5) {
+  const out = [], s = clamp(strength);
+  for (let i = 0; i < n; i++) {
+    const r = rnd(i * 3.7) * 2 - 1;
+    out.push({ shift: s * 0.5 * (0.6 * Math.sin(i * 0.37 + t * 0.3) + 0.4 * r), dx: s * 0.2 * (0.6 * Math.sin(i * 1.7 - t * 0.5) + 0.4 * r) });
+  }
+  return out;
+}
+/** The number of strips and how much each one magnifies, for a canvas of this height. */
+export const reededLook = (H, light = false, strength = 0.5) => ({ n: clamp(Math.round(H / (light ? 16 : 11)), 40, 110), mag: 1 - 0.3 * clamp(strength) });
+
+const LENS = [[0.3, 0.38], [0.4, 0.24], [0.3, 0.38]];                      // [share of the strip, share of the piece of the picture]
+
+/** Draws picture `c` (cover-fitted into x0, y0, w, h of the canvas of `g`, which is W x H) in strips: each strip shows a slightly magnified, shifted piece of the picture, with a faint lighter edge, like reeded glass.
+ *  @param t seconds (for the slow drift)  @param strength 0..1  @param lookH the height of the full-size canvas when this one is a smaller copy (the number of strips follows it) */
+export function drawReeded(g, c, W, H, x0, y0, w, h, { t = 0, strength = 0.5, light = false, lookH = H } = {}) {
+  const cw = c.videoWidth || c.width, ch = c.videoHeight || c.height;
+  if (!cw || !ch) return;
+  const { n, mag } = reededLook(lookH, light, strength), st = reededStrips(n, t, strength), k = w / cw;
+  for (let i = 0; i < n; i++) {
+    const d0 = Math.round((i * H) / n), d1 = Math.round(((i + 1) * H) / n), dh = d1 - d0;
+    if (dh <= 0) continue;
+    const sh0 = dh / k, sh = sh0 * mag, mid = (d0 - y0) / k + sh0 / 2 + st[i].shift * sh0;                  // the piece of the picture this strip shows
+    let sy = mid - sh / 2; sy = Math.max(0, Math.min(ch - sh, sy));
+    const sw = cw * 0.96, sx = cw * 0.02 + st[i].dx * cw * 0.02;
+    let dy = d0, sy0 = sy;                                                                                    // each flute is a little lens: the middle is magnified, the edges squeezed, one smooth bend
+    for (const [fd, fs] of light || dh < 7 ? [[1, 1]] : LENS) { const hd = dh * fd, hs = sh * fs; g.drawImage(c, sx, sy0, sw, hs, x0, dy, w, hd + 0.5); dy += hd; sy0 += hs; }
+  }
+  g.fillStyle = 'rgba(255,255,255,.022)';                                                                      // the edge of each flute catches a little light
+  for (let i = 1; i < n; i++) g.fillRect(0, Math.round((i * H) / n), W, Math.max(1, Math.round(H / 700)));
 }

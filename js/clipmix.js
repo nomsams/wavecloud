@@ -66,8 +66,17 @@ export function sectionFit(c, kind, energy = 0.5) {
   const cuts = clamp(((c.style?.cuts?.length || 0) / Math.max(1, (c.duration || 10000) / 1000)) / 1.2), reveal = clamp(c.style?.reveal ?? 0);
   if (kind === 'drop') return 0.6 * paceFit(c.pace ?? 0.4, 0.95) + 0.4 * cuts;
   if (kind === 'build') return 0.55 * paceFit(c.pace ?? 0.4, 0.6) + 0.3 * reveal + 0.15 * cuts;
-  if (kind === 'break') return paceFit(c.pace ?? 0.4, 0.1);
+  if (kind === 'break') return 0.7 * paceFit(c.pace ?? 0.4, 0.1) + 0.3 * clamp((c.duration || 10000) / 20000);                  // a breakdown wants calm, and long ones
   return paceFit(c.pace ?? 0.4, energy);
+}
+/** A calm part of the song: a breakdown, or flow while the song is quiet. There clips are played slower (half speed) and stay on longer. */
+export const calmPart = (section, energy = 0.5) => section?.kind === 'break' || (section?.kind === 'flow' && energy < 0.3);
+/** Whether a clip plays at half speed here. Off: never; all: always; otherwise the clips marked in the lab, and in a calm part also slow clips (pace under 0.55: 3 in 4 in a breakdown, 2 in 5 in quiet flow) */
+export function slowChoice(seed, clip, calm, pref = 'marked', brk = false) {
+  if (pref === 'off') return false;
+  if (pref === 'all') return true;
+  if (clip?.slow === true) return true;
+  return !!calm && (clip?.pace ?? 0.4) < 0.55 && rnd(seed + 5.3) < (brk ? 0.75 : 0.4);
 }
 /** Whether a clip is shown as it is, backwards ('reverse') or mirrored ('mirror'). Mostly as it is: the first clip of a source video never, and over a source video at most a third of the
  *  bars so far are fillers like these (about one clip in 7 overall). A reversed clip comes more in build-ups and breakdowns (tension), a mirrored one in drops.

@@ -2,6 +2,14 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.44.0', date: '2026-12-19', title: 'Reeded glass, no blinds, slower calm parts',
+    items: [
+      'The clip backdrop is now seen through fluted glass with horizontal flutes (many thin strips), very subtle: it softens the rough pictures and gives a little mystery. On by default, can be turned off.',
+      'The blinds effect at clip changes is gone.',
+      'Calm parts of a song (breakdowns, quiet flow): more slow motion, longer stays, and slow, long clips are preferred.',
+    ],
+  },
+  {
     v: '3.43.0', date: '2026-12-19', title: 'Hero: tap it to play (Easy or Hard)',
     items: [
       'Tap the Hero highway and a game starts: tap the lane when a note reaches the hit line. Easy has few strong notes and forgives wrong taps; Hard has every note, a tight window and a combo that breaks. A bar shows the score, combo and accuracy, and ✕ stops it.',
