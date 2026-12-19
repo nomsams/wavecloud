@@ -182,6 +182,15 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
   is kept in this browser only and can be recoloured to the theme, skin tones excepted (`js/dancesheet.js`). A picture of 3 × 2 poses
   on a plain background (for example from an image generator) works too: the background is cut away, the poses are lined up on their
   feet and she changes pose on every beat.
+- **GIFs on the beat** (*GIF* button at the top of Disco mode, `js/gifdancer.js`): your own GIFs dance to the song like the ones under an Instagram comment. Add GIFs, a folder of them,
+  or drop them on the picture; they are kept in this browser only. A GIF is not played at its own speed: every screen refresh asks the beat grid (`gridAt`, so warp points and tempo changes count)
+  where the music is and `js/giftime.js` answers with the frame. *Hits* are the frames that land on a beat: as many as the loop has beats, spread evenly, turned to where the GIF moves most
+  (mean frame difference on a 24 × 24 grey picture) and nudged a frame towards the strongest movement. One loop is 1/2, 1, 2, 4, 8 or 16 beats: *Auto* takes the power of two closest to the GIF's
+  length in beats at the song's tempo and keeps it until the tempo moves by 6 %. Between two hits the time runs through the GIF's own frame delays (a frame held long stays held long);
+  *Feel* is as drawn, lingering on the hits (smoothstep) or snapping through them (its inverse). No frame delays are written, so nothing is rounded to hundredths of a second.
+  *Switch* moves to the next GIF every 8 / 16 / 32 bars, *Hits land* shifts by a fraction of a beat, *Timing* is the same one as the dancer's. GIFs are read by `js/gifdecode.js`
+  (own decoder, works without WebCodecs), kept at most 320 px and 160 frames (a longer GIF loses every other frame, its timing is kept). `node tools/test-gifbeat.mjs` checks the timing and the decoder,
+  `node tools/try-gifs.mjs <folder>` decodes a folder of GIFs and prints the loop and hits chosen for each.
 - **Full screen** (the button beside the view tabs, or `F`, `js/immersive.js`): the controls fade away after 3 seconds and the first tap only
   brings them back. Disco and Spectrogram also fade into it after 10 seconds without a touch while a song plays (*Settings → Full screen
   when idle*). On iPhone, which has no browser full screen, the page does it alone.

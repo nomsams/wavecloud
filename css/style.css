@@ -331,6 +331,15 @@ body.is-playing .bass-btn.on .ic { animation: thump .45s ease-in-out infinite al
 .dancer canvas { position: absolute; display: block; filter: drop-shadow(0 0 10px var(--accent-glow)); }       /* sized by js/dancer.js: wider and taller than her box */
 .dancer .grip { position: absolute; left: 22%; right: 22%; top: 6%; height: calc(var(--feet, 200px) * .94); pointer-events: auto; touch-action: none; cursor: grab; }
 .dancer .grip:active { cursor: grabbing; }
+/* GIFs that dance on the beat (js/gifdancer.js) */
+.gifdancer { position: absolute; left: 0; top: 0; z-index: 2; touch-action: none; cursor: grab; will-change: transform; }
+.gifdancer canvas { filter: drop-shadow(0 4px 14px rgba(0, 0, 0, .55)) drop-shadow(0 0 12px var(--accent-glow)); }       /* follows the picture, so a cut-out GIF gets no box */
+.gifdancer.solid { border-radius: 16px; }
+.gifdancer.solid canvas { border-radius: 16px; }
+.gifdancer:active { cursor: grabbing; }
+.gifdancer canvas { display: block; width: 100%; height: 100%; }
+.gifdancer[hidden], .gifdancer-empty[hidden] { display: none !important; }
+.gifdancer-empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 12px; text-align: center; color: rgba(255, 255, 255, .8); font-size: 12px; font-weight: 700; border: 2px dashed rgba(255, 255, 255, .35); border-radius: 16px; background: rgba(0, 0, 0, .35); }
 .dancer-panel { pointer-events: auto; width: min(300px, calc(100vw - 32px)); max-height: 48vh; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid rgba(255, 255, 255, .2); border-radius: 14px; background: rgba(10, 10, 12, .92); color: #fff; font-size: 12px; font-weight: 600; }
 .dancer-panel label { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .dancer-panel select, .dancer-panel input[type=number], .dancer-panel input[type=range] { width: 160px; accent-color: var(--accent); }
@@ -375,7 +384,7 @@ body.is-playing .bass-btn.on .ic { animation: thump .45s ease-in-out infinite al
 .sheet.immersive .sheet-queue { opacity: 0; pointer-events: none; }
 .sheet-queue { transition: opacity .7s ease; }
 .sheet.immersive :is(.sheet-head, .sheet-add, .grab, .disco-top), .sheet.immersive .sheet-main > * { opacity: 0; }
-.sheet.immersive :is(.sheet-add, .sheet-head *, .disco-top *, .sheet-main *, .dancer .grip) { pointer-events: none !important; }
+.sheet.immersive :is(.sheet-add, .sheet-head *, .disco-top *, .sheet-main *, .dancer .grip, .gifdancer) { pointer-events: none !important; }
 .sheet.immersive:not(.disco) .s-wave { position: fixed; z-index: 2; left: 0; right: 0; top: 12%; width: 100%; height: 76%; margin: 0; opacity: 1; animation: art-in .7s ease; -webkit-mask-image: linear-gradient(transparent, #000 22%, #000 78%, transparent); mask-image: linear-gradient(transparent, #000 22%, #000 78%, transparent); }
 .sheet.immersive:not(.disco) .s-axis { display: none; }
 /* one artwork fades into the next */
