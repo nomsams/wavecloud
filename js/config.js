@@ -6,6 +6,9 @@ export const CONFIG = {
   // Folder holding your music + the generated index.json. Can also be an absolute URL
   // (e.g. 'https://other-user.github.io/music/songs/') to stream from another repo.
   songsDir: 'songs/',
+
+  // Folder of GIFs that dance on the beat (Disco mode, js/gifdancer.js) with its list gifs/index.json, written by: node tools/build-gifs.mjs
+  gifsDir: 'gifs/',
   manifest: 'index.json',            // relative to songsDir
 
   // Fallback when index.json is missing: list the repo through the GitHub API.

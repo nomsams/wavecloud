@@ -3,7 +3,8 @@
 // the beats and it follows every tempo change. How the frame is picked is in js/giftime.js, how a GIF is read in js/gifdecode.js.
 import { Prefs } from './store.js';
 import { gridAt } from './gridmap.js';
-import { clamp, toast } from './util.js';
+import { clamp, toast, fmtBytes } from './util.js';
+import { CONFIG } from './config.js';
 import { decodeGif } from './gifdecode.js';
 import { FEELS, LOOP_CHOICES, cumulative, motionOf, pickLoopBeats, suggestMarks, frameAt, phaseAt } from './giftime.js';
 
@@ -77,7 +78,7 @@ export class GifDancer {
   constructor({ stage, player, onChange }) {
     this.stage = stage; this.player = player; this.onChange = onChange;
     this.sheetEl = stage.sheetEl;
-    this.items = []; this.ready = false;
+    this.builtin = []; this.mine = []; this.ready = false;      // builtin: the GIFs that come with the site (gifs/index.json); mine: the ones you added
     this.cache = new Map();           // id -> decoded GIF, or the promise of it
     this.loop = null;                 // { P, beats }: the loop length picked for this tempo (kept until the tempo moves by 6 %)
     this.shownFrame = -1; this.shownId = null; this.lastBox = '';
@@ -86,8 +87,29 @@ export class GifDancer {
     this.build();
     this.button.addEventListener('click', () => this.setOn(!this.on));
     this.gear.addEventListener('click', () => { this.panel.hidden = !this.panel.hidden; });
-    listAll().then((all) => { this.items = all.sort((a, b) => a.added - b.added); this.ready = true; this.fillPanel(); this.onChange(); }).catch(() => { this.ready = true; });
+    listAll().then((all) => { this.mine = all.sort((a, b) => a.added - b.added); this.ready = true; this.fillPanel(); this.onChange(); }).catch(() => { this.ready = true; });
+    this.loadBuiltin();
     this.sync();
+  }
+
+  /** every GIF there is: the ones that come with the site first, then yours */
+  get items() { return [...this.builtin, ...this.mine]; }
+  /** gifs/index.json lists the GIFs that ship with the site; each is only fetched when it is about to dance */
+  async loadBuiltin() {
+    try {
+      const dir = new URL(CONFIG.gifsDir, document.baseURI), res = await fetch(new URL('index.json', dir), { cache: 'no-cache' });
+      if (!res.ok) return;
+      const list = (await res.json()).gifs || [];
+      this.builtin = list.filter((g) => g && /^[\w.-]+\.gif$/i.test(g.file)).map((g) => ({ id: 'b:' + g.file, name: g.name || g.file, url: new URL(g.file, dir).href, bytes: g.bytes || 0, builtin: true }));
+      this.fillPanel(); this.onChange();
+    } catch { /* no list: only your own GIFs */ }
+  }
+  loopOf(item) { return item.builtin ? (Prefs.get('gifLoops') || {})[item.id] || null : item.loop; }
+  setLoopOf(item, v) {
+    if (!item.builtin) { item.loop = v; putOne(item).catch(() => {}); return; }
+    const m = { ...(Prefs.get('gifLoops') || {}) };
+    if (v) m[item.id] = v; else delete m[item.id];
+    Prefs.set('gifLoops', m);
   }
 
   get on() { return Prefs.get('gif') === true; }
@@ -161,14 +183,14 @@ export class GifDancer {
       if (k === 'cur') { Prefs.set('gifCur', v); this.loop = null; }
       else if (k === 'switch') Prefs.set('gifSwitch', Number(v));
       else if (k === 'feel') Prefs.set('gifFeel', v);
-      else if (k === 'loop') { const it = this.items.find((i) => i.id === this.shownId); if (it) { it.loop = v === 'auto' ? null : Number(v); putOne(it).catch(() => {}); this.loop = null; } }
+      else if (k === 'loop') { const it = this.items.find((i) => i.id === this.shownId); if (it) { this.setLoopOf(it, v === 'auto' ? null : Number(v)); this.loop = null; } }
       this.fillPanel(); this.onChange();
     });
     panel.addEventListener('click', (e) => {
       const a = e.target.dataset.act;
       if (a === 'pick') q('files').click();
       if (a === 'folder') q('dir').click();
-      if (a === 'remove') this.remove(this.items.find((i) => i.id === this.shownId));
+      if (a === 'remove') this.remove(this.mine.find((i) => i.id === this.shownId));
       if (a === 'home') { Prefs.set('gifPos', null); Prefs.set('gifSize', 1); this.fillPanel(); this.onChange(); }
     });
 
@@ -205,8 +227,8 @@ export class GifDancer {
     q('bounce').checked = Prefs.get('gifBounce') !== false;
     const shown = this.items.find((i) => i.id === this.shownId) || cur;
     options(q('loop'), [['auto', 'Auto (fits the tempo)'], ...LOOP_CHOICES.map((c) => [String(c), c < 1 ? 'half a beat' : c === 1 ? '1 beat' : `${c} beats`])]);
-    q('loop').value = shown?.loop ? String(shown.loop) : 'auto';
-    this.panel.querySelector('[data-act=remove]').hidden = !this.items.length;
+    q('loop').value = shown && this.loopOf(shown) ? String(this.loopOf(shown)) : 'auto';
+    this.panel.querySelector('[data-act=remove]').hidden = !shown || !!shown.builtin;               // the GIFs that come with the site stay
     this.panel.querySelector('.dancer-acts').hidden = false;
   }
 
@@ -216,12 +238,12 @@ export class GifDancer {
     if (!gifs.length) { toast('Pick GIF files'); return; }
     let added = 0, bad = 0;
     for (const f of gifs) {
-      if (this.items.some((i) => i.name === f.name && i.blob.size === f.size)) continue;
+      if (this.items.some((i) => i.name === f.name && i.blob?.size === f.size)) continue;
       try {
         const rec = { id: (crypto.randomUUID?.() || `${Date.now()}${Math.random()}`), name: f.name, blob: f, loop: null, added: Date.now() + added };
         const probe = await readGif(f);                                  // is it a GIF this can read? (the same work is kept for playing it)
         this.cache.set(rec.id, probe); this.trim();
-        this.items.push(rec); added++;
+        this.mine.push(rec); added++;
         await putOne(rec).catch(() => toast('It could not be saved: it is gone after a reload'));
         if (!Prefs.get('gifCur') || !this.items.some((i) => i.id === Prefs.get('gifCur'))) Prefs.set('gifCur', rec.id);
       } catch { bad++; }
@@ -232,7 +254,7 @@ export class GifDancer {
   }
   async remove(item) {
     if (!item) return;
-    this.items = this.items.filter((i) => i !== item); this.cache.delete(item.id);
+    this.mine = this.mine.filter((i) => i !== item); this.cache.delete(item.id);
     await delOne(item.id).catch(() => {});
     if (Prefs.get('gifCur') === item.id) Prefs.set('gifCur', this.items[0]?.id || '');
     this.shownId = null; this.shownFrame = -1; this.fillPanel(); this.onChange();
@@ -243,7 +265,8 @@ export class GifDancer {
     const hit = this.cache.get(item.id);
     if (hit && !(hit instanceof Promise)) { this.cache.delete(item.id); this.cache.set(item.id, hit); return hit; }   // most recently used last
     if (!hit) {
-      const p = readGif(item.blob).then((g) => { this.cache.set(item.id, g); this.trim(); this.onChange(); }).catch(() => { this.cache.delete(item.id); toast(`${item.name} could not be read`); });
+      if (item.builtin && item.bytes > 3 * 1048576) toast(`Loading ${item.name} (${fmtBytes(item.bytes)})…`, 2500);
+      const p = (item.blob ? readGif(item.blob) : fetch(item.url).then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(readGif)).then((g) => { this.cache.set(item.id, g); this.trim(); this.onChange(); }).catch(() => { this.cache.delete(item.id); toast(`${item.name} could not be read`); });
       this.cache.set(item.id, p);
     }
     return null;
@@ -261,7 +284,7 @@ export class GifDancer {
   }
   /** beats per loop for this GIF: yours, or the one that suits the tempo (and stays put while the tempo only wobbles) */
   loopFor(item, gif, P) {
-    if (item.loop) return item.loop;
+    if (this.loopOf(item)) return this.loopOf(item);
     const l = this.loop;
     if (l && l.id === item.id && Math.abs(P / l.P - 1) < 0.06) return l.beats;
     const beats = pickLoopBeats(gif.totalMs, P);
@@ -276,7 +299,7 @@ export class GifDancer {
     const gif = item ? this.get(item) : null;
     if (item && !gif) this.get(item);
     this.empty.hidden = !!item;
-    if (item && at && this.items.length > 1 && Number(Prefs.get('gifSwitch'))) {      // the next one is read before its turn comes
+    if (item && at && this.items.length > 1 && Number(Prefs.get('gifSwitch')) && !Prefs.get('saveData')) {      // the next one is read before its turn comes
       const next = this.current(at.b + 8); if (next && next !== item) this.get(next);
     }
     // where and how big

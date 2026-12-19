@@ -191,6 +191,8 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
   *Switch* moves to the next GIF every 8 / 16 / 32 bars, *Hits land* shifts by a fraction of a beat, *Timing* is the same one as the dancer's. GIFs are read by `js/gifdecode.js`
   (own decoder, works without WebCodecs), kept at most 320 px and 160 frames (a longer GIF loses every other frame, its timing is kept). `node tools/test-gifbeat.mjs` checks the timing and the decoder,
   `node tools/try-gifs.mjs <folder>` decodes a folder of GIFs and prints the loop and hits chosen for each.
+  **GIFs that come with the site** live in `gifs/`; `node tools/build-gifs.mjs` writes `gifs/index.json` (name, size, frames of each) and the page lists them before yours. A GIF is fetched only when it is about to
+  dance (the next one is read ahead, not on Data saver). Use plain letters, digits and dashes in the file names. They are about 76 MB together, so keep an eye on the size when adding more.
 - **Swipe to change song**: a sideways swipe on the full player (not on the waveform, seek bar, queue, dancers or the DJ page) or on the mini bar goes to the next song (left) or the previous one (right); it takes 100 px or a quick flick (`swipeSong` in `js/app.js`).
   The settings panels of Disco mode close on a tap outside them (`closePanelsOnOutsideTap` in `js/stage.js`); the tap is used up by closing, and a drag does not count.
 - **Full screen** (the button beside the view tabs, or `F`, `js/immersive.js`): the controls fade away after 3 seconds and the first tap only
