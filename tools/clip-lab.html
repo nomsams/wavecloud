@@ -47,7 +47,7 @@
   #tl { display: flex; flex-direction: column; gap: 3px; }
   #tlbar { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; } #tlbar .sp { flex: 1; }
   canvas { display: block; width: 100%; border-radius: 7px; background: var(--card); touch-action: none; }
-  #line { height: 176px; cursor: crosshair; touch-action: none; } #map { height: 16px; cursor: pointer; }
+  #line { height: 214px; cursor: crosshair; touch-action: none; } #map { height: 16px; cursor: pointer; }
   .legend span { margin-right: 9px; } .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 3px; vertical-align: -1px; }
   dialog { background: var(--card); color: var(--txt); border: 1px solid var(--line); border-radius: 12px; max-width: min(900px, 92vw); max-height: 86vh; overflow: auto; }
   dialog::backdrop { background: rgba(0,0,0,.6); }
@@ -70,7 +70,7 @@
   <button id="toggle" title="Hide or show the clip list (\)">☰</button>
   <h1 id="title">Clip lab</h1><span class="stat" id="dir"></span>
   <span class="sp"></span><span id="msg"></span>
-  <button id="mapBtn" title="All clips as dots: the closer, the more alike (G)">Map</button><button id="matrix">Which clips follow which</button><button id="save" class="go">Save</button>
+  <button id="mapBtn" title="All clips as dots: the closer, the more alike (G)">Map</button><button id="matrix">Which clips follow which</button><button id="undo" title="Undo (Ctrl+Z)" disabled>↶ Undo</button><button id="redo" title="Redo (Ctrl+Y or Ctrl+Shift+Z)" disabled>↷ Redo</button><button id="save" class="go">Save</button>
 </header>
 <div id="wrap">
 <aside>
@@ -132,12 +132,12 @@
   </section>
   <section id="tl">
     <div id="tlbar">
-      <button id="zin" title="Zoom in (+ or wheel)">＋</button><button id="zout" title="Zoom out (−)">－</button><button id="zfit" title="Whole clip (F)">Fit</button><button id="zloop" title="Zoom to the loop (L)">Loop</button>
+      <button id="zin" title="Zoom in (+ or wheel)">＋</button><button id="zout" title="Zoom out (−)">－</button><button id="zfit" title="Whole clip (F)">Fit</button><button id="zloop" title="Zoom to the loop (L)">Loop</button><button id="zframes" title="Zoom in to single frames around the picture on screen (Z)">Frames</button>
       <label><input id="follow" type="checkbox" checked> follow</label>
       <span class="stat" id="zinfo"></span><span class="sp"></span>
       <span class="legend stat"><span><i style="background:#4aa8ff"></i>picture hits</span><span><i style="background:#6c6"></i>sound beats</span><span><i style="background:#fc9"></i>hits</span><span><i style="background:#ff3b3b"></i>loop</span><span><i style="background:#b6f"></i>taps</span><span><i style="background:#ffaa3c"></i>change between pictures</span><span><i style="background:#f6c"></i>cuts</span></span>
     </div>
-    <canvas id="line" title="Top strips: TAPS and CUTS (click: add, hold: move, right-click: remove). Click below: move. Wheel: zoom. Shift+wheel or drag the strip below: scroll. Drag a red end: loop in/out. Alt+click: grid start here"></canvas>
+    <canvas id="line" title="Time bar on top: click = go there, drag = make a loop, drag the loop = move it, right-click = remove it. Strips below: TAPS and CUTS (click: add, hold: move, right-click: remove). Zoom in far: single frames. Click below: move. Wheel: zoom. Shift+wheel or drag the strip below: scroll. Drag a red end: loop in/out. Alt+click: grid start here"></canvas>
     <canvas id="map" title="The whole clip: drag to scroll"></canvas>
   </section>
 </main>
@@ -174,6 +174,27 @@ async function save(quiet) {
     if (!r.ok) throw new Error(r.status); if (!quiet) msg('Saved');
   } catch { msg('Not saved to the server (is it running?): kept in this browser'); }
 }
+
+// ---- undo and redo: one history per clip, kept while the page is open
+const hists = new Map(); let histLock = false;
+const hist = () => { if (!hists.has(cur)) hists.set(cur, { undo: [], redo: [] }); return hists.get(cur); };
+function snapNow() {
+  const c = rec(); return JSON.stringify({ rhythms: c.rhythms, active: c.active, cutMode: c.cutMode, hold: c.hold, content: c.content, checked: c.checked, edited: c.edited, cuts: c.picture.cuts, cutsIgnored: c.picture.cutsIgnored, cutX: c.picture.cutX, cutIso: c.picture.cutIso, taps });
+}
+function updateHist() { const h = cur && rec() ? hist() : { undo: [], redo: [] }; $('undo').disabled = !h.undo.length; $('redo').disabled = !h.redo.length; }
+function checkpoint() {
+  if (!cur || !rec() || histLock) return; const h = hist(), s = snapNow();
+  if (h.undo.at(-1) !== s) { h.undo.push(s); if (h.undo.length > 200) h.undo.shift(); } h.redo.length = 0; updateHist();
+}
+function restore(s) {
+  const o = JSON.parse(s), c = rec(); c.rhythms = o.rhythms; c.active = o.active;
+  for (const k of ['cutMode', 'hold', 'content', 'checked', 'edited']) { if (o[k] === undefined) delete c[k]; else c[k] = o[k]; }
+  for (const [k, v] of [['cuts', o.cuts], ['cutsIgnored', o.cutsIgnored], ['cutX', o.cutX], ['cutIso', o.cutIso]]) { if (v === undefined) delete c.picture[k]; else c.picture[k] = v; }
+  c.edited = true; taps = o.taps || []; remember(); show(); paintList();
+}
+function undo() { if (!cur || !rec()) return; const h = hist(); if (!h.undo.length) return; h.redo.push(snapNow()); restore(h.undo.pop()); updateHist(); msg('Undone'); }
+function redo() { if (!cur || !rec()) return; const h = hist(); if (!h.redo.length) return; h.undo.push(snapNow()); restore(h.redo.pop()); updateHist(); msg('Redone'); }
+$('undo').onclick = undo; $('redo').onclick = redo;
 
 // ---- the list
 function paintList() {
@@ -246,7 +267,7 @@ function show() {
   $('facts1').textContent = `${c.rhythms.length} · ${r ? r.source : ''}`;
   $('facts').innerHTML = `${(c.duration / 1000).toFixed(1)} s · ${c.w}×${c.h} · pace ${f(c.pace)} · loops on itself ${Math.round(loopScore(c) * 100)} %<br>hue ${f(c.look.hue)} sat ${f(c.look.sat)} bright ${f(c.look.val)} contrast ${f(c.look.contrast)}<br>reveal ${f(c.style.reveal)} · scratch ${f(c.style.scratch)} · cuts ${c.style.cuts.length} · black ${Math.round(c.style.blackFraction * 100)} %<br>sound: ${c.sound.music ? 'music, ' + c.sound.beats.length + ' beats' + (c.sound.grid ? ' (' + Math.round(bpmOf(c.sound.grid.period)) + ' BPM)' : '') : c.sound.has ? 'no clear beat' : 'none'} · picture grid: ${c.picture.grid ? Math.round(bpmOf(c.picture.grid.period)) + ' BPM' : 'none'}<br>${partsText(c, r)}`;
   $('checked').classList.toggle('on', !!c.checked); $('chk').textContent = `${Object.values(db.clips).filter((x) => x.checked).length} / ${files.length} checked`;
-  $('cutMode').value = c.cutMode || 'beat'; $('cutX').value = c.picture.cutX ?? 25; $('cutIso').checked = c.picture.cutIso !== false; previewCuts();
+  updateHist(); $('cutMode').value = c.cutMode || 'beat'; $('cutX').value = c.picture.cutX ?? 25; $('cutIso').checked = c.picture.cutIso !== false; previewCuts();
   $('tapinfo').textContent = taps.length ? `${taps.length} taps` : ''; draw();
 }
 function partsOf(c, r) { return r ? partsFor(c.picture.cuts || [], r, c.cutMode).parts : null; }
@@ -258,15 +279,28 @@ function partsText(c, r) {
   const head = `${cuts.length} cuts, ${on} on the beat · `, hint = !own && cuts.length - on >= 2 ? ' · many cuts are off the beat: try "their own cut grid" in Cuts' : '';
   return head + trim + (k === 1 ? `one part${own ? '' : ' (only cuts on the beat count)'}` : `${k} parts (${p.segments.map((s) => +s.beats.toFixed(1)).join(' + ')} beats) → ${f.orders} orders, ${t} before an order repeats ${f.enough ? '✓' : '(under ' + NOVELTY_SEC + ' s)'}`) + hint;
 }
-function set(next, edited = true) { const c = rec(); c.rhythms[c.active] = { ...R(), ...next, label: next.label ?? R().label }; if (edited) c.edited = true; remember(); show(); paintList(); }
+function set(next, edited = true) { checkpoint(); const c = rec(); c.rhythms[c.active] = { ...R(), ...next, label: next.label ?? R().label }; if (edited) c.edited = true; remember(); show(); paintList(); }
 
 // ---- the timeline: zoom and scroll
 const span = () => view.b - view.a;
 const xOf = (ms) => ((ms - view.a) / span()) * line.width;
 function fitView() { view = { a: 0, b: dur() }; draw(); }
-function zoomTo(a, b) { const d = dur(); const w = clamp(b - a, Math.min(300, d), d); a = clamp(a, 0, d - w); view = { a, b: a + w }; draw(); }
-function zoomAt(factor, ms) { const w = clamp(span() * factor, Math.min(300, dur()), dur()), k = (ms - view.a) / span(); zoomTo(ms - k * w, ms - k * w + w); }
+const fdCache = new Map();
+function frameDur(c) {
+  if (!c) return 1000 / 30; if (fdCache.has(c.file)) return fdCache.get(c.file);
+  const t = c.picture.times || [], d = []; for (let i = 1; i < Math.min(t.length, 300); i++) d.push(t[i] - t[i - 1]); d.sort((a, b) => a - b);
+  const m = d.length ? d[d.length >> 1] : 1000 / 30, v = clamp(m, 16, 50); fdCache.set(c.file, v); return v;
+}
+const frameT0 = () => rec()?.picture.t0 || 0;
+const frameStart = (ms) => { const fd = frameDur(rec()), t0 = frameT0(); return Math.round(t0 + Math.floor((ms - t0) / fd) * fd); };
+const frameMid = (ms) => { const fd = frameDur(rec()), t0 = frameT0(); return t0 + (Math.floor((ms - t0) / fd) + 0.5) * fd; };
+const filmOn = () => !!rec() && (frameDur(rec()) / span()) * line.clientWidth >= 26;
+const minSpan = () => Math.min(frameDur(rec()) * 4, dur());
+const seekMs = (ms) => { vid.currentTime = (filmOn() ? frameMid(ms) : ms) / 1000; };
+function zoomTo(a, b) { const d = dur(); const w = clamp(b - a, minSpan(), d); a = clamp(a, 0, d - w); view = { a, b: a + w }; draw(); }
+function zoomAt(factor, ms) { const w = clamp(span() * factor, minSpan(), dur()), k = (ms - view.a) / span(); zoomTo(ms - k * w, ms - k * w + w); }
 $('zin').onclick = () => zoomAt(0.5, vid.currentTime * 1000); $('zout').onclick = () => zoomAt(2, vid.currentTime * 1000); $('zfit').onclick = fitView;
+$('zframes').onclick = () => { const t = vid.currentTime * 1000, w = frameDur(rec()) * 14; zoomTo(t - w / 2, t + w / 2); };
 $('zloop').onclick = () => { const r = R(); if (r) { const pad = (r.out - r.in) * 0.05; zoomTo(r.in - pad, r.out + pad); } };
 function ruler(H) {
   const steps = [5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 30000], px = line.width / span(), want = (90 * devicePixelRatio) / px;
@@ -286,20 +320,67 @@ function pill(x, y, h, fill, hot) {
   const w = 14 * devicePixelRatio; g.fillStyle = fill; g.beginPath(); if (g.roundRect) g.roundRect(x - w / 2, y, w, h, w * 0.35); else g.rect(x - w / 2, y, w, h); g.fill();
   if (hot) { g.strokeStyle = '#fff'; g.lineWidth = 2 * devicePixelRatio; g.stroke(); }
 }
-function drawLanes(c, LANE, H) {
+function barBase(B) { g.fillStyle = 'rgba(18,20,28,.95)'; g.fillRect(0, 0, line.width, B); g.fillStyle = 'rgba(255,255,255,.14)'; g.fillRect(0, B - 1, line.width, 1); }
+function drawBarLoop(B, H) {
   const W = line.width, dpr = devicePixelRatio;
-  g.fillStyle = 'rgba(255,255,255,.05)'; g.fillRect(0, 0, W, LANE * 2); g.fillStyle = 'rgba(255,255,255,.09)'; g.fillRect(0, LANE, W, 1); g.fillRect(0, LANE * 2, W, 1);
-  g.font = `${9 * dpr}px system-ui`; g.fillStyle = '#7d7d8a'; g.fillText('TAPS · click: add · hold: move · right-click: remove', 6 * dpr, LANE * 0.66); g.fillText('CUTS · click: add · hold: move · right-click: remove', 6 * dpr, LANE * 1.66);
+  if (!pl) { g.font = `${9 * dpr}px system-ui`; g.fillStyle = '#6d6d7a'; g.textAlign = 'right'; g.fillText('click: go there · drag: loop · right-click: remove', W - 6 * dpr, B * 0.7); g.textAlign = 'left'; return; }
+  const xa = xOf(pl.a), xb = xOf(pl.b);
+  g.fillStyle = 'rgba(60,210,190,.12)'; g.fillRect(xa, B, xb - xa, H - B);
+  g.fillStyle = 'rgba(60,210,190,.9)'; g.fillRect(xa, 0, xb - xa, B);
+  g.fillStyle = '#e8fffb'; g.fillRect(xa - 2 * dpr, 0, 4 * dpr, B); g.fillRect(xb - 2 * dpr, 0, 4 * dpr, B); g.fillRect(xa - 0.5, B, 1, H - B); g.fillRect(xb - 0.5, B, 1, H - B);
+  g.font = `bold ${10 * dpr}px system-ui`; g.fillStyle = '#073b34'; g.fillText(`${((pl.b - pl.a) / 1000).toFixed(2)} s`, Math.max(xa + 8 * dpr, 4), B * 0.7);
+}
+function frameTicks(c, B, H) {
+  const fd = frameDur(c), t0 = frameT0(); g.fillStyle = 'rgba(255,255,255,.10)';
+  for (let i = Math.floor((view.a - t0) / fd); i <= Math.ceil((view.b - t0) / fd); i++) g.fillRect(Math.round(xOf(t0 + i * fd)), B, 1, H - B);
+}
+function drawLanes(c, B, LANE, H) {
+  const W = line.width, dpr = devicePixelRatio, y1 = B, y2 = B + LANE;
+  g.fillStyle = 'rgba(255,255,255,.05)'; g.fillRect(0, y1, W, LANE * 2); g.fillStyle = 'rgba(255,255,255,.09)'; g.fillRect(0, y2, W, 1); g.fillRect(0, y2 + LANE, W, 1);
+  g.font = `${9 * dpr}px system-ui`; g.fillStyle = '#7d7d8a'; g.fillText('TAPS · click: add · hold: move · right-click: remove', 6 * dpr, y1 + LANE * 0.66); g.fillText('CUTS · click: add · hold: move · right-click: remove', 6 * dpr, y2 + LANE * 0.66);
   const mark = (lane, i, t, fill, y0) => { if (t < view.a - 200 || t > view.b + 200) return; const hot = hover && hover.lane === lane && hover.i === i; g.fillStyle = hot ? 'rgba(255,255,255,.5)' : fill.line; g.fillRect(xOf(t) - 0.5, y0, 1, H - y0); pill(xOf(t), y0 + 2 * dpr, LANE - 4 * dpr, fill.pill, hot); };
-  taps.forEach((t, i) => mark('taps', i, t, { pill: '#b66cff', line: 'rgba(182,108,255,.35)' }, 0));
-  (c.picture.cuts || []).forEach((k, i) => mark('cuts', i, k.t, { pill: k.hand ? '#ff5fb8' : '#c2478f', line: 'rgba(255,102,204,.3)' }, LANE));
+  taps.forEach((t, i) => mark('taps', i, t, { pill: '#b66cff', line: 'rgba(182,108,255,.35)' }, y1));
+  (c.picture.cuts || []).forEach((k, i) => mark('cuts', i, k.t, { pill: k.hand ? '#ff5fb8' : '#c2478f', line: 'rgba(255,102,204,.3)' }, y2));
+}
+// the filmstrip: single frames, when zoomed in far enough. A second, hidden video is moved from frame to frame and each picture is kept.
+const film = { cache: new Map(), queue: [], busy: false, v: null, file: null };
+function filmVideo() {
+  if (!film.v) { film.v = document.createElement('video'); film.v.muted = true; film.v.preload = 'auto'; film.v.playsInline = true; }
+  if (film.file !== cur) { film.cache.clear(); film.queue.length = 0; film.file = cur; film.v.src = '/__clips/file/' + encodeURIComponent(cur); }
+  return film.v;
+}
+async function filmPump() {
+  if (film.busy) return; film.busy = true; const v = filmVideo(), file = cur;
+  try {
+    if (v.readyState < 1) await new Promise((res) => { v.addEventListener('loadedmetadata', res, { once: true }); setTimeout(res, 4000); });
+    while (film.queue.length && film.file === cur && file === cur) {
+      const i = film.queue.shift(); if (film.cache.has(i)) continue; const c = rec(); if (!c) break; const fd = frameDur(c), t0 = frameT0();
+      await new Promise((res) => { const done = () => { v.removeEventListener('seeked', done); res(); }; v.addEventListener('seeked', done); v.currentTime = Math.max(0, Math.min((v.duration || 1e6) - 0.01, (t0 + (i + 0.5) * fd) / 1000)); setTimeout(done, 1500); });
+      if (v.videoWidth && film.file === cur) {
+        const h = 72, w = Math.round((h * v.videoWidth) / v.videoHeight), cv = document.createElement('canvas'); cv.width = w; cv.height = h; cv.getContext('2d').drawImage(v, 0, 0, w, h);
+        film.cache.set(i, cv); if (film.cache.size > 400) film.cache.delete(film.cache.keys().next().value); draw();
+      }
+    }
+  } finally { film.busy = false; }
+}
+function drawFilm(c, y0, F) {
+  const fd = frameDur(c), t0 = frameT0(), dpr = devicePixelRatio, i0 = Math.max(0, Math.floor((view.a - t0) / fd)), i1 = Math.ceil((view.b - t0) / fd), now = Math.floor((vid.currentTime * 1000 - t0) / fd), want = [];
+  filmVideo(); g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(0, y0, line.width, F);
+  for (let i = i0; i <= i1; i++) {
+    const xa = xOf(t0 + i * fd), xb = xOf(t0 + (i + 1) * fd), cw = xb - xa - 1, th = film.cache.get(i);
+    if (th) { const ca = cw / F, ta = th.width / th.height; let sx = 0, sy = 0, sw = th.width, sh = th.height; if (ta > ca) { sw = th.height * ca; sx = (th.width - sw) / 2; } else { sh = th.width / ca; sy = (th.height - sh) / 2; } g.drawImage(th, sx, sy, sw, sh, xa + 0.5, y0, cw, F); } else want.push(i);
+    if (cw >= 36 * dpr) { g.font = `bold ${9 * dpr}px system-ui`; g.fillStyle = 'rgba(0,0,0,.7)'; g.fillText(i, xa + 4 * dpr, y0 + 11 * dpr); g.fillStyle = '#fff'; g.fillText(i, xa + 3 * dpr, y0 + 10 * dpr); }
+    if (i === now) { g.strokeStyle = '#fff'; g.lineWidth = 2 * dpr; g.strokeRect(xa + 1, y0 + 1, cw - 1, F - 2); }
+  }
+  if (want.length) { film.queue = want.sort((a, b) => Math.abs(a - now) - Math.abs(b - now)).slice(0, 80); filmPump(); }
 }
 function draw() {
   const W = (line.width = Math.max(10, line.clientWidth * devicePixelRatio)), H = (line.height = line.clientHeight * devicePixelRatio);
   g.clearRect(0, 0, W, H);
   const c = rec(); if (!c) return;
+  const B = BAR_CSS * devicePixelRatio; barBase(B);
   ruler(H);
-  const r = R(), top = Math.max(...c.picture.impact, 1e-9), bw = Math.max(1.5, (c.picture.step / span()) * W), LANE = LANE_CSS * devicePixelRatio, T = LANE * 2;
+  const r = R(), top = Math.max(...c.picture.impact, 1e-9), bw = Math.max(1.5, (c.picture.step / span()) * W), LANE = LANE_CSS * devicePixelRatio, film = filmOn(), F = film ? FILM_CSS * devicePixelRatio : 0, T = B + LANE * 2 + F;
   g.fillStyle = '#4aa8ff'; c.picture.times.forEach((t, i) => { if (t < view.a - 50 || t > view.b + 50) return; const h = (c.picture.impact[i] / top) * (H - T) * 0.55; g.fillRect(xOf(t), H - h, bw, h); });
   const parts = partsOf(c, r), used = new Set(parts ? parts.segments.slice(1).map((s) => Math.round(s.from)) : []);
   motionCurve(c, H, T);
@@ -312,19 +393,21 @@ function draw() {
     g.fillStyle = 'rgba(255,204,153,.22)'; const P = r.grid.period; for (let t = r.grid.start + Math.floor((view.a - r.grid.start) / P) * P; t < view.b; t += P) if (t >= view.a) g.fillRect(xOf(t), 0, 1, H);
     g.fillStyle = '#fc9'; for (const t of hitTimes(r)) if (t >= view.a && t <= view.b) g.fillRect(xOf(t) - 1, T + (H - T) * 0.2, 3, (H - T) * 0.4);
   }
-  drawLanes(c, LANE, H);
+  if (span() > 0 && (frameDur(c) / span()) * line.clientWidth >= 4) frameTicks(c, B, H);
+  drawLanes(c, B, LANE, H);
+  if (film) drawFilm(c, B + LANE * 2, F);
+  drawBarLoop(B, H);
   g.fillStyle = '#fff'; g.fillRect(xOf(vid.currentTime * 1000), 0, 2, H);
-  $('zinfo').textContent = `${(view.a / 1000).toFixed(2)}–${(view.b / 1000).toFixed(2)} s of ${(dur() / 1000).toFixed(1)} s · ${(dur() / span()).toFixed(1)}×`;
+  $('zinfo').textContent = `${(view.a / 1000).toFixed(2)}–${(view.b / 1000).toFixed(2)} s of ${(dur() / 1000).toFixed(1)} s · ${(dur() / span()).toFixed(1)}× · frame ${Math.floor((vid.currentTime * 1000 - frameT0()) / frameDur(c))}${pl ? ` · loop ${(pl.a / 1000).toFixed(2)}–${(pl.b / 1000).toFixed(2)} s` : ''}`;
   const MW = (map.width = Math.max(10, map.clientWidth * devicePixelRatio)), MH = (map.height = map.clientHeight * devicePixelRatio);
   mg.clearRect(0, 0, MW, MH); mg.fillStyle = '#35506b'; c.picture.times.forEach((t, i) => { const h = (c.picture.impact[i] / top) * MH; mg.fillRect((t / dur()) * MW, MH - h, 1.5, h); });
   mg.fillStyle = 'rgba(255,255,255,.18)'; mg.fillRect((view.a / dur()) * MW, 0, (span() / dur()) * MW, MH);
   mg.fillStyle = '#fff'; mg.fillRect(((vid.currentTime * 1000) / dur()) * MW, 0, 2, MH);
 }
 const msAt = (e) => { const b = line.getBoundingClientRect(); return clamp(view.a + ((e.clientX - b.left) / b.width) * span(), 0, dur()); };
-let drag = null, hover = null;
-// the two strips on top of the timeline: TAPS and CUTS. Click on empty: add one (and hold to move it), click on one and hold: move it, right-click on one: remove it.
-const LANE_CSS = 24, HIT = 12;
-const laneOf = (e) => { const y = e.clientY - line.getBoundingClientRect().top; return y < LANE_CSS ? 'taps' : y < 2 * LANE_CSS ? 'cuts' : null; };
+let drag = null, hover = null, pl = null;       // pl: the loop of the time bar ({a, b} in ms): only for listening, it is not saved and does not change the rhythm
+const LANE_CSS = 24, BAR_CSS = 22, FILM_CSS = 56, HIT = 12;
+const laneOf = (e) => { const y = e.clientY - line.getBoundingClientRect().top; return y < BAR_CSS ? 'bar' : y < BAR_CSS + LANE_CSS ? 'taps' : y < BAR_CSS + 2 * LANE_CSS ? 'cuts' : null; };
 const listOf = (lane) => (lane === 'taps' ? taps : rec().picture.cuts || (rec().picture.cuts = []));
 const timeOf = (lane, x) => (lane === 'taps' ? x : x.t);
 function nearestMark(lane, e) {
@@ -334,35 +417,64 @@ function nearestMark(lane, e) {
 }
 const tapInfo = () => { $('tapinfo').textContent = taps.length ? `${taps.length} taps` : ''; };
 function finishEdit() {
+  { const h = hist(); if (h.undo.at(-1) === snapNow()) { h.undo.pop(); updateHist(); } }                // clicked on a mark without moving it: nothing to undo
   if (drag.lane === 'taps') { taps.sort((a, b) => a - b); tapInfo(); draw(); }
   else { const c = rec(); c.picture.cuts.sort((a, b) => a.t - b.t); c.edited = true; remember(); show(); }
+}
+// a cut is the first picture of a new shot: it sits on a frame
+const cutAt = (ms) => (rec() ? frameStart(ms) : Math.round(ms));
+function barDown(e) {
+  const ms = msAt(e), bx = line.getBoundingClientRect(), x = e.clientX - bx.left, px = (t) => ((t - view.a) / span()) * bx.width; let mode = 'new';
+  if (pl) { if (Math.abs(px(pl.a) - x) <= 9) mode = 'a'; else if (Math.abs(px(pl.b) - x) <= 9) mode = 'b'; else if (ms > pl.a && ms < pl.b) mode = 'move'; }
+  drag = { bar: true, mode, x0: x, ms0: ms, pl0: pl ? { ...pl } : null, moved: false, changed: false };
+}
+function barMove(e) {
+  const d = drag, ms = msAt(e), x = e.clientX - line.getBoundingClientRect().left;
+  if (Math.abs(x - d.x0) > 3) d.moved = true; if (!d.moved) return;
+  const D = dur(), snap = (t) => (filmOn() ? frameStart(t) : Math.round(t));
+  if (d.mode === 'new') { const a = Math.min(d.ms0, ms), b = Math.max(d.ms0, ms); if (b - a < 60) return; pl = { a: snap(a), b: snap(b) }; }
+  else if (d.mode === 'move') { const w = d.pl0.b - d.pl0.a, a = clamp(d.pl0.a + (ms - d.ms0), 0, D - w); pl = { a: Math.round(a), b: Math.round(a + w) }; }
+  else { const o = { ...d.pl0 }; o[d.mode] = snap(ms); if (o.b - o.a < 60) return; pl = o; }
+  d.changed = true; draw();
+}
+function barUp() {
+  const d = drag;
+  if (!d.moved) { seekMs(d.ms0); return; }                                                  // a click: the picture and sound go back to this time
+  if (pl && d.changed) { const t = vid.currentTime * 1000; if (d.mode === 'new' || t < pl.a || t > pl.b) vid.currentTime = pl.a / 1000; if (vid.paused) vid.play(); }
 }
 line.onpointerdown = (e) => {
   if (!cur || !rec() || e.button !== 0) return; line.setPointerCapture(e.pointerId);
   const lane = laneOf(e);
+  if (lane === 'bar') { barDown(e); return; }
   if (lane) {
-    let i = nearestMark(lane, e);
-    if (i < 0) { const t = Math.round(msAt(e)); if (lane === 'taps') taps.push(t); else listOf('cuts').push({ t, v: 999, hand: true }); i = listOf(lane).length - 1; }
+    checkpoint(); let i = nearestMark(lane, e);
+    if (i < 0) { const t = Math.round(msAt(e)); if (lane === 'taps') taps.push(t); else listOf('cuts').push({ t: cutAt(t), v: 999, hand: true }); i = listOf(lane).length - 1; }
     drag = { lane, i }; hover = { lane, i }; tapInfo(); draw(); return;
   }
   const ms = msAt(e), r = R(), px = (x) => Math.abs(((x - view.a) / span()) * line.clientWidth - (e.clientX - line.getBoundingClientRect().left)) < 8;
   if (e.altKey && r) { set({ grid: { ...r.grid, start: Math.round(ms) }, source: 'hand' }); return; }
   drag = r && px(r.in) ? 'in' : r && px(r.out) ? 'out' : 'seek';
-  if (drag === 'seek') vid.currentTime = ms / 1000;
+  if (drag !== 'seek') { checkpoint(); histLock = true; }                                  // dragging a loop end is one step to undo, not hundreds
+  if (drag === 'seek') seekMs(ms);
 };
 line.onpointermove = (e) => {
-  if (drag?.lane) { const ms = Math.round(msAt(e)), list = listOf(drag.lane); if (drag.lane === 'taps') list[drag.i] = ms; else Object.assign(list[drag.i], { t: ms, v: 999, hand: true }); draw(); return; }
-  if (drag) { const ms = Math.round(msAt(e)); if (drag === 'seek') vid.currentTime = ms / 1000; else set({ [drag]: ms }); return; }
+  if (drag?.bar) { barMove(e); return; }
+  if (drag?.lane) { const ms = Math.round(msAt(e)), list = listOf(drag.lane); if (drag.lane === 'taps') list[drag.i] = ms; else Object.assign(list[drag.i], { t: cutAt(ms), v: 999, hand: true }); draw(); return; }
+  if (drag) { const ms = Math.round(msAt(e)); if (drag === 'seek') seekMs(ms); else set({ [drag]: ms }); return; }
   if (!rec()) return;
-  const lane = laneOf(e), i = lane ? nearestMark(lane, e) : -1, was = hover ? hover.lane + hover.i : '';
-  hover = i >= 0 ? { lane, i } : null; line.style.cursor = lane ? (i >= 0 ? 'grab' : 'copy') : 'crosshair';
+  const lane = laneOf(e), i = lane && lane !== 'bar' ? nearestMark(lane, e) : -1, was = hover ? hover.lane + hover.i : '';
+  hover = i >= 0 ? { lane, i } : null;
+  if (lane === 'bar') { const x = e.clientX - line.getBoundingClientRect().left, px = (t) => ((t - view.a) / span()) * line.clientWidth; line.style.cursor = pl && (Math.abs(px(pl.a) - x) <= 9 || Math.abs(px(pl.b) - x) <= 9) ? 'ew-resize' : pl && msAt(e) > pl.a && msAt(e) < pl.b ? 'grab' : 'pointer'; }
+  else line.style.cursor = lane ? (i >= 0 ? 'grab' : 'copy') : 'crosshair';
   if ((hover ? hover.lane + hover.i : '') !== was) draw();
 };
-line.onpointerup = () => { if (drag?.lane) finishEdit(); drag = null; };
+line.onpointerup = () => { if (drag?.bar) barUp(); else if (drag?.lane) finishEdit(); drag = null; histLock = false; updateHist(); };
+line.onpointercancel = () => { drag = null; histLock = false; };
 line.onpointerleave = () => { if (hover && !drag) { hover = null; draw(); } };
 line.oncontextmenu = (e) => {
   const lane = laneOf(e); if (!lane || !rec()) return; e.preventDefault();
-  const i = nearestMark(lane, e); if (i < 0) return;
+  if (lane === 'bar') { pl = null; draw(); return; }                                      // right-click on the time bar: the loop is gone
+  const i = nearestMark(lane, e); if (i < 0) return; checkpoint();
   if (lane === 'taps') { taps.splice(i, 1); hover = null; tapInfo(); draw(); return; }
   const c = rec(), k = c.picture.cuts.splice(i, 1)[0]; if (!k.hand) (c.picture.cutsIgnored ||= []).push(Math.round(k.t));       // an automatic cut that you removed stays removed when the cuts are found again
   hover = null; c.edited = true; remember(); show();
@@ -377,12 +489,15 @@ const mapMove = (e) => { const b = map.getBoundingClientRect(), ms = ((e.clientX
 map.onpointerdown = (e) => { mdrag = true; map.setPointerCapture(e.pointerId); mapMove(e); }; map.onpointermove = (e) => { if (mdrag) mapMove(e); }; map.onpointerup = () => { mdrag = false; };
 function follow() { const t = vid.currentTime * 1000; if ($('follow').checked && !vid.paused && (t < view.a || t > view.b - span() * 0.1)) zoomTo(t - span() * 0.2, t + span() * 0.8); }
 // the loop repeats by itself: at the out point it jumps back to the in point
-function loopCheck() { const r = R(); if (!r || !$('loopOn').checked || vid.paused || prev) return; const t = vid.currentTime * 1000; if (t >= r.out - 20 || t < r.in - 400) vid.currentTime = r.in / 1000; }
+function loopCheck() {
+  if (!$('loopOn').checked || vid.paused || prev) return; const t = vid.currentTime * 1000;
+  if (pl && t < pl.b + 400) { if (t >= pl.b - 15) vid.currentTime = pl.a / 1000; return; }                         // the loop of the time bar wins while it is there
+  const r = R(); if (!r) return; if (t >= r.out - 20 || t < r.in - 400) vid.currentTime = r.in / 1000; }
 vid.ontimeupdate = () => { loopCheck(); follow(); draw(); };
 setInterval(() => { if (!vid.paused) { loopCheck(); follow(); draw(); } }, 30); addEventListener('resize', draw);
 
 // ---- transport
-$('play').onclick = () => { if (vid.paused) { const r = R(); if (r && $('loopOn').checked && (vid.currentTime * 1000 >= r.out - 20 || vid.currentTime * 1000 < r.in)) vid.currentTime = r.in / 1000; vid.play(); } else vid.pause(); };
+$('play').onclick = () => { if (vid.paused) { const r = pl ? { in: pl.a, out: pl.b } : R(); if (r && $('loopOn').checked && (vid.currentTime * 1000 >= r.out - 20 || vid.currentTime * 1000 < r.in)) vid.currentTime = r.in / 1000; vid.play(); } else vid.pause(); };
 vid.onplay = () => { $('play').textContent = '❚❚'; vid.playbackRate = prev ? vid.playbackRate : Number($('speed').value); }; vid.onpause = () => { $('play').textContent = '▶'; draw(); };
 $('speed').onchange = () => { vid.playbackRate = Number($('speed').value); };
 $('back').onclick = () => { vid.pause(); vid.currentTime -= 1 / 30; }; $('fwd').onclick = () => { vid.pause(); vid.currentTime += 1 / 30; };
@@ -402,34 +517,35 @@ $('in').onchange = () => set({ in: Number($('in').value) }); $('out').onchange =
 $('inHere').onclick = () => set({ in: Math.round(vid.currentTime * 1000) }); $('outHere').onclick = () => set({ out: Math.round(vid.currentTime * 1000) });
 $('snap').onclick = () => { const r = R(), n = Math.max(1, Math.round((r.out - r.in) / r.grid.period)); set({ out: Math.round(r.in + n * r.grid.period) }); };
 $('label').onchange = () => set({ label: $('label').value });
-$('cutHere').onclick = () => { const c = rec(); if (!c) return; c.picture.cuts = c.picture.cuts || []; c.picture.cuts.push({ t: Math.round(vid.currentTime * 1000), v: 999, hand: true }); c.picture.cuts.sort((a, b) => a.t - b.t); c.edited = true; remember(); show(); };
-$('cutDel').onclick = () => { const c = rec(); if (!c?.picture.cuts?.length) return; const t = vid.currentTime * 1000; let bi = 0; c.picture.cuts.forEach((k, i) => { if (Math.abs(k.t - t) < Math.abs(c.picture.cuts[bi].t - t)) bi = i; }); c.picture.cuts.splice(bi, 1); c.edited = true; remember(); show(); };
+$('cutHere').onclick = () => { const c = rec(); if (!c) return; checkpoint(); c.picture.cuts = c.picture.cuts || []; c.picture.cuts.push({ t: Math.round(vid.currentTime * 1000), v: 999, hand: true }); c.picture.cuts.sort((a, b) => a.t - b.t); c.edited = true; remember(); show(); };
+$('cutDel').onclick = () => { const c = rec(); if (!c?.picture.cuts?.length) return; checkpoint(); const t = vid.currentTime * 1000; let bi = 0; c.picture.cuts.forEach((k, i) => { if (Math.abs(k.t - t) < Math.abs(c.picture.cuts[bi].t - t)) bi = i; }); c.picture.cuts.splice(bi, 1); c.edited = true; remember(); show(); };
 $('cutX').oninput = previewCuts; $('cutIso').onchange = previewCuts;
 $('findCuts').onclick = () => {
-  const c = rec(); if (!c?.picture.motion) { msg('No movement data: scan this clip first'); return; }
+  const c = rec(); if (!c?.picture.motion) { msg('No movement data: scan this clip first'); return; } checkpoint();
   const hand = (c.picture.cuts || []).filter((k) => k.hand), ign = c.picture.cutsIgnored || [];
   const auto = findCuts(c.picture.times, c.picture.motion, cutOpts()).map((k) => ({ t: Math.round(k.t), v: Math.round(k.v * 100) / 100 })).filter((k) => !hand.some((h) => Math.abs(h.t - k.t) < 100) && !ign.some((t) => Math.abs(t - k.t) < 60));
   c.picture.cuts = [...auto, ...hand].sort((a, b) => a.t - b.t); c.picture.cutX = cutX(); c.picture.cutIso = $('cutIso').checked; c.edited = true; remember(); show(); msg(`${auto.length} cuts found, ${hand.length} of yours kept`);
 };
-$('cutMode').onchange = () => { rec().cutMode = $('cutMode').value; remember(); show(); };
-$('checked').onclick = () => { const c = rec(); if (!c) return; c.checked = !c.checked; remember(); show(); paintList(); };
+$('cutMode').onchange = () => { checkpoint(); rec().cutMode = $('cutMode').value; remember(); show(); };
+$('checked').onclick = () => { const c = rec(); if (!c) return; checkpoint(); c.checked = !c.checked; remember(); show(); paintList(); };
 function nextUnchecked() { const i = files.findIndex((f) => f.file === cur), order = [...files.slice(i + 1), ...files.slice(0, i + 1)]; const n = order.find((f) => db.clips[f.file] && !db.clips[f.file].checked); if (n) open(n.file); else msg('All clips are checked'); }
 $('nextUn').onclick = nextUnchecked;
-$('hold').onchange = () => { const v = Math.round(Number($('hold').value)); if (v > 0) rec().hold = v; else delete rec().hold; remember(); };
+$('hold').onchange = () => { checkpoint(); const v = Math.round(Number($('hold').value)); if (v > 0) rec().hold = v; else delete rec().hold; remember(); };
 $('content').onchange = () => { rec().content = $('content').value; remember(); paintList(); };
 const markAll = (v) => { for (const c of Object.values(db.clips)) c.content = v; remember(); show(); paintList(); msg('All clips are ' + v.toUpperCase()); };
 $('allNs').onclick = () => markAll('nssfw'); $('allSfw').onclick = () => markAll('sfw');
-$('addR').onclick = () => { const c = rec(), r = R() || { in: 0, out: c.duration, grid: { start: 0, period: 500, every: 1 }, source: 'hand' }; c.rhythms.push({ ...JSON.parse(JSON.stringify(r)), label: 'rhythm ' + (c.rhythms.length + 1), source: 'hand' }); c.active = c.rhythms.length - 1; c.edited = true; remember(); show(); paintList(); };
-$('delR').onclick = () => { const c = rec(); if (!c.rhythms.length) return; c.rhythms.splice(c.active, 1); c.active = Math.max(0, c.active - 1); c.edited = true; remember(); show(); paintList(); };
+$('addR').onclick = () => { checkpoint(); const c = rec(), r = R() || { in: 0, out: c.duration, grid: { start: 0, period: 500, every: 1 }, source: 'hand' }; c.rhythms.push({ ...JSON.parse(JSON.stringify(r)), label: 'rhythm ' + (c.rhythms.length + 1), source: 'hand' }); c.active = c.rhythms.length - 1; c.edited = true; remember(); show(); paintList(); };
+$('delR').onclick = () => { checkpoint(); const c = rec(); if (!c.rhythms.length) return; c.rhythms.splice(c.active, 1); c.active = Math.max(0, c.active - 1); c.edited = true; remember(); show(); paintList(); };
 
 // ---- taps: the time of the video at the moment of the tap (minus latency); the grid can be made from them
 function tap() {
+  checkpoint();
   if (!cur || !R()) return; const t = Math.round(vid.currentTime * 1000 - Number($('lat').value));
   const near = addTap({ ...R(), anchors: taps }, t).tapNear; taps.push(t);
   $('tapinfo').textContent = `${taps.length} taps · ${near ? 'on the grid' : 'off the grid'}`; $('tap').classList.add('flash'); setTimeout(() => $('tap').classList.remove('flash'), 90); draw();
 }
 $('tap').onpointerdown = (e) => { e.preventDefault(); tap(); };
-$('clearTaps').onclick = () => { taps = []; $('tapinfo').textContent = ''; draw(); };
+$('clearTaps').onclick = () => { checkpoint(); taps = []; $('tapinfo').textContent = ''; draw(); };
 $('refit').onclick = () => {
   if (taps.length < 3) { msg('Tap at least 3 times'); return; }
   const fit = gridFromBeats(taps); if (!fit) return;
@@ -459,11 +575,12 @@ $('prev').onclick = async () => {
 };
 
 addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && !e.target.matches?.('input, select, textarea')) { const z = e.key.toLowerCase(); if (z === 'z' && !e.shiftKey) { e.preventDefault(); undo(); } else if (z === 'y' || (z === 'z' && e.shiftKey)) { e.preventDefault(); redo(); } return; }
   if (e.target.matches?.('input, select, textarea') || e.metaKey || e.ctrlKey) return;
   const k = e.key.toLowerCase();
   if (k === 't') tap(); else if (k === 'c') $('cutHere').click(); else if (k === 'n') nextUnchecked(); else if (k === ' ') $('play').click(); else if (k === 'm') $('mute').click();
   else if (k === 'arrowleft') { vid.pause(); vid.currentTime -= e.shiftKey ? 1 : 1 / 30; } else if (k === 'arrowright') { vid.pause(); vid.currentTime += e.shiftKey ? 1 : 1 / 30; }
-  else if (k === '+' || k === '=') zoomAt(0.5, vid.currentTime * 1000); else if (k === '-') zoomAt(2, vid.currentTime * 1000); else if (k === 'f') fitView(); else if (k === 'l') $('zloop').click();
+  else if (k === '+' || k === '=') zoomAt(0.5, vid.currentTime * 1000); else if (k === '-') zoomAt(2, vid.currentTime * 1000); else if (k === 'f') fitView(); else if (k === 'l') $('zloop').click(); else if (k === 'z') $('zframes').click(); else if (k === 'escape' && pl) { pl = null; draw(); }
   else if (k === 'g') $('mapBtn').click(); else if (k === 'escape' && document.body.classList.contains('mapmode')) setMode(false);
   else if (k === '\\') $('toggle').click();
   else if (k === 'arrowdown') { const i = files.findIndex((f) => f.file === cur); if (files[i + 1]) open(files[i + 1].file); } else if (k === 'arrowup') { const i = files.findIndex((f) => f.file === cur); if (files[i - 1]) open(files[i - 1].file); }
