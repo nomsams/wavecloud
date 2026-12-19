@@ -482,6 +482,7 @@ function draw() {
   mg.fillStyle = '#fff'; mg.fillRect(((vid.currentTime * 1000) / dur()) * MW, 0, 2, MH);
 }
 const msAt = (e) => { const b = line.getBoundingClientRect(); return clamp(view.a + ((e.clientX - b.left) / b.width) * span(), 0, dur()); };
+let hx0 = 0, hmoved = false;
 let drag = null, hover = null, pl = null;       // pl: the loop of the time bar ({a, b} in ms): only for listening, it is not saved and does not change the rhythm
 const LANE_CSS = 24, BAR_CSS = 22, FILM_CSS = 56, WAVE_CSS = 44, HIT = 12;
 const laneOf = (e) => { const y = e.clientY - line.getBoundingClientRect().top; return y < BAR_CSS ? 'bar' : y < BAR_CSS + LANE_CSS ? 'taps' : y < BAR_CSS + 2 * LANE_CSS ? 'cuts' : null; };
@@ -531,13 +532,14 @@ line.onpointerdown = (e) => {
   const ms = msAt(e), r = R(), px = (x) => Math.abs(((x - view.a) / span()) * line.clientWidth - (e.clientX - line.getBoundingClientRect().left)) < 8;
   if (e.altKey && r) { set({ grid: { ...r.grid, start: Math.round(ms) }, source: 'hand' }); return; }
   drag = r && px(r.in) ? 'in' : r && px(r.out) ? 'out' : 'seek';
+  hx0 = e.clientX; hmoved = false;
   if (drag !== 'seek') { checkpoint(); histLock = true; }                                  // dragging a loop end is one step to undo, not hundreds
   if (drag === 'seek') seekMs(ms);
 };
 line.onpointermove = (e) => {
   if (drag?.bar) { barMove(e); return; }
   if (drag?.lane) { const ms = Math.round(msAt(e)), list = listOf(drag.lane); if (drag.lane === 'taps') list[drag.i] = ms; else Object.assign(list[drag.i], { t: cutAt(ms), v: 999, hand: true }); draw(); return; }
-  if (drag) { const ms = Math.round(msAt(e)); if (drag === 'seek') seekMs(ms); else set({ [drag]: ms }); return; }
+  if (drag) { const ms = Math.round(msAt(e)); if (drag === 'seek') seekMs(ms); else if (hmoved || Math.abs(e.clientX - hx0) > 4) { hmoved = true; set({ [drag]: ms }); } return; }       // a loop end only moves when dragged: a click next to it just goes there
   if (!rec()) return;
   const lane = laneOf(e), i = lane && lane !== 'bar' ? nearestMark(lane, e) : -1, was = hover ? hover.lane + hover.i : '';
   hover = i >= 0 ? { lane, i } : null;
@@ -545,7 +547,7 @@ line.onpointermove = (e) => {
   else line.style.cursor = lane ? (i >= 0 ? 'grab' : 'copy') : 'crosshair';
   if ((hover ? hover.lane + hover.i : '') !== was) draw();
 };
-line.onpointerup = () => { if (drag?.bar) barUp(); else if (drag?.lane) finishEdit(); drag = null; histLock = false; updateHist(); };
+line.onpointerup = (e) => { if (drag?.bar) barUp(); else if (drag?.lane) finishEdit(); else if ((drag === 'in' || drag === 'out') && !hmoved) seekMs(Math.round(msAt(e))); drag = null; histLock = false; updateHist(); };
 line.onpointercancel = () => { drag = null; histLock = false; };
 line.onpointerleave = () => { if (hover && !drag) { hover = null; draw(); } };
 line.oncontextmenu = (e) => {
