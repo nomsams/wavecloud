@@ -76,6 +76,41 @@ export function segmentsFree(cuts, rhythm, { minBeats = 1 } = {}) {
   return { segments, total: (out - first) / P };
 }
 
+/** Shots of at least `min` song beats (one bar by default). A part of a loop that is shorter than that is joined to its shorter neighbour (the cut between
+ *  them stays in the footage, as the author made it) until every shot is long enough. When the loop is whole bars, the length of every shot is then
+ *  rounded to whole bars (the clip speeds up or slows down a little, never beyond 0.6x..1.7x of what it was), so that every cut falls on beat 1.
+ *  @param parts {segments, total}  @param L the loop in beats of the song
+ *  @returns {segments (beats = song beats), total: L, clipMs} or null when nothing is left to rearrange */
+export function phrases(parts, L, { min = 4, bar = 4 } = {}) {
+  const segs = parts?.segments;
+  if (!segs || segs.length < 2 || !(L > 0) || !(min > 0)) return parts || null;
+  const k = L / parts.total;
+  const g = segs.map((s) => ({ from: s.from, to: s.to, len: s.beats * k }));
+  for (let guard = 0; guard < 100 && g.length > 1; guard++) {
+    let i = 0; for (let j = 1; j < g.length; j++) if (g[j].len < g[i].len) i = j;
+    if (g[i].len >= min - 1e-6) break;
+    const l = i > 0 ? g[i - 1].len : Infinity, r = i + 1 < g.length ? g[i + 1].len : Infinity, j = l <= r ? i - 1 : i;
+    g.splice(j, 2, { from: g[j].from, to: g[j + 1].to, len: g[j].len + g[j + 1].len });
+  }
+  if (g.length < 2) return null;
+  let len = g.map((x) => x.len);
+  if (min >= bar) {
+    for (const unit of [bar, bar / 2]) {                                                   // whole bars if the loop is whole bars, else whole half bars
+      if (Math.abs(L / unit - Math.round(L / unit)) > 1e-6) continue;
+      const floor = Math.ceil(min / unit - 1e-9) * unit, s = len.map((x) => Math.max(floor, Math.round(x / unit) * unit));
+      let diff = Math.round(L / unit) - s.reduce((a, b) => a + b, 0) / unit;              // steps still to give out (or take back)
+      for (let guard = 0; diff !== 0 && guard < 100; guard++) {
+        const step = diff > 0 ? 1 : -1; let best = -1, bestV = -Infinity;
+        s.forEach((v, i) => { if (step < 0 && v - unit < floor) return; const sc = step * (len[i] - v); if (sc > bestV) { bestV = sc; best = i; } });
+        if (best < 0) break;
+        s[best] += step * unit; diff -= step;
+      }
+      if (diff === 0 && s.every((v, i) => v / len[i] > 0.6 && v / len[i] < 1.7)) { len = s; break; }
+    }
+  }
+  return { segments: g.map((x, i) => ({ from: x.from, to: x.to, beats: len[i] })), total: L, clipMs: g.reduce((a, x) => a + (x.to - x.from), 0), shots: g.length };
+}
+
 /** how many orders k parts can be played in */
 export const orderCount = (k) => { let n = 1; for (let i = 2; i <= k; i++) n *= i; return n; };
 

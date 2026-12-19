@@ -112,7 +112,7 @@ export class SheetStage {
       const box = this.sheetEl.getBoundingClientRect(), edge = (q, side) => this.sheetEl.querySelector(q).getBoundingClientRect()[side] - box.top;
       this.free = { at: now, full, top: full ? 0 : edge('.disco-btns', 'bottom'), bottom: full ? box.height : edge('.sheet-info', 'top') };
     }
-    return { ...this.free, style: Prefs.get('barStyle'), place: Prefs.get('barPlace'), colours: Prefs.get('barColor'), extras: Prefs.get('barExtras') !== 'off' };
+    return { ...this.free, style: Prefs.get('barStyle'), place: Prefs.get('barPlace'), colours: Prefs.get('barColor'), extras: Prefs.get('barExtras') !== 'off' && Prefs.get('barStyle') !== 'off' };
   }
 
   get mode() { const m = Prefs.get('stage'); return m === 'spec' || m === 'disco' || m === 'dj' ? m : 'wave'; }

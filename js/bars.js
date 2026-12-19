@@ -1,7 +1,7 @@
 // The frequency bars of Disco mode. How they look, where they stand and their colours are chosen apart, in any combination:
 // a place lays out "runs" of bars (each with a foot, a way it grows and a longest length), a style draws along them.
 
-export const BAR_STYLES = [['led', 'LED'], ['tubes', 'Neon tubes'], ['ribbon', 'Neon wave'], ['liquid', 'Liquid blob'], ['laser', 'Lasers']];
+export const BAR_STYLES = [['off', 'Hidden'], ['led', 'LED'], ['tubes', 'Neon tubes'], ['ribbon', 'Neon wave'], ['liquid', 'Liquid blob'], ['laser', 'Lasers']];
 export const BAR_PLACES = [['mirror', 'Mirror (from the middle)'], ['middle', 'Middle'], ['bottom', 'Bottom'], ['sides', 'Sides'], ['frame', 'Top + bottom'], ['ring', 'Ring']];
 export const BAR_COLOURS = [['mixed', 'Mixed'], ['theme', 'Theme'], ['synth', 'Synthwave']];
 
@@ -257,6 +257,7 @@ export function drawExtras(g, eng, plan, { colours, accent, t, w, h, dpr }) {
 /** draws the bars of `eng` and returns the layout (the sparkles are placed with it) */
 export function drawBars(g, eng, { style, place, colours, accent, t, w, h, top, bottom, full, dpr }) {
   const N = eng.N, plan = layout(place, N, { w, h, top, bottom, full, dpr }), bounce = 1 + 0.1 * eng.kickSharp;
+  if (style === 'off') return plan;                                                      // hidden: the layout is still there for whatever hangs on it
   const bass = eng.bassBands / N, at = (b) => Math.min(N - 1, Math.floor(b.u * N));
   const level = (b) => Math.min(1, eng.bands[at(b)] * bounce), cap = (b) => eng.cap[at(b)], colour = (b) => colourAt(colours, b.u, accent, bass, t);
   for (const run of plan.runs) (DRAW[style] || led)(g, run.bars, { level, cap, colour, dpr, floor: plan.floor, closed: run.closed, t, kick: eng.kickSharp });

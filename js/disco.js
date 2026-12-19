@@ -224,11 +224,11 @@ export function drawDisco(canvas, eng, now, look = {}) {
   }
   const plan = drawBars(g, eng, { style: look.style, place: look.place, colours: look.colours, accent: [ar, ag, ab], t, w, h, top, bottom, full: !!look.full, dpr });
 
-  if (look.extras !== false) drawExtras(g, eng, plan, { colours: look.colours, accent: [ar, ag, ab], t, w, h, dpr });
+  if (look.extras !== false && look.style !== 'off') drawExtras(g, eng, plan, { colours: look.colours, accent: [ar, ag, ab], t, w, h, dpr });
 
   // sparkles for melodic hits: they pop beyond the end of the bar that triggered them
   const bars = plan.runs[0].bars;
-  for (const s of eng.sparkles) {
+  for (const s of look.style === 'off' ? [] : eng.sparkles) {
     const a = (t - s.t) / s.life;
     if (a >= 1) continue;
     const bar = bars[Math.min(bars.length - 1, Math.floor(s.x * bars.length))], far = Math.min(1, s.level) * bar.len + h * (0.03 + 0.07 * a);

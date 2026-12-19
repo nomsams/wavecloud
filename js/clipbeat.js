@@ -56,6 +56,16 @@ function heartPath(g, x, y, s, tilt) {
   g.bezierCurveTo(0.55, -1.1, 1.05, -0.35, 0, 0.35);
   g.closePath(); g.restore();
 }
+/** the shape that rises instead of a heart: a heart, a diamond, a note, a glow dot */
+export const SHAPES = ['heart', 'diamond', 'note', 'dot', 'none'];
+function shapePath(g, shape, x, y, s, tilt) {
+  if (shape === 'heart') return heartPath(g, x, y, s, tilt);
+  g.save(); g.translate(x, y); g.rotate(tilt); g.scale(s, s); g.beginPath();
+  if (shape === 'diamond') { g.moveTo(0, -0.8); g.lineTo(0.55, 0); g.lineTo(0, 0.8); g.lineTo(-0.55, 0); g.closePath(); }
+  else if (shape === 'note') { g.ellipse(0, 0.55, 0.45, 0.32, -0.4, 0, Math.PI * 2); g.moveTo(0.4, 0.5); g.lineTo(0.4, -0.9); g.lineTo(0.95, -0.5); }
+  else g.arc(0, 0, 0.5, 0, Math.PI * 2);
+  g.restore();
+}
 function star(g, x, y, r) {
   g.beginPath(); g.moveTo(x, y - r); g.quadraticCurveTo(x, y, x + r * 0.35, y); g.quadraticCurveTo(x, y, x, y + r); g.quadraticCurveTo(x, y, x - r * 0.35, y); g.quadraticCurveTo(x, y, x, y - r);
   g.moveTo(x - r * 0.8, y); g.quadraticCurveTo(x, y, x + r * 0.8, y); g.closePath();
@@ -63,8 +73,8 @@ function star(g, x, y, r) {
 
 /** Draws the layers of a mode over the picture of `g`.
  *  @param b  the beat of the song (anything that grows by 1 per beat)  @param level 0..1 how strong  @param bands  loudness of the frequency bands, 0..1, if known */
-export function drawBeat(g, mode, b, { level = 1, bands = null } = {}) {
-  const layers = MODES[mode] || [];
+export function drawBeat(g, mode, b, { level = 1, bands = null, shape = 'heart', bars = true, light = false } = {}) {
+  const layers = (MODES[mode] || []).filter((l) => (l !== 'hearts' || shape !== 'none') && (l !== 'bars' || bars));      // light: no soft glows, fewer of everything
   if (!layers.length || !Number.isFinite(b)) return;
   const W = g.canvas.width, H = g.canvas.height, m = Math.min(W, H), lv = clamp(level), k = kick(b);
   g.save();
@@ -77,22 +87,22 @@ export function drawBeat(g, mode, b, { level = 1, bands = null } = {}) {
   }
   if (layers.includes('rings')) {
     const R = Math.hypot(W, H) * 0.42; g.lineWidth = Math.max(1.5, m / 220);
-    for (let i = 0; i < 3; i++) { const r = ringAt(i, b); g.strokeStyle = rgba(i % 2 ? VIOLET : PINK, r.alpha * 0.8 * lv); g.shadowColor = rgba(PINK, r.alpha * lv); g.shadowBlur = m / 40; g.beginPath(); g.arc(W / 2, H * 0.42, R * (0.08 + 0.92 * r.r), 0, Math.PI * 2); g.stroke(); }
+    for (let i = 0; i < 3; i++) { const r = ringAt(i, b); g.strokeStyle = rgba(i % 2 ? VIOLET : PINK, r.alpha * 0.8 * lv); g.shadowColor = rgba(PINK, r.alpha * lv); g.shadowBlur = light ? 0 : m / 40; g.beginPath(); g.arc(W / 2, H * 0.42, R * (0.08 + 0.92 * r.r), 0, Math.PI * 2); g.stroke(); }
     g.shadowBlur = 0;
   }
   if (layers.includes('bars')) {
-    const n = 28, bw = W / n, floor = H;
+    const n = light ? 16 : 28, bw = W / n, floor = H;
     for (let i = 0; i < n; i++) { const h = barAt(i, n, b, bands) * H * 0.2; g.fillStyle = rgba(i % 3 ? PINK : CYAN, 0.28 * lv); g.fillRect(i * bw + bw * 0.18, floor - h, bw * 0.64, h); g.fillStyle = rgba([255, 220, 240], 0.5 * lv); g.fillRect(i * bw + bw * 0.18, floor - h, bw * 0.64, Math.max(1, m / 400)); }
   }
   if (layers.includes('stars')) {
-    for (let i = 0; i < 16; i++) { const s = starAt(i, b); if (s.alpha <= 0.02) continue; g.fillStyle = rgba([255, 230, 245], s.alpha * 0.9 * lv); star(g, s.x * W, s.y * H, s.size * W * (0.7 + 0.5 * k)); g.fill(); }
+    for (let i = 0; i < (light ? 8 : 16); i++) { const s = starAt(i, b); if (s.alpha <= 0.02) continue; g.fillStyle = rgba([255, 230, 245], s.alpha * 0.9 * lv); star(g, s.x * W, s.y * H, s.size * W * (0.7 + 0.5 * k)); g.fill(); }
   }
   if (layers.includes('hearts')) {
-    g.shadowBlur = m / 45;
-    for (let i = 0; i < 12; i++) {
+    g.shadowBlur = light ? 0 : m / 45;
+    for (let i = 0; i < (light ? 6 : 12); i++) {
       const h = heartAt(i, b); if (h.alpha <= 0.02) continue;
       g.shadowColor = rgba(h.colour, h.alpha * lv); g.fillStyle = rgba(h.colour, h.alpha * 0.45 * lv); g.strokeStyle = rgba(h.colour, h.alpha * 0.9 * lv); g.lineWidth = Math.max(1.2, m / 350);
-      heartPath(g, h.x * W, h.y * H, h.size * W * h.pop, h.tilt); g.fill(); g.stroke();
+      shapePath(g, shape, h.x * W, h.y * H, h.size * W * h.pop, h.tilt); g.fill(); g.stroke();
     }
     g.shadowBlur = 0;
   }

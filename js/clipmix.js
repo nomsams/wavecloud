@@ -64,6 +64,37 @@ export function motherGroups(items) {
   }
   return key;
 }
+/** The source videos as a map of neighbours: how alike two of them are (the looks of their clips, 70 %, and their pace, 30 %), 0 = alike, 1 = far apart. */
+export function motherGraph(items, groups) {
+  const by = new Map();
+  for (const it of items) {
+    const k = groups.get(it.id) || it.id; let e = by.get(k);
+    if (!e) by.set(k, e = { looks: [], pace: 0, n: 0 });
+    e.n++; e.pace += it.clip?.pace ?? 0.4; if (it.clip?.look) e.looks.push(it.clip.look);
+  }
+  for (const e of by.values()) e.pace /= e.n;
+  const memo = new Map();
+  const dist = (a, b) => {
+    const id = a < b ? a + '\u0000' + b : b + '\u0000' + a; if (memo.has(id)) return memo.get(id);
+    const A = by.get(a), B = by.get(b); let s = 0, c = 0;
+    if (A && B) for (const x of A.looks) for (const y of B.looks) { s += lookDistance(x, y); c++; }
+    const d = A && B ? 0.7 * (c ? s / c : 0.5) + 0.3 * Math.abs(A.pace - B.pace) : 1;
+    memo.set(id, d); return d;
+  };
+  return { keys: [...by.keys()], pace: (k) => by.get(k)?.pace ?? 0.4, dist };
+}
+/** The source video to move to from `key`: one of its nearest neighbours (so the look changes step by step, like moving round the circle of fifths), and which of them
+ *  depends on the song: `dir` +1 (the song is building up) towards the faster ones, -1 (it is calming down) towards the calmer ones; the ones seen lately (`hist`, latest first) wait. */
+export function pickMother(key, graph, { dir = 0, hist = [], near = 4 } = {}) {
+  const cands = graph.keys.filter((k) => k !== key).sort((a, b) => graph.dist(key, a) - graph.dist(key, b) || (a < b ? -1 : 1)).slice(0, Math.max(1, near));
+  let best = null;
+  for (const k of cands) {
+    const idx = hist.indexOf(k), stale = idx < 0 ? 0 : 0.4 * (1 - idx / (hist.length || 1));
+    const s = -graph.dist(key, k) + 1 * dir * (graph.pace(k) - graph.pace(key)) - stale;
+    if (!best || s > best.s) best = { k, s };
+  }
+  return best?.k ?? null;
+}
 /** how many more clips of the same source follow the first one (2 to 4; none for a clip that is alone) */
 export const stayFor = (size, slot = 0) => (size < 2 ? 0 : Math.min(size * 2 - 1, 2 + (Math.abs(slot) % 3)));
 /** the state after picking a clip of group `key`: still the same group (one fewer to go), or a new one (a new run starts) */
@@ -81,7 +112,14 @@ export function pickNext(from, items, ctx, slot = 0) {
   if (m?.groups) {
     const keyOf = (it) => m.groups.get(it.id) || it.id, same = pool.filter((it) => keyOf(it) === m.key);
     if (m.left > 0 && same.length) pool = same;
-    else { const other = pool.filter((it) => keyOf(it) !== m.key); if (other.length) { pool = other; leaving = true; } }
+    else {
+      const other = pool.filter((it) => keyOf(it) !== m.key);
+      if (other.length) {
+        pool = other; leaving = true;
+        const target = m.graph ? pickMother(m.key, m.graph, { dir: m.dir || 0, hist: m.hist || [] }) : null, only = target ? other.filter((it) => keyOf(it) === target) : [];
+        if (only.length) pool = only;                                                    // to a neighbouring source video, the way the song is going
+      }
+    }
   }
   for (const it of pool) {
     if (it === from) continue;

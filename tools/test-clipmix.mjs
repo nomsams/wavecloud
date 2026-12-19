@@ -103,4 +103,16 @@ await test('a run: a few clips of one source video, then another source; steady 
   const alone = M.pickNext(items[5], items, { ...ctx, mother: { key: 'm:c', left: 3, groups } }, 7); assert.ok(alone && alone.id !== 'c1');            // no other clip of that source: it moves on
 });
 
+await test('moving on: to a neighbouring source video, and which one depends on where the song is going', () => {
+  const items = [srcClip('a1', { mother: 'a', pace: 0.5 }), srcClip('b1', { mother: 'b', pace: 0.1, look: lookOf(0.2) }), srcClip('c1', { mother: 'c', pace: 0.9, look: lookOf(0.2) }), srcClip('d1', { mother: 'd', pace: 0.5, look: lookOf(0.7) })];
+  const groups = M.motherGroups(items), graph = M.motherGraph(items, groups);
+  assert.ok(graph.dist('m:a', 'm:b') < graph.dist('m:a', 'm:d') && graph.dist('m:a', 'm:b') === graph.dist('m:b', 'm:a'));
+  assert.equal(M.pickMother('m:a', graph, { dir: 1, near: 2 }), 'm:c');                        // building up: the faster neighbour
+  assert.equal(M.pickMother('m:a', graph, { dir: -1, near: 2 }), 'm:b');                       // calming down: the calmer one
+  assert.notEqual(M.pickMother('m:a', graph, { dir: 0, near: 3, hist: ['m:a', 'm:b'] }), 'm:b'); // one seen lately waits
+  const ctx = { energy: 0.5, songBeatMs: 500, recent: [], mother: { key: 'm:a', left: 0, groups, graph, dir: 1, hist: ['m:a'] } };
+  assert.equal(M.pickNext(items[0], items, { ...ctx, mother: { ...ctx.mother, near: 2 } }, 3).id, M.pickNext(items[0], items, ctx, 3).id);
+  const far = M.pickNext(items[0], items, ctx, 3); assert.notEqual(far.id, 'a1'); assert.notEqual(far.id, 'd1');   // never the far one while neighbours are there
+});
+
 console.log(`${ran} checks passed`);

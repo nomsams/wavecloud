@@ -372,6 +372,21 @@ Most clips are short pieces of longer videos. In the clip lab give clips cut fro
 of one source in a row, then moves to the source it has shown least lately (GIF settings → *Same source together*). Without a label a clip is grouped by size and look: a guess.
 *Slow motion ×2* plays the marked clips (or all, or none) at half speed, the same loop over twice the beats.
 
+## When a clip changes, and where it goes next
+
+- **A clip stays at least two bars** (the loop of the clip, two to three passes, at most the *Switch* setting), and always comes in on a bar line, from its own start.
+- **Inside a clip that is cut into parts** (many of these clips were cut from a longer video, with a cut every beat or two): each shot stays at least **one bar**
+  (*Shortest shot*: one bar, two beats, or as cut). Short parts are joined to their shorter neighbour, the lengths are rounded to whole bars (whole half bars when the
+  loop is not whole bars), so every cut falls on beat 1. The clip speeds up or slows down a little for that, never beyond 0.6x–1.7x. On the 38 clips, 62 % of the shots
+  were shorter than a bar at 128 BPM; now none are. The footage's own cut between two joined parts stays (it is the author's).
+- **Which clip comes next:** a few clips of one source video, then a *neighbouring* source video: one of the four nearest in look and pace (70 % look, 30 % pace),
+  so the look changes step by step, and the direction follows the song: when it builds up (the energy rose since the last change) towards the faster sources, when it calms
+  down towards the calmer ones; the ones seen lately wait. Over 80 changes on the 38 clips: each move is 0.08–0.09 away (any two sources: 0.20 on average) and the pace of
+  what plays is 0.47 while the song builds, 0.29 when flat, 0.18 when calming down.
+- **Light mode** (on by default, GIF settings): kept pictures of 240 px and at most 100 per clip (not 320 and 160), two clips in memory (not three), no soft glows, half the
+  hearts and stars, 16 bars (not 28), no scan-line grade, never the sharp second video. *Things that rise* can be hearts, diamonds, notes, glow dots or none; the jumping bars
+  can be switched off; the frequency bars have a *Hidden* style.
+
 ## Your own clips from your own Dropbox (never GitHub)
 
 The clips of the clip lab are yours and stay off the repo. To have them on every device without copying files around:

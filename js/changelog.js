@@ -2,6 +2,15 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.40.0', date: '2026-12-19', title: 'Longer shots, neighbouring clips, light mode',
+    items: [
+      'A clip that is cut into parts keeps every shot on for at least one bar: short parts are joined and the cuts fall on beat 1 (GIF settings → Shortest shot: one bar, two beats or as cut).',
+      'After a few clips from one source video the next one comes from a neighbouring source (alike in look and pace), and which one depends on the song: towards faster ones while it builds up, calmer ones while it calms down.',
+      'Light mode, on by default: smaller kept pictures, fewer clips in memory, no soft glows, fewer hearts and stars, no scan lines. Things that rise can be hearts, diamonds, notes, glow dots or none; the jumping bars and the frequency bars (Hidden) can be switched off.',
+      'NSSFW clips are the default content.',
+    ],
+  },
+  {
     v: '3.39.4', date: '2026-12-19', title: 'Fix: the page crashing with many clips',
     items: [
       'With the 38 Dropbox clips on the device the page could crash ("Something went wrong while displaying this web page"): at every start all of them were opened one after another to check their length and none was let go of. Clips that were checked once are no longer opened again, and every video that is opened is released at once.',

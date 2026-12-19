@@ -1,5 +1,5 @@
 // Tests of js/clipcuts.js: finding cuts, parts on the grid, orders. Run: node tools/test-clipcuts.mjs
-import { cutModeOf, cutRhythm, cutPhase, segmentsFree, partsFor, onBeatCount, trimLoop, findCuts, segmentsOf, orderCount, arrangement, rankOfPass, strideFor, clipTimeIn, freshFor, NOVELTY_SEC } from '../js/clipcuts.js';
+import { cutModeOf, cutRhythm, cutPhase, segmentsFree, partsFor, onBeatCount, trimLoop, findCuts, segmentsOf, orderCount, arrangement, rankOfPass, strideFor, clipTimeIn, freshFor, NOVELTY_SEC, phrases } from '../js/clipcuts.js';
 import { readFileSync, existsSync } from 'node:fs';
 
 let ok = 0;
@@ -144,5 +144,17 @@ if (existsSync(file)) {
   check('partsFor follows the automatic mode', partsFor(off, r).parts.segments.length > 1);
   const melody = [800, 1580, 2360, 3140, 3920, 4700, 5480].map((t) => ({ t })), q = cutRhythm(melody);
   check('cutRhythm period', Math.abs(q.period - 780) <= 12, q.period); check('cutRhythm fit', q.fit > 0.95); check('cutRhythm needs 5 cuts', cutRhythm(melody.slice(0, 4)) === null);
+}
+// phrases: shots of at least a bar, every cut on beat 1
+{
+  const mk = (list) => { let t = 0; const segments = list.map((b) => { const s = { from: t * 500, to: (t + b) * 500, beats: b }; t += b; return s; }); return { segments, total: t }; };
+  const ph = phrases(mk([1, 1, 2, 4, 1.3, 2.7, 4, 2, 2, 4, 4, 4]), 32), ends = (p) => { let a = 0; return p.segments.map((s) => (a += s.beats)); };
+  check('phrases: every shot is at least a bar', ph.segments.every((s) => s.beats >= 4), JSON.stringify(ph.segments.map((s) => s.beats)));
+  check('phrases: the cuts fall on beat 1 and the loop is whole', ends(ph).every((e) => e % 4 === 0) && ph.total === 32 && ends(ph).at(-1) === 32, ends(ph));
+  check('phrases: the clip is still played from start to end, in order', ph.segments[0].from === 0 && ph.segments.at(-1).to === 32 * 500 && ph.segments.every((s, i) => i === 0 || s.from === ph.segments[i - 1].to));
+  check('phrases: no shot is stretched beyond 0.6x..1.7x', ph.segments.every((s) => { const n = (s.to - s.from) / 500; return s.beats / n > 0.6 && s.beats / n < 1.7; }));
+  check('phrases: a loop that is one shot after joining is not rearranged', phrases(mk([1, 1, 1]), 3) === null && phrases(mk([2, 2]), 4) === null);
+  const half = phrases(mk([1, 1, 2, 4]), 8, { min: 2 }); check('phrases: two beats at least, not snapped to bars', half.segments.every((s) => s.beats >= 2) && half.segments.length >= 2, JSON.stringify(half));
+  check('phrases: a loop that is not whole bars keeps its lengths (sum is the loop)', Math.abs(phrases(mk([2, 3, 5]), 10).segments.reduce((s, x) => s + x.beats, 0) - 10) < 1e-9);
 }
 console.log(`${ok} checks passed`);
