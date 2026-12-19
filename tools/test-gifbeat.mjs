@@ -1,6 +1,6 @@
 // node tools/test-gifbeat.mjs   - checks of the beat retimer (js/giftime.js) and the GIF decoder (js/gifdecode.js)
 import assert from 'node:assert/strict';
-import { FEELS, cumulative, pickLoopBeats, suggestMarks, frameAt, phaseAt, centiseconds, motionOf } from '../js/giftime.js';
+import { FEELS, cumulative, pickLoopBeats, suggestMarks, frameAt, phaseAt, centiseconds, motionOf, impactOf } from '../js/giftime.js';
 import { decodeGif } from '../js/gifdecode.js';
 
 let ran = 0;
@@ -38,6 +38,15 @@ await test('marks are turned to where the movement is', () => {
 await test('motion of a frame is its difference to the one before (the first to the last)', () => {
   const m = motionOf([Uint8Array.of(0, 0), Uint8Array.of(10, 10), Uint8Array.of(10, 10)]);
   assert.deepEqual([...m], [10, 10, 0]);
+});
+
+await test('impact: the hit is where the motion stops short, not where it is fastest', () => {
+  const m = Float32Array.from([1, 3, 9, 9, 2, 1]);           // fast into frames 2 and 3, then it stops: the pose arrives at frame 3
+  const imp = impactOf(m);
+  assert.equal([...imp].indexOf(Math.max(...imp)), 3);
+  assert.ok(imp[3] > imp[2]);
+  assert.ok([...imp].every((v) => v >= 0 && v <= 1.0001));
+  assert.equal(impactOf(new Float32Array(4)).length, 4);      // a GIF that never moves does not break it
 });
 
 await test('frameAt: every beat lands on its mark and the frames run in order between', () => {

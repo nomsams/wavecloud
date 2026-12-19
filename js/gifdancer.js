@@ -3,10 +3,10 @@
 // the beats and it follows every tempo change. How the frame is picked is in js/giftime.js, how a GIF is read in js/gifdecode.js.
 import { Prefs } from './store.js';
 import { gridAt } from './gridmap.js';
-import { clamp, toast, fmtBytes } from './util.js';
+import { clamp, toast } from './util.js';
 import { CONFIG } from './config.js';
 import { decodeGif } from './gifdecode.js';
-import { FEELS, LOOP_CHOICES, cumulative, motionOf, pickLoopBeats, suggestMarks, frameAt, phaseAt } from './giftime.js';
+import { FEELS, LOOP_CHOICES, cumulative, motionOf, impactOf, pickLoopBeats, suggestMarks, frameAt, phaseAt } from './giftime.js';
 
 const MAX_SIDE = 320;       // frames are kept at most this big (a dancing sticker is small), so a long GIF stays light on a phone
 const MAX_FRAMES = 160;     // a longer GIF loses every other frame, again and again, until it fits (its timing is kept)
@@ -67,7 +67,7 @@ async function readGif(blob) {
   });
   const corner = kept[0].c.getContext('2d', { willReadFrequently: true }), cw = kept[0].c.width, ch = kept[0].c.height;
   const solid = [[0, 0], [cw - 1, 0], [0, ch - 1], [cw - 1, ch - 1]].every(([x, y]) => corner.getImageData(x, y, 1, 1).data[3] > 200);   // a cut-out GIF is see-through in its corners
-  return { solid, frames: kept.map((k) => k.c), cum: cumulative(kept.map((k) => k.ms)), motion: motionOf(luma), totalMs: info.totalMs, w: sw, h: sh, marks: new Map() };
+  return { solid, frames: kept.map((k) => k.c), cum: cumulative(kept.map((k) => k.ms)), motion: impactOf(motionOf(luma)), totalMs: info.totalMs, w: sw, h: sh, marks: new Map() };
 }
 
 /** a small underdamped spring kicked by every beat: 1 on the beat, a little overshoot, settled in a quarter of a second */
@@ -80,7 +80,9 @@ export class GifDancer {
     this.sheetEl = stage.sheetEl;
     this.builtin = []; this.mine = []; this.ready = false;      // builtin: the GIFs that come with the site (gifs/index.json); mine: the ones you added
     this.cache = new Map();           // id -> decoded GIF, or the promise of it
-    this.loop = null;                 // { P, beats }: the loop length picked for this tempo (kept until the tempo moves by 6 %)
+    this.loops = new Map();           // id -> { P, beats }: the loop length picked for this tempo (kept until the tempo moves by 6 %)
+    this.live = null; this.out = null; this.t0 = 0;        // the GIF on the floor, the one that is leaving, and when the change began
+    this.warm = new Set();            // GIFs that were fetched ahead of their turn
     this.shownFrame = -1; this.shownId = null; this.lastBox = '';
     this.button = document.getElementById('discoGif');
     this.gear = document.getElementById('discoGifSet');
@@ -151,7 +153,8 @@ export class GifDancer {
     box.className = 'gifdancer'; box.hidden = true; box.title = 'Drag to move. Drop GIFs here to add them';
     this.canvas = document.createElement('canvas');
     this.empty = document.createElement('div'); this.empty.className = 'gifdancer-empty'; this.empty.textContent = 'Drop a GIF here';
-    box.append(this.canvas, this.empty);
+    this.canvasOut = document.createElement('canvas');          // the GIF that is on its way out while the next one comes in
+    box.append(this.canvasOut, this.canvas, this.empty);
     const panel = this.panel = document.createElement('div');
     panel.className = 'dancer-panel gif-panel'; panel.hidden = true;
     panel.innerHTML = `
@@ -188,10 +191,10 @@ export class GifDancer {
     panel.addEventListener('change', (e) => {
       const k = e.target.dataset.k, v = e.target.value;
       if (k === 'files' || k === 'dir') { this.add([...e.target.files]); e.target.value = ''; return; }
-      if (k === 'cur') { Prefs.set('gifCur', v); this.loop = null; }
+      if (k === 'cur') { Prefs.set('gifCur', v); this.loops.clear(); }
       else if (k === 'switch') Prefs.set('gifSwitch', Number(v));
       else if (k === 'feel') Prefs.set('gifFeel', v);
-      else if (k === 'loop') { const it = this.items.find((i) => i.id === this.shownId); if (it) { this.setLoopOf(it, v === 'auto' ? null : Number(v)); this.loop = null; } }
+      else if (k === 'loop') { const it = this.items.find((i) => i.id === this.shownId); if (it) { this.setLoopOf(it, v === 'auto' ? null : Number(v)); this.loops.delete(it.id); } }
       this.fillPanel(); this.onChange();
     });
     panel.addEventListener('click', (e) => {
@@ -265,7 +268,7 @@ export class GifDancer {
     this.mine = this.mine.filter((i) => i !== item); this.cache.delete(item.id);
     await delOne(item.id).catch(() => {});
     if (Prefs.get('gifCur') === item.id) Prefs.set('gifCur', this.items[0]?.id || '');
-    this.shownId = null; this.shownFrame = -1; this.fillPanel(); this.onChange();
+    this.shownId = null; this.live = this.out = null; this.fillPanel(); this.onChange();
   }
   trim() { while (this.cache.size > KEEP) this.cache.delete(this.cache.keys().next().value); }
   /** the decoded GIF, or null while it is being read (and it is asked for) */
@@ -273,7 +276,6 @@ export class GifDancer {
     const hit = this.cache.get(item.id);
     if (hit && !(hit instanceof Promise)) { this.cache.delete(item.id); this.cache.set(item.id, hit); return hit; }   // most recently used last
     if (!hit) {
-      if (item.builtin && item.bytes > 3 * 1048576) toast(`Loading ${item.name} (${fmtBytes(item.bytes)})…`, 2500);
       const p = (item.blob ? readGif(item.blob) : fetch(item.url).then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(readGif)).then((g) => { this.cache.set(item.id, g); this.trim(); this.onChange(); }).catch(() => { this.cache.delete(item.id); toast(`${item.name} could not be read`); });
       this.cache.set(item.id, p);
     }
@@ -293,61 +295,93 @@ export class GifDancer {
   /** beats per loop for this GIF: yours, or the one that suits the tempo (and stays put while the tempo only wobbles) */
   loopFor(item, gif, P) {
     if (this.loopOf(item)) return this.loopOf(item);
-    const l = this.loop;
-    if (l && l.id === item.id && Math.abs(P / l.P - 1) < 0.06) return l.beats;
+    const l = this.loops.get(item.id);
+    if (l && Math.abs(P / l.P - 1) < 0.06) return l.beats;
     const beats = pickLoopBeats(gif.totalMs, P);
-    this.loop = { id: item.id, P, beats };
+    this.loops.set(item.id, { P, beats });
     return beats;
   }
 
   // ---------- drawing ----------
+  /** the frame this GIF shows at this moment of the song, and the loop it was cut into */
+  pose(item, gif, at) {
+    if (!at) return { frame: suggestMarks(gif.frames.length, 1, gif.motion)[0] || 0 };       // nothing playing: the GIF waits on its best frame
+    const loop = this.loopFor(item, gif, at.P);
+    let marks = gif.marks.get(loop);
+    if (!marks) { marks = suggestMarks(gif.frames.length, Math.max(1, Math.round(loop)), gif.motion); gif.marks.set(loop, marks); }
+    const u = phaseAt(at.b, loop, marks.length, Prefs.get('gifShift') || 0);
+    return { frame: frameAt(marks, gif.cum, u, FEELS[Prefs.get('gifFeel')] || FEELS.even), loop, marks };
+  }
+  /** one GIF's frame on one canvas (only redrawn when something changed) */
+  paint(c, item, gif, frame, w, h) {
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    const cw = Math.max(1, Math.round(Math.min(gif.w, w * dpr, (h * dpr * gif.w) / gif.h))), ch = Math.max(1, Math.round((cw * gif.h) / gif.w));
+    let dirty = c._id !== item.id || c._f !== frame;
+    if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; dirty = true; }
+    if (dirty) {
+      const g = c.getContext('2d');
+      g.clearRect(0, 0, cw, ch); g.imageSmoothingQuality = 'high'; g.drawImage(gif.frames[frame], 0, 0, cw, ch);
+      c._id = item.id; c._f = frame;
+    }
+    c.classList.toggle('solid', gif.solid);
+  }
+  /** what is read ahead: the GIF the song comes to next is decoded long before its bar line, the one after it is only fetched (the
+   *  service worker keeps it, so that is free later). Nothing is announced: a GIF that is not ready yet simply is not shown yet. */
+  readAhead(at, want) {
+    const every = Number(Prefs.get('gifSwitch')) || 0;
+    if (!at || !want || !every || this.items.length < 2 || Prefs.get('saveData')) return;
+    const next = this.current(at.b + 32);
+    if (!next || next === want) return;
+    this.get(next);
+    const after = this.current(at.b + 32 + 4 * every);
+    if (after && after !== next && after !== want && !after.blob && !this.warm.has(after.id)) {
+      this.warm.add(after.id);
+      fetch(after.url).then((r) => r.blob()).catch(() => this.warm.delete(after.id));
+    }
+  }
   draw(now = performance.now()) {
     if (!this.shown) return;
-    const at = this.beat(), item = this.current(at?.b);
-    const gif = item ? this.get(item) : null;
-    if (item && !gif) this.get(item);
-    this.empty.hidden = !!item;
-    if (item && at && this.items.length > 1 && Number(Prefs.get('gifSwitch')) && !Prefs.get('saveData')) {      // the next one is read before its turn comes
-      const next = this.current(at.b + 8); if (next && next !== item) this.get(next);
-    }
+    const at = this.beat(), want = this.current(at?.b);
+    const gif = want ? this.get(want) : null;                       // null while it is still being read (it is asked for)
+    this.empty.hidden = !!want;
+    if (!want) this.live = this.out = null;
+    else if (gif && this.live?.item.id !== want.id) { this.out = this.live; this.live = { item: want, gif }; this.t0 = now; }   // the old one stays up until the new one is ready
+    else if (gif) this.live.gif = gif;
+    this.readAhead(at, want);
+    const live = this.live;
+    // the change from one GIF to the next: the old one shrinks away while the new one grows in, in half a second
+    const T = clamp((now - this.t0) / 520, 0, 1), ease = (x) => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+    if (this.out && T >= 1) this.out = null;
+    const out = this.out, inP = live ? (out ? ease((T - 0.2) / 0.8) : ease(T / 0.6)) : 0, outP = out ? ease(T / 0.55) : 1;
+
     // where and how big
     const s = this.sheetEl, W = s.clientWidth, H = s.clientHeight, full = s.classList.contains('immersive');
     const edge = (qs, side) => { const el = document.querySelector(qs); return el ? el.getBoundingClientRect()[side] - s.getBoundingClientRect().top : null; };
     const top = full ? H * 0.08 : edge('#sheet .disco-btns', 'bottom') || 120, floor = full ? H * 0.9 : edge('#sheet .sheet-info', 'top') ?? H * 0.55;
-    const ratio = gif ? gif.w / gif.h : 1, size = Prefs.get('gifSize') || 1;
+    const rIn = live ? live.gif.w / live.gif.h : 1, ratio = out ? rIn * ease(T / 0.8) + (out.gif.w / out.gif.h) * (1 - ease(T / 0.8)) : rIn, size = Prefs.get('gifSize') || 1;
     let h = clamp((floor - top) * 0.62, 110, full ? 460 : 340) * size, w = h * ratio;
     if (w > W * 0.62) { w = W * 0.62; h = w / ratio; }
     const pos = Prefs.get('gifPos'), withDancer = Prefs.get('dancer') === true;
     const x = pos ? pos.x * W : withDancer ? W * 0.24 : W / 2, y = pos ? pos.y * H : top + (floor - top) * (full ? 0.5 : 0.52);
 
-    // the frame
-    let frame = 0, pulse = 0;
-    if (gif && item) {
+    // the frames
+    let pulse = 0;
+    if (live) {
+      const p = this.pose(live.item, live.gif, at);
       if (at) {
-        const P = at.P, loop = this.loopFor(item, gif, P);
-        let marks = gif.marks.get(loop);
-        if (!marks) { marks = suggestMarks(gif.frames.length, Math.max(1, Math.round(loop)), gif.motion); gif.marks.set(loop, marks); }
-        const u = phaseAt(at.b, loop, marks.length, Prefs.get('gifShift') || 0);
-        frame = frameAt(marks, gif.cum, u, FEELS[Prefs.get('gifFeel')] || FEELS.even);
-        pulse = Prefs.get('gifBounce') !== false && !matchMedia('(prefers-reduced-motion: reduce)').matches ? spring((((at.b % 1) + 1) % 1) * P) : 0;
-        if (this.shownId !== item.id || now - (this.infoAt || 0) > 800) { this.infoAt = now; this.info(item, gif, loop, marks, P); }
-      } else frame = suggestMarks(gif.frames.length, 1, gif.motion)[0] || 0;          // nothing playing: the GIF waits on its best frame
+        pulse = Prefs.get('gifBounce') !== false && !matchMedia('(prefers-reduced-motion: reduce)').matches ? spring((((at.b % 1) + 1) % 1) * at.P) : 0;
+        if (this.shownId !== live.item.id || now - (this.infoAt || 0) > 800) { this.infoAt = now; this.info(live.item, live.gif, p.loop, p.marks, at.P); }
+      }
+      this.paint(this.canvas, live.item, live.gif, p.frame, w, h);
     }
+    if (out) this.paint(this.canvasOut, out.item, out.gif, this.pose(out.item, out.gif, at).frame, w, h);
     const box = this.box.style;
     box.width = `${Math.round(w)}px`; box.height = `${Math.round(h)}px`;
     box.transform = `translate(${Math.round(x - w / 2)}px, ${Math.round(y - h / 2)}px) scale(${(1 + 0.035 * pulse).toFixed(3)})`;
-    box.opacity = gif || !item ? '1' : '0.45';
-    this.box.classList.toggle('solid', !gif || gif.solid);
-    if (!gif) return;
-    const dpr = Math.min(2, devicePixelRatio || 1), cw = Math.max(1, Math.round(Math.min(w * dpr, gif.w))), ch = Math.max(1, Math.round(Math.min(h * dpr, gif.h)));
-    const c = this.canvas;
-    if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; this.shownFrame = -1; }
-    if (frame !== this.shownFrame || this.shownId !== item.id) {
-      const g = c.getContext('2d');
-      g.clearRect(0, 0, cw, ch); g.imageSmoothingQuality = 'high'; g.drawImage(gif.frames[frame], 0, 0, cw, ch);
-      this.shownFrame = frame;
-    }
-    if (this.shownId !== item.id) { this.shownId = item.id; this.fillPanel(); }
+    box.opacity = live ? '1' : '0';
+    this.canvas.style.opacity = inP.toFixed(3); this.canvas.style.transform = `scale(${(0.9 + 0.1 * inP).toFixed(3)})`;
+    this.canvasOut.style.opacity = out ? (1 - outP).toFixed(3) : '0'; this.canvasOut.style.transform = `scale(${(1 - 0.1 * outP).toFixed(3)})`;
+    if (live && this.shownId !== live.item.id) { this.shownId = live.item.id; this.fillPanel(); }
   }
   info(item, gif, loop, marks, P) {
     const text = `${(gif.totalMs / 1000).toFixed(1)} s, ${gif.frames.length} frames → ${loop < 1 ? 'half a beat' : `${loop} beat${loop > 1 ? 's' : ''}`} = ${(loop * P).toFixed(2)} s at ${Math.round(60 / P)} BPM, ${marks.length} hit${marks.length > 1 ? 's' : ''}`;
