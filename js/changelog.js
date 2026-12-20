@@ -2,6 +2,13 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.51.0', date: '2026-12-20', title: 'Drive: a neon car game in Hero, and steady notes',
+    items: [
+      'New game in Hero: Drive (and Drive hard). A synthwave highway with three lanes: blocks come down on the kicks and snares, orbs on the melody. Drag a finger (or use the arrow keys, or A and D) to steer into the free lane, dodge the blocks, catch the orbs.',
+      'Fix: the notes of Hero no longer shake or lag as they come close to the pads. They ride a steady clock now instead of the jumpy media clock of a phone, and they reach the pad when you hear them (the speaker delay is counted).',
+    ],
+  },
+  {
     v: '3.50.0', date: '2026-12-20', title: 'Moves reviewed: seven removed, nine fixed',
     items: [
       'Removed moves: Hip shake, Mr. Bean (and the leg strut), Baby shark, Shuffle, Hardstyle stomp and Heart over the head.',

@@ -6,6 +6,8 @@
 import { Prefs } from './store.js';
 import { artReady, drawBackdrop, drawWindowWave, drawWindowSpectro, getAccent, fit } from './waveform.js';
 import { drawHero, extractNotes, HeroGame, laneAtX, DIFFS } from './hero.js';
+import { DriveGame, DRIVES, drawDrive, driveLaneAtX } from './drive.js';
+import { SmoothClock } from './clock.js';
 import { gridAt } from './gridmap.js';
 import { DiscoEngine, drawDisco } from './disco.js';
 import { BAR_STYLES, BAR_PLACES, BAR_COLOURS } from './bars.js';
@@ -38,8 +40,14 @@ export class SheetStage {
       const b = e.target.closest('[data-stage]');
       if (b) this.setMode(b.dataset.stage);
     });
-    this.game = new HeroGame();
+    this.guitar = new HeroGame(); this.drive = new DriveGame();                        // the two games of Hero; `game` is the one that is on
+    this.clock = new SmoothClock(); this.heroAt = 0;
     this.buildHeroBar();
+    document.addEventListener('keydown', (e) => {                                     // Drive: the arrow keys (or A and D) change lane
+      if (!this.drive.on || this.mode !== 'hero' || e.target.closest?.('input, select, textarea')) return;
+      const d = e.key === 'ArrowLeft' || e.key === 'a' ? -1 : e.key === 'ArrowRight' || e.key === 'd' ? 1 : 0;
+      if (d) { e.preventDefault(); this.drive.steer(this.drive.target + d); }
+    });
     this.bindWaveDrag();
     this.bindSeekBar();
     this.linkBtn.addEventListener('click', () => {
@@ -138,20 +146,33 @@ export class SheetStage {
     if (this.mode !== 'disco') this.barsPanel.hidden = true;
   }
 
-  /** Hero: watch it, or tap it to play (Easy or Hard). The little bar with the difficulty and the score shows while a game is on. */
+  get game() { return this.drive.on ? this.drive : this.guitar; }
+  /** the song time for Hero: a steady clock (js/clock.js), shifted by what the speaker adds, so a note is at the hit line when it is heard */
+  heroTime(now) {
+    if (this.scrubTime != null) return this.scrubTime;
+    if (!this.isCurrent) return 0;
+    const p = this.player, a = p.audio;
+    return this.clock.read(now, a.currentTime || 0, p.playing, a.playbackRate || 1) + p.outputOffset;
+  }
+  /** Hero: watch it, or tap it to play (the guitar game on Easy or Hard, or Drive). The little bar with the difficulty and the score shows while a game is on. */
   buildHeroBar() {
     const box = this.wave.parentElement;
     this.heroBar = document.createElement('div'); this.heroBar.className = 'hero-bar'; this.heroBar.hidden = true;
-    this.heroBar.innerHTML = Object.entries(DIFFS).map(([k, d]) => `<button type="button" data-g="${k}">${d.label}</button>`).join('') + '<span class="hero-score"></span><button type="button" data-g="exit" aria-label="Stop the game">✕</button>';
+    this.heroBar.innerHTML = Object.entries({ ...DIFFS, ...DRIVES }).map(([k, d]) => `<button type="button" data-g="${k}">${d.label}</button>`).join('') + '<span class="hero-score"></span><button type="button" data-g="exit" aria-label="Stop the game">✕</button>';
     this.heroHint = document.createElement('div'); this.heroHint.className = 'hero-hint'; this.heroHint.hidden = true; this.heroHint.textContent = 'Tap to play';
     box.append(this.heroBar, this.heroHint);
     this.heroBar.addEventListener('click', (e) => {
       const b = e.target.closest('[data-g]'); if (!b) return;
-      if (b.dataset.g === 'exit') this.game.stop(); else { Prefs.set('heroDiff', b.dataset.g); this.game.start(b.dataset.g); }
+      if (b.dataset.g === 'exit') this.game.stop(); else { Prefs.set('heroDiff', b.dataset.g); this.beginGame(b.dataset.g); }
       this.syncHero(); this.onChange();
     });
   }
-  startGame() { const d = Prefs.get('heroDiff'); this.game.start(DIFFS[d] ? d : 'easy'); this.syncHero(); }
+  /** starts a game: Easy and Hard are the guitar game, Drive and Drive hard the car */
+  beginGame(d) {
+    this.guitar.stop(); this.drive.stop(); this.clock = new SmoothClock();
+    if (DRIVES[d]) this.drive.start(d); else this.guitar.start(DIFFS[d] ? d : 'easy');
+  }
+  startGame() { this.beginGame(Prefs.get('heroDiff')); this.syncHero(); }
   syncHero() {
     if (!this.heroBar) return;
     const hero = this.mode === 'hero', on = hero && this.game.on;
@@ -163,12 +184,14 @@ export class SheetStage {
   tapLane(e) {
     const r = this.wave.getBoundingClientRect(), song = extractNotes(this.spec, this.duration, this.noteGrid());
     if (!song || !this.isCurrent) return;
-    this.game.tap(song, laneAtX(e.clientX - r.left, r.width, r.height), this.player.smoothTime);
+    this.game.tap(song, laneAtX(e.clientX - r.left, r.width, r.height), this.clock.peek(performance.now()) + this.player.outputOffset);
   }
+  /** Drive: the car goes to the lane under the finger */
+  steer(e) { const r = this.wave.getBoundingClientRect(); this.drive.steer(driveLaneAtX(e.clientX - r.left, r.width, r.height)); }
 
   setMode(m) {
     const was = this.mode;
-    if (was === 'hero' && m !== 'hero') this.game.stop();
+    if (was === 'hero' && m !== 'hero') { this.guitar.stop(); this.drive.stop(); }
     Prefs.set('stage', m);
     this.syncTabs(); this.syncHero();
     if (m === 'disco') { this.startDisco(); if (Prefs.get('discoBass') !== false) this.enableLink(); }
@@ -282,11 +305,16 @@ export class SheetStage {
     let drag = null;
     el.addEventListener('pointerdown', (e) => {
       if (!this.track) return;
-      if (this.mode === 'hero' && this.game.on) { e.preventDefault(); this.tapLane(e); return; }                  // in a game a touch is a tap on a lane, not a scrub
+      if (this.mode === 'hero' && this.game.on) {                                                                 // in a game a touch is a tap on a lane (or steering the car), not a scrub
+        e.preventDefault();
+        if (this.drive.on) { el.setPointerCapture(e.pointerId); this.steering = true; this.steer(e); } else this.tapLane(e);
+        return;
+      }
       el.setPointerCapture(e.pointerId);
       drag = { x: e.clientX, t: this.time, moved: false };
     });
     el.addEventListener('pointermove', (e) => {
+      if (this.steering) { this.steer(e); return; }
       if (!drag) return;
       const dx = e.clientX - drag.x;
       if (Math.abs(dx) > 4) drag.moved = true;
@@ -302,8 +330,8 @@ export class SheetStage {
       if (commit && target != null) this.commitSeek(target);
       this.onChange();
     };
-    el.addEventListener('pointerup', (e) => end(e, true));
-    el.addEventListener('pointercancel', (e) => end(e, false));
+    el.addEventListener('pointerup', (e) => { this.steering = false; end(e, true); });
+    el.addEventListener('pointercancel', (e) => { this.steering = false; end(e, false); });
   }
 
   bindSeekBar() {
@@ -337,10 +365,13 @@ export class SheetStage {
     if (this.mode === 'dj') {                                 // the DJ console draws its own waveform lanes
       this.onDjFrame?.(now);
     } else if (this.mode === 'hero') {                         // notes come down a highway to a hit line, from the spectrogram
-      const m = t.mix, g = m?.bpm && dur ? gridAt(m, time, dur) : null;
-      drawHero(this.wave, this.spec, time, dur, { fit, grid: g ? { o: g.o, P: g.P, M: m.mt || 4 } : null, light: Prefs.get('gifLight') !== 'off', game: this.game, noteGrid: this.noteGrid() });
+      const ht = this.heroTime(now), dt = Math.min(0.1, Math.max(0, (now - this.heroAt) / 1000)), m = t.mix, g = m?.bpm && dur ? gridAt(m, ht, dur) : null, grid = g ? { o: g.o, P: g.P, M: m.mt || 4 } : null, light = Prefs.get('gifLight') !== 'off';
+      this.heroAt = now;
+      const song = this.drive.on ? extractNotes(this.spec, dur, this.noteGrid()) : null;
+      if (song) drawDrive(this.wave, song, ht, dur, { fit, grid, light, game: this.drive, now });
+      else drawHero(this.wave, this.spec, ht, dur, { fit, grid, light, game: this.game, noteGrid: this.noteGrid() });
       if (this.game.on) {
-        this.game.update(extractNotes(this.spec, dur, this.noteGrid()), time);
+        if (this.drive.on) { if (song) this.drive.update(song, ht, dt, now); } else this.game.update(extractNotes(this.spec, dur, this.noteGrid()), ht);
         const txt = `${this.game.score} · ×${this.game.combo} · ${Math.round(this.game.accuracy * 100)}%`, el = this.heroBar.querySelector('.hero-score');
         if (el.textContent !== txt) el.textContent = txt;
       }

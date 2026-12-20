@@ -140,9 +140,11 @@ export class Player extends EventTarget {
   }
   /** the position coming out of the speaker now: through Web Audio the sound trails the element by the output latency, and
    *  `beatNudge` (ms) is the listener's own correction, for example for wireless headphones that do not report theirs */
-  get heardTime() {
+  get heardTime() { return this.smoothTime + this.outputOffset; }
+  /** how far what is heard is from the media clock (s): the output latency, and the listener's own correction */
+  get outputOffset() {
     const lag = Math.min(0.4, this.ctx?.outputLatency || this.ctx?.baseLatency || 0);
-    return this.smoothTime + (this.playing ? (Prefs.get('beatNudge') || 0) / 1000 - lag * this.audio.playbackRate : 0);
+    return this.playing ? (Prefs.get('beatNudge') || 0) / 1000 - lag * this.audio.playbackRate : 0;
   }
   get upcoming() { return this.order.map((i) => this.queue[i]); }
 
