@@ -1,0 +1,56 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Split points review</title>
+<!-- Go through the places tools/split-points.mjs proposes for a long video. Open this page from the lab server (node tools/serve.mjs 8089, then
+     http://localhost:8089/tools/split-review.html), choose the video file and its .split.json (clips/local/split/<name>.split.json), and for each place:
+     "Play" runs 4 seconds before it to 4 after, "Keep"/"Drop" decides, "Add here" puts a place of your own at the picture you are looking at.
+     "Save" downloads <name>.reviewed.json; then node tools/split-points.mjs <video> --review=<that file> --export cuts the kept parts out.
+     The video is played from the file on your own computer, nothing is uploaded. -->
+<style>
+  body { background: #17141d; color: #eee; font: 14px system-ui, sans-serif; margin: 0; padding: 10px; max-width: 980px; margin-inline: auto; }
+  video { width: 100%; max-height: 52vh; background: #000; border-radius: 6px; }
+  canvas { width: 100%; height: 64px; display: block; margin: 6px 0; background: #231f2c; border-radius: 6px; cursor: pointer; }
+  button, input, select { font: inherit; } button { padding: 4px 10px; border-radius: 6px; border: 1px solid #5a5070; background: #2d2738; color: #eee; cursor: pointer; }
+  button.on { background: #3b6e57; border-color: #5fb18a; } button.off { background: #55303a; border-color: #b05a6d; }
+  .row { display: grid; grid-template-columns: 62px 120px 60px 1fr auto; gap: 8px; align-items: center; padding: 4px 6px; border-bottom: 1px solid #2c2736; }
+  .row.cur { background: #2a2540; } .row.dropped { opacity: .45; } .maybe { color: #c9a; } .bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 6px 0; }
+  #list { max-height: 36vh; overflow: auto; border: 1px solid #2c2736; border-radius: 6px; } small { color: #9a93aa; }
+</style>
+<div class="bar"><label>Video <input id="vid" type="file" accept="video/*"></label><label>Places <input id="json" type="file" accept=".json"></label><span id="info"></span></div>
+<video id="v" controls playsinline></video>
+<canvas id="tl" width="1960" height="128"></canvas>
+<div class="bar"><button id="prev">◀ previous (p)</button><button id="next">next (n) ▶</button><button id="play">Play around (space)</button><button id="toggle">Keep / drop (k)</button><button id="add">Add here (a)</button><button id="save">Save</button><small id="sum"></small></div>
+<div id="list"></div>
+<script>
+const $ = (id) => document.getElementById(id), v = $('v'), tl = $('tl'), g = tl.getContext('2d');
+let data = null, pts = [], cur = 0, stopAt = 0, name = 'video';
+const fmt = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+const COL = { song: '#6fb7ff', quiet: '#c0a0ff', cut: '#ffb35c', hand: '#7ee0a0' };
+const colour = (p) => COL[p.kind.split('+')[0]] || '#fff';
+$('vid').onchange = (e) => { const f = e.target.files[0]; if (!f) return; v.src = URL.createObjectURL(f); name = f.name.replace(/\.[^.]+$/, ''); };
+$('json').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; data = JSON.parse(await f.text()); pts = data.points.map((p) => ({ ...p, keep: p.keep ?? true })); cur = 0; if (data.file) name = data.file.replace(/\.[^.]+$/, ''); draw(); list(); };
+function draw() {
+  g.clearRect(0, 0, tl.width, tl.height); if (!data) return;
+  const D = data.duration, X = (t) => (t / D) * tl.width;
+  for (const k of data.cuts || []) { g.fillStyle = 'rgba(255,179,92,.35)'; g.fillRect(X(k) - 1, 100, 2, 28); }
+  pts.forEach((p, i) => { g.strokeStyle = colour(p); g.globalAlpha = p.keep ? 1 : 0.3; g.lineWidth = i === cur ? 6 : p.sure ? 3 : 1.5; g.setLineDash(p.sure ? [] : [6, 5]); g.beginPath(); g.moveTo(X(p.t), 4); g.lineTo(X(p.t), 96); g.stroke(); });
+  g.globalAlpha = 1; g.setLineDash([]); g.fillStyle = '#fff'; g.fillRect(X(v.currentTime || 0) - 1.5, 0, 3, 128);
+}
+function list() {
+  $('list').replaceChildren(...pts.map((p, i) => { const r = document.createElement('div'); r.className = 'row' + (i === cur ? ' cur' : '') + (p.keep ? '' : ' dropped');
+    r.innerHTML = `<b>${fmt(p.t)}</b><span style="color:${colour(p)}">${p.kind}</span><span>${p.strength}</span><span class="${p.sure ? '' : 'maybe'}">${p.bpmBefore ? `tempo ${p.bpmBefore} → ${p.bpmAfter}` : ''}${p.tempoChange ? ' (changes)' : ''}${p.sure ? '' : ' · maybe'}</span>`;
+    const b = document.createElement('button'); b.textContent = p.keep ? 'Keep' : 'Drop'; b.className = p.keep ? 'on' : 'off'; b.onclick = (e) => { e.stopPropagation(); p.keep = !p.keep; list(); draw(); }; r.append(b);
+    r.onclick = () => { cur = i; around(); list(); draw(); }; return r; }));
+  const kept = pts.filter((p) => p.keep).length; $('sum').textContent = `${kept} of ${pts.length} kept`; $('info').textContent = data ? `${fmt(data.duration)} long` : '';
+}
+function around() { const p = pts[cur]; if (!p) return; v.currentTime = Math.max(0, p.t - 4); stopAt = p.t + 4; v.play(); }
+v.ontimeupdate = () => { if (stopAt && v.currentTime >= stopAt) { v.pause(); stopAt = 0; } draw(); };
+tl.onclick = (e) => { if (!data) return; const r = tl.getBoundingClientRect(); v.currentTime = ((e.clientX - r.left) / r.width) * data.duration; stopAt = 0; };
+const go = (d) => { if (!pts.length) return; cur = (cur + d + pts.length) % pts.length; list(); draw(); $('list').children[cur]?.scrollIntoView({ block: 'nearest' }); around(); };
+$('prev').onclick = () => go(-1); $('next').onclick = () => go(1); $('play').onclick = around;
+$('toggle').onclick = () => { if (pts[cur]) { pts[cur].keep = !pts[cur].keep; list(); draw(); } };
+$('add').onclick = () => { if (!data) return; pts.push({ t: +v.currentTime.toFixed(2), kind: 'hand', strength: 9, bpmBefore: 0, bpmAfter: 0, tempoChange: false, sure: true, keep: true }); pts.sort((a, b) => a.t - b.t); cur = pts.findIndex((p) => p.kind === 'hand' && Math.abs(p.t - v.currentTime) < 0.01); list(); draw(); };
+$('save').onclick = () => { if (!data) return; const out = { ...data, points: pts, reviewed: true }, a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 1)], { type: 'application/json' })); a.download = name + '.reviewed.json'; a.click(); };
+addEventListener('keydown', (e) => { if (e.target.tagName === 'INPUT') return; if (e.key === 'n') go(1); else if (e.key === 'p') go(-1); else if (e.key === 'k') $('toggle').click(); else if (e.key === 'a') $('add').click(); else if (e.key === ' ') { e.preventDefault(); around(); } });
+</script>
