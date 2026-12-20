@@ -2,6 +2,14 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.55.0', date: '2026-12-20', title: 'Visual DJ: walking through the clips as points',
+    items: [
+      'The clips are points in a space of how they look, their pace and their energy (tempo and loudness). The next clip is one close by, and the song says which way to go: melody gets the calm points, and each clip stays twice as long; a drop gets the fastest points and changes quicker; a build-up climbs from calm to fast one clip at a time, keeping the look close. The path keeps turning the same way, so it spirals through the neighbourhood.',
+      'On your 38 clips in a made-up song: the clips of calm parts average 0.20 on a 0 to 1 intensity and the drops 0.83 (0.39 and 0.52 before); a build-up goes 0.03, 0.39, 0.58, 0.89. A step is 0.29 apart on average, any two clips 0.40. Settings: Walk through the clips (on by default).',
+      'Mirrored or backwards fillers: about 2 clips in 7 (were 1 in 7).',
+    ],
+  },
+  {
     v: '3.54.0', date: '2026-12-20', title: 'Visual DJ: all the clips get played',
     items: [
       'Fix: a song kept going round the same 3 to 5 clips. The picker only remembered the last few clips, so the best match for the one before was always the same few. It now counts how often each clip and each source video has played in the song and lets the least played go first.',

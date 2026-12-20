@@ -3,6 +3,7 @@
 // picture. They teach the cut fly (train/cutfly.mjs --made) what a hard cut looks like next to every kind of movement; the clips you set by hand stay the test.
 //   node tools/make-trainclips.mjs --synthetic                       footage that ffmpeg makes itself (moving colour fields, fractals, cellular patterns): no licence to ask about
 //   node tools/make-trainclips.mjs --from=<folder of free videos>    any videos (mp4, webm, mkv, mov, avi) in that folder, e.g. public domain films; their own cuts are found and kept out of the pieces
+//   --advanced   every piece may also play backwards (1 in 5), at half or double speed, and may hold a two-picture flash that is not a cut (the fly must not mark it); no video is written for those
 //   options: --out=made (clips/local/made.json; another name keeps another set, e.g. --out=made-street; train/cutfly.mjs --made-file=<name> reads it) --part=first|second (only that half of every source: train on one half and test on the other, so a test never sees footage it learnt from) --near=0.5 (the share of cuts that go to a place within 3 seconds of the one before in the same source: the same shot a moment later, the hard kind of cut, where the picture hardly changes) --clips=120 (made clips) --maxsec=240 (of each source) --seed=1 --video=<folder> (also writes each made clip as a 30 a second mp4 there, to look at in the clip lab)
 // Every source is read once at 30 a second (ffmpeg `fps=30`: the length stays the same, a picture is dropped or doubled where the source has another rate), as the 24 x 24 pictures the lab sees;
 // a made clip is pieces of those, so its cuts are exactly where the pieces meet. Writes clips/local/made.json (no video, no name). A source under a licence that asks for a credit is the
@@ -52,18 +53,20 @@ export function realGaps(file = new URL('../clips/clips.full.json', import.meta.
 }
 
 /** one made clip: [{ source, from, len }] pieces (a piece never has a cut of the source inside it) and the picture numbers where a new piece starts */
-export function plan(sources, gaps, rand, seconds, near = 0) {
+export function plan(sources, gaps, rand, seconds, near = 0, adv = false) {
   const pieces = []; let n = 0, prev = -1;
   const fits = (s, a, len) => a >= 0 && a + len <= s.frames && !s.cutsAt.some((c) => c > a - 1 && c < a + len + 1);
   while (n < seconds * FPS) {
     const len = Math.max(3, Math.round(gaps[Math.floor(rand() * gaps.length)] * FPS));
+    // advanced: the piece may play backwards, at half or double speed (as the app plays clips), and may hold a flash that is not a cut; `span` pictures of the source make `len` pictures
+    const speed = adv ? [0.5, 1, 1, 1, 2][Math.floor(rand() * 5)] : 1, rev = adv && rand() < 0.2, flash = adv && len > 8 && rand() < 0.2 ? 2 + Math.floor(rand() * (len - 6)) : -1, span = Math.max(2, Math.ceil(len * speed));
     let done = false;
     for (let tries = 0; tries < 40 && !done; tries++) {
       const si = prev >= 0 && rand() < 0.5 ? prev : Math.floor(rand() * sources.length), s = sources[si];
-      let a = Math.floor(rand() * Math.max(1, s.frames - len));
-      if (prev >= 0 && si === prev && rand() < near) { const end = pieces.at(-1).from + pieces.at(-1).len; a = end + Math.round((rand() < 0.5 ? -1 : 1) * (6 + rand() * 84)); }   // a moment later (or earlier) in the same shot
-      if (!fits(s, a, len) || (si === prev && pieces.length && Math.abs(a - pieces.at(-1).from - pieces.at(-1).len) < 2 * FPS && si === prev && a < pieces.at(-1).from + pieces.at(-1).len + 1 && a + len > pieces.at(-1).from - 1)) continue;   // not the same stretch again
-      pieces.push({ source: si, from: a, len }); n += len; prev = si; done = true;
+      let a = Math.floor(rand() * Math.max(1, s.frames - span));
+      if (prev >= 0 && si === prev && rand() < near) { const end = pieces.at(-1).from + pieces.at(-1).span; a = end + Math.round((rand() < 0.5 ? -1 : 1) * (6 + rand() * 84)); }   // a moment later (or earlier) in the same shot
+      if (!fits(s, a, span) || (si === prev && pieces.length && Math.abs(a - pieces.at(-1).from - pieces.at(-1).span) < 2 * FPS && si === prev && a < pieces.at(-1).from + pieces.at(-1).span + 1 && a + span > pieces.at(-1).from - 1)) continue;   // not the same stretch again
+      pieces.push({ source: si, from: a, len, span, speed, rev, flash }); n += len; prev = si; done = true;
     }
     if (!done) break;
   }
@@ -73,7 +76,17 @@ export function plan(sources, gaps, rand, seconds, near = 0) {
 
 /** the 24 x 24 pictures of a planned clip and their movement (as the lab measures it) */
 export function motionOf(sources, { pieces, frames }) {
-  const buf = Buffer.concat(pieces.map((p) => sources[p.source].buf.subarray(p.from * N, (p.from + p.len) * N)));
+  const buf = Buffer.concat(pieces.map((p) => {
+    const src = sources[p.source].buf;
+    if (!p.speed || (p.speed === 1 && !p.rev && p.flash == null) || (p.speed === 1 && !p.rev && p.flash < 0)) return src.subarray(p.from * N, (p.from + p.len) * N);
+    const out = Buffer.alloc(p.len * N);
+    for (let k = 0; k < p.len; k++) {
+      const j = Math.min(p.span - 1, Math.floor(k * p.speed)), at = p.from + (p.rev ? p.span - 1 - j : j);
+      src.copy(out, k * N, at * N, (at + 1) * N);
+      if (p.flash >= 0 && (k === p.flash || k === p.flash + 1)) for (let q = 0; q < N; q++) out[k * N + q] = Math.min(255, out[k * N + q] + 70);          // a flash: every picture of it brighter, then back
+    }
+    return out;
+  }));
   return Array.from(measures(buf, Array.from({ length: frames }, (_, i) => i)).motion, (x) => Math.round(x * 100) / 100);
 }
 
@@ -96,9 +109,9 @@ if (/[\\/]make-trainclips\.mjs$/.test(process.argv[1] || '')) {
   const part = arg('part', null), sources = []; for (const f of files) { let s = readSource(ffmpeg, f, maxsec); if (part) s = halfOf(s, part); console.log(`  ${f.name}: ${s.frames} pictures, ${s.cutsAt.length} cuts of its own`); if (s.frames >= 90) sources.push(s); }
   const gaps = realGaps(), clips = [], vdir = arg('video', null); if (vdir) fs.mkdirSync(vdir, { recursive: true });
   for (let k = 0; k < count; k++) {
-    const p = plan(sources, gaps, rand, 8 + rand() * 12, Number(arg('near', 0))); if (p.cuts.length < 3) continue;
+    const p = plan(sources, gaps, rand, 8 + rand() * 12, Number(arg('near', 0)), process.argv.includes('--advanced')); if (p.cuts.length < 3) continue;
     clips.push({ step: 1000 / FPS, motion: motionOf(sources, p), cuts: p.cuts });
-    if (vdir) writeVideo(ffmpeg, files, p, path.join(vdir, `made-${String(k).padStart(3, '0')}.mp4`));
+    if (vdir && !process.argv.includes('--advanced')) writeVideo(ffmpeg, files, p, path.join(vdir, `made-${String(k).padStart(3, '0')}.mp4`));
   }
   const out = arg('out', 'made');
   fs.writeFileSync(new URL(`../clips/local/${out}.json`, import.meta.url), JSON.stringify({ fps: FPS, clips }));

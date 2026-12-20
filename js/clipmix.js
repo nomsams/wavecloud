@@ -2,6 +2,7 @@
 // (a clip that joins the last picture, looks alike, has a pace that suits the part of the song, and fits the tempo), and how it comes in.
 import { joinScore, lookDistance } from './clipstyle.js';
 import { loopBeats, clipRhythm } from './clipgrid.js';
+import { walkScore, intensity } from './clipwalk.js';
 
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 
@@ -49,12 +50,12 @@ export function sectionAt(mix, sec, { barSec = 2, energy = 0.5, trend = 0 } = {}
   if (drops.length || breaks.length) {
     const lastDrop = [...drops].reverse().find((d) => d <= sec), nextDrop = drops.find((d) => d > sec);
     if (lastDrop != null && sec - lastDrop < 16 * barSec) return { kind: 'drop' };
-    if (nextDrop != null && nextDrop - sec <= 8 * barSec) return { kind: 'build' };
+    if (nextDrop != null && nextDrop - sec <= 8 * barSec) return { kind: 'build', p: clamp(1 - (nextDrop - sec) / (8 * barSec)) };      // p: how far up the ladder (0 at the start of the build-up, 1 at the drop)
     const lastBreak = [...breaks].reverse().find((b) => b <= sec);
     if (lastBreak != null && sec - lastBreak < 24 * barSec && (lastDrop == null || lastDrop < lastBreak)) return { kind: 'break' };
     return { kind: 'flow' };
   }
-  if (trend > 0.25 && energy < 0.8) return { kind: 'build' };
+  if (trend > 0.25 && energy < 0.8) return { kind: 'build', p: clamp(energy) };
   if (energy > 0.72) return { kind: 'drop' };
   if (energy < 0.25) return { kind: 'break' };
   return { kind: 'flow' };
@@ -78,13 +79,13 @@ export function slowChoice(seed, clip, calm, pref = 'marked', brk = false) {
   if (clip?.slow === true) return true;
   return !!calm && (clip?.pace ?? 0.4) < 0.55 && rnd(seed + 5.3) < (brk ? 0.75 : 0.4);
 }
-/** Whether a clip is shown as it is, backwards ('reverse') or mirrored ('mirror'). Mostly as it is: the first clip of a source video never, and over a source video at most a third of the
- *  bars so far are fillers like these (about one clip in 7 overall). A reversed clip comes more in build-ups and breakdowns (tension), a mirrored one in drops.
+/** Whether a clip is shown as it is, backwards ('reverse') or mirrored ('mirror'). Mostly as it is: the first clip of a source video never, and over a source video at most half of the
+ *  bars so far are fillers like these (about two clips in 7 overall). A reversed clip comes more in build-ups and breakdowns (tension), a mirrored one in drops.
  *  @param seed same for the same place in the song  @param s {first (the first clip of a run of one source video), total (bars played of it so far), fill (bars of them that were fillers), bars (of this clip), kind (the part of the song)} */
 export function fillerMode(seed, { first = false, total = 0, fill = 0, bars = 2, kind = 'flow' } = {}) {
   if (first) return 'normal';
-  if (fill + bars > 0.34 * (total + bars)) return 'normal';
-  if (rnd(seed) > 0.3) return 'normal';
+  if (fill + bars > 0.5 * (total + bars)) return 'normal';
+  if (rnd(seed) > 0.45) return 'normal';
   return rnd(seed + 9.1) < (kind === 'build' || kind === 'break' ? 0.65 : 0.35) ? 'reverse' : 'mirror';
 }
 
@@ -163,13 +164,14 @@ export function pickNext(from, items, ctx, slot = 0) {
   const m = ctx?.mother;
   if (m?.groups) {
     const keyOf = (it) => m.groups.get(it.id) || it.id, same = pool.filter((it) => keyOf(it) === m.key);
-    if (m.left > 0 && same.length) pool = same;
+    const fn = ctx.walk?.nodes?.get(from?.id), pull = fn ? Math.abs(ctx.walk.target - intensity(fn)) : 0;          // the song wants a very different intensity than this source video has: leave it before its run is over
+    if (m.left > 0 && same.length && pull < 0.22) pool = same;
     else {
       const other = pool.filter((it) => keyOf(it) !== m.key);
       if (other.length) {
         pool = other; leaving = true;
         const target = m.graph ? pickMother(m.key, m.graph, { dir: m.dir || 0, hist: m.hist || [], count: ctx.plays ? (k) => other.reduce((n, it) => n + (keyOf(it) === k ? ctx.plays.get(it.id) || 0 : 0), 0) / Math.max(1, other.filter((it) => keyOf(it) === k).length) : null }) : null, only = target ? other.filter((it) => keyOf(it) === target) : [];
-        if (only.length) pool = only;                                                    // to a neighbouring source video, the way the song is going
+        if (only.length && !ctx.walk) pool = only;                                       // to a neighbouring source video, the way the song is going (with the walk, the nodes decide: every other clip is a candidate and the closest ones win)
       }
     }
   }
@@ -179,7 +181,7 @@ export function pickNext(from, items, ctx, slot = 0) {
     const hash = (Math.sin((slot + 1) * 12.9898 + it.id.length * 78.233 + [...it.id].reduce((s, c) => s + c.charCodeAt(0), 0)) * 43758.5453) % 1;
     const idx = leaving ? (m.hist || []).indexOf(m.groups.get(it.id) || it.id) : -1, stale = idx < 0 ? 0 : 0.3 * (1 - idx / ((m.hist || []).length || 1));      // moving on: the source heard longest ago first
     const tired = plays ? 0.3 * Math.min(3, (plays.get(it.id) || 0) - fewest) : 0;                                   // one that has played more than the least played in this song waits
-    const s = mixScore(from, it, ctx) + 0.04 * Math.abs(hash) - stale - tired;
+    const s = mixScore(from, it, ctx) + 0.04 * Math.abs(hash) - stale - tired + (ctx?.walk ? walkScore(from, it, ctx.walk) : 0);
     if (!best || s > best.s) best = { it, s };
   }
   return best?.it || null;

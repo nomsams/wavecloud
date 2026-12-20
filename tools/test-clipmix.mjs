@@ -139,10 +139,10 @@ console.log(`${ran} checks passed`);
     const first = i % 4 === 0; if (first) { tot = 0; fill = 0; }
     const kind = i % 20 < 10 ? 'build' : 'drop', m = fillerMode(i * 7 + 3, { first, total: tot, fill, bars: 8, kind });
     tot += 8; n++; if (m !== 'normal') { fills++; fill += 8; if (first) firstFill++; if (kind === 'build') { fb++; if (m === 'reverse') revBuild++; } else { fd++; if (m === 'reverse') revDrop++; } }
-    assert.ok(fill <= 0.34 * tot + 1e-9, 'never more than a third of a source video');
+    assert.ok(fill <= 0.5 * tot + 1e-9, 'never more than half of a source video');
   }
   assert.equal(firstFill, 0, 'the first clip of a source video is never a filler');
-  assert.ok(fills / n > 0.05 && fills / n < 0.2, 'fillers are few: ' + (fills / n).toFixed(3));
+  assert.ok(fills / n > 0.2 && fills / n < 0.36, 'about two in seven: ' + (fills / n).toFixed(3));
   assert.ok(revBuild / fb > revDrop / fd + 0.1, 'backwards more in build-ups than drops');
   const { calmPart, slowChoice } = await import('../js/clipmix.js');
   assert.ok(calmPart({ kind: 'break' }, 0.9) && calmPart({ kind: 'flow' }, 0.2) && !calmPart({ kind: 'flow' }, 0.5) && !calmPart({ kind: 'drop' }, 0.1), 'calm parts');

@@ -9,6 +9,7 @@ import { decodeGif } from './gifdecode.js';
 import { FEELS, LOOP_CHOICES, cumulative, motionOf, impactOf, pickLoopBeats, suggestMarks, frameAt, phaseAt } from './giftime.js';
 import { clipTimeAt, hitTimes, frameAtMs, clipRhythm, sameClip } from './clipgrid.js';
 import { openVideo } from './clipscan.js';
+import { buildNodes, targetFor, intensity, heading } from './clipwalk.js';
 import { fitLoop, pickNext, transitionFor, motherGroups, motherGraph, stepMother, sectionAt, fillerMode, calmPart, slowChoice } from './clipmix.js';
 import { clipId } from './clipid.js';
 import { parseFileLink, labelOf, parseList, parseSheets, LIST_NAME, mb } from './dropbox.js';
@@ -336,7 +337,7 @@ export class GifDancer {
   /** half speed for this clip: as marked in the lab, for all, or never (Half speed in the panel); only where it fits (see clipmix.slowOk) */
   /** half speed for this clip now: what its stretch of the song decided (a calm part slows more clips), else the setting */
   slowOf(item, over = (this.slowSeg ||= new Map()).get(item.id)) { if (over !== undefined) return over; const m = Prefs.get('gifSlow') || 'marked'; return m === 'all' || (m === 'marked' && item.clip?.slow === true); }
-  holdBars(item, slow = undefined, calm = false) {
+  holdBars(item, slow = undefined, calm = false, kind = '') {
     const set = (Prefs.get('gifHold') || {})[item.id] ?? item.clip?.hold;
     if (set > 0) return Math.max(1, Math.round(set));
     const max = Number(Prefs.get('gifSwitch')) || 8, P = this.songBeatMs || 500;
@@ -346,7 +347,8 @@ export class GifDancer {
     if (bars >= 4) bars = Math.round(bars / 2) * 2;                                       // whole phrases
     const minBars = Math.max(2, Math.ceil(5 / ((4 * P) / 1000)));                          // never under about 5 seconds on one clip, however fast the song is (at 176 BPM two bars are 2.7 s)
     bars = Math.max(bars, minBars); if (bars >= 4) bars = Math.round(bars / 2) * 2;
-    if (calm) bars = Math.round((bars * 1.5) / 2) * 2;                                      // a calm part: stay on a clip half as long again
+    if (calm) bars = Math.round((bars * 2) / 2) * 2;                                        // a calm part (melody): stay on a clip twice as long
+    else if (kind === 'drop') bars = Math.max(minBars, Math.round((bars * 0.75) / 2) * 2);   // a drop: quicker changes
     return Math.max(2, Math.min(max, bars));
   }
 
@@ -363,6 +365,7 @@ export class GifDancer {
     const clips = Prefs.get('gifMix') !== false ? items.filter((i) => i.clip) : [], use = clips.length > 1 ? clips : null;
     const bar = Math.floor(b / 4);
     const sig = use ? use.map((i) => i.id + (i.clip?.mother || '')).join('|') : '', same = Prefs.get('gifMother') !== 'off' && use;
+    if (use && this.walkSig !== sig) { this.walkSig = sig; this.nodes = buildNodes(use); }
     if (same && this.motherSig !== sig) { this.motherSig = sig; this.motherOf = motherGroups(use); this.motherNear = motherGraph(use, this.motherOf); }
     const sizeOf = (key) => { let n = 0; for (const v of this.motherOf.values()) if (v === key) n++; return n; };
     if (!segs.length) { const first = use && !use.includes(base) ? use[0] : base; segs.push({ item: first, bar: 0, bars: this.holdBars(first), e: this.energy, mom: same ? stepMother(null, this.motherOf.get(first.id) || first.id, sizeOf(this.motherOf.get(first.id) || first.id), 0) : null }); }
@@ -371,14 +374,16 @@ export class GifDancer {
       for (let i = segs.length - 1; i >= 0; i--) { const id = segs[i].item.id; plays.set(id, (plays.get(id) || 0) + 1); if (!recent.includes(id) && recent.length < Math.min(10, Math.max(6, (use || items).length - 2))) recent.push(id); }
       const dirNow = clamp((this.energy - (last.e ?? this.energy)) * 5, -1, 1), startBeat = (last.bar + last.bars) * 4, P = this.songBeatMs || 500;
       const section = sectionAt(this.stage.track?.mix, this.player.heardTime + ((startBeat - b) * P) / 1000, { barSec: (4 * P) / 1000, energy: this.energy, trend: dirNow });      // build-up, drop, breakdown or flow
-      const mother = same && last.mom ? { ...last.mom, groups: this.motherOf, graph: this.motherNear, dir: clamp((this.energy - (last.e ?? this.energy)) * 5, -1, 1) } : null;                  // the source video of the clips so far: a few clips from it, then another one
-      const next = use ? pickNext(last.item, use, { energy: this.energy, songBeatMs: this.songBeatMs || 500, recent, plays, slow: Prefs.get('gifSlow') || 'marked', mother, section }, segs.length) || last.item
+      const fromNode = this.nodes?.get(last.item.id), walk = use && Prefs.get('gifWalk') !== 'off' && fromNode ? { nodes: this.nodes, target: targetFor(section, this.energy, intensity(fromNode)), heading: last.heading ?? null } : null;      // the clips as points: close by, the intensity of this part of the song, and a spiral
+      const mother = same && last.mom ? { ...last.mom, groups: this.motherOf, graph: this.motherNear, dir: walk ? clamp((walk.target - intensity(fromNode)) * 3, -1, 1) : clamp((this.energy - (last.e ?? this.energy)) * 5, -1, 1) } : null;                  // the source video of the clips so far: a few clips from it, then another one
+      const next = use ? pickNext(last.item, use, { energy: this.energy, songBeatMs: this.songBeatMs || 500, recent, plays, slow: Prefs.get('gifSlow') || 'marked', mother, section, walk }, segs.length) || last.item
         : items[(items.indexOf(last.item) + 1) % items.length];
       const nk = same ? this.motherOf.get(next.id) || next.id : null;
-      const calm = calmPart(section, this.energy), slow = slowChoice(segs.length * 13 + [...next.id].reduce((a, c) => a + c.charCodeAt(0), 0), next.clip, calm, Prefs.get('gifSlow') || 'marked', section.kind === 'break'), nbars = this.holdBars(next, slow, calm), fresh = !same || !last.mom || last.mom.key !== nk, mom = same ? stepMother(last.mom, nk, sizeOf(nk), segs.length) : null;
+      const calm = calmPart(section, this.energy), slow = slowChoice(segs.length * 13 + [...next.id].reduce((a, c) => a + c.charCodeAt(0), 0), next.clip, calm, Prefs.get('gifSlow') || 'marked', section.kind === 'break'), nbars = this.holdBars(next, slow, calm, section.kind), fresh = !same || !last.mom || last.mom.key !== nk, mom = same ? stepMother(last.mom, nk, sizeOf(nk), segs.length) : null;
       const mode = same && Prefs.get('gifFill') !== 'off' ? fillerMode(segs.length * 7 + [...next.id].reduce((a, c) => a + c.charCodeAt(0), 0), { first: fresh, total: fresh ? 0 : last.mom.total || 0, fill: fresh ? 0 : last.mom.fill || 0, bars: nbars, kind: section.kind }) : 'normal';
       if (mom) { mom.total = (fresh ? 0 : last.mom.total || 0) + nbars; mom.fill = (fresh ? 0 : last.mom.fill || 0) + (mode === 'normal' ? 0 : nbars); }
-      segs.push({ item: next, bar: last.bar + last.bars, bars: nbars, e: this.energy, mode, section: section.kind, slow, mom });
+      const nn = this.nodes?.get(next.id), hd = walk && nn ? heading(fromNode, nn) : null;
+      segs.push({ item: next, bar: last.bar + last.bars, bars: nbars, e: this.energy, mode, section: section.kind, slow, mom, heading: hd ?? last.heading ?? null });
     }
     for (let i = segs.length - 1; i >= 0; i--) if (segs[i].bar <= bar) return segs[i];
     return segs[0];
@@ -432,7 +437,8 @@ export class GifDancer {
       <label title="A clip that is cut into parts: the shortest time one shot stays on. One bar: short shots are joined and every cut falls on beat 1.">Shortest shot <select data-k="shot"><option value="bar">One bar (cuts on beat 1)</option><option value="beats2">Two beats</option><option value="off">As cut</option></select></label>
       <label class="tick" title="The clip seen through fluted glass: thin horizontal strips that bend the picture a little (very subtle)">Reeded glass blur (very subtle) <input data-k="glass" type="checkbox"></label>
       <label class="tick" title="A very subtle pink bloom round the bright parts of the picture">Neon glow (very subtle) <input data-k="glow" type="checkbox"></label>
-      <label title="Mostly clips play as they are. Of the bars of one source video up to a third are fillers: a clip mirrored, or played backwards (backwards more in build-ups and breakdowns).">Mirrored and backwards fillers <select data-k="fill"><option value="on">A few (about 1 clip in 7)</option><option value="off">None</option></select></label>
+      <label title="Mostly clips play as they are. Of the bars of one source video up to half are fillers: a clip mirrored, or played backwards (backwards more in build-ups and breakdowns).">Mirrored and backwards fillers <select data-k="fill"><option value="on">Some (about 2 clips in 7)</option><option value="off">None</option></select></label>
+      <label title="The clips are points in a space (how they look, their pace and their energy). The next clip is one close by; melody gets the calm ones for twice as long, a build-up climbs from calm to fast one clip at a time, a drop gets the fastest and changes quicker.">Walk through the clips <select data-k="walk"><option value="on">By look, pace and energy</option><option value="off">Off</option></select></label>
       <label>Effects at the cuts <select data-k="fx"><option value="full">Full neon</option><option value="subtle">Subtle</option><option value="off">Off</option></select></label>
       <label class="tick">Neon grade (violet corners, scan lines) <input data-k="grade" type="checkbox"></label>
       <label>Black between cuts <select data-k="black"><option value="cuts">At the cuts</option><option value="beat2">At the cuts and every 2nd beat</option><option value="off">Off (fade instead)</option></select></label>
@@ -490,6 +496,7 @@ export class GifDancer {
       else if (k === 'beat') Prefs.set('gifBeat', v);
       else if (k === 'shape') Prefs.set('gifShape', v);
       else if (k === 'fill') { Prefs.set('gifFill', v); this.segs.length = 0; }
+      else if (k === 'walk') { Prefs.set('gifWalk', v); this.segs.length = 0; }
       else if (k === 'shot') Prefs.set('gifShot', v);
       else if (k === 'light') { Prefs.set('gifLight', v); this.cache.clear(); this.dropLayers(); }
       else if (k === 'content') { Prefs.set('gifContent', v); this.segs.length = 0; if (v === 'nssfw') this.autoDropbox(true); }
@@ -550,7 +557,7 @@ export class GifDancer {
     q('mother').value = Prefs.get('gifMother') === 'off' ? 'off' : 'on';
     q('hq').checked = Prefs.get('gifHq') === true;
     q('beat').value = Prefs.get('gifBeat') || 'soft';
-    q('glass').checked = Prefs.get('gifGlass') !== false; q('glow').checked = Prefs.get('gifGlow') !== false; q('fill').value = Prefs.get('gifFill') === 'off' ? 'off' : 'on';
+    q('glass').checked = Prefs.get('gifGlass') !== false; q('glow').checked = Prefs.get('gifGlow') !== false; q('fill').value = Prefs.get('gifFill') === 'off' ? 'off' : 'on'; q('walk').value = Prefs.get('gifWalk') === 'off' ? 'off' : 'on';
     q('shape').value = Prefs.get('gifShape') || 'heart'; q('jbars').checked = Prefs.get('gifBars') !== false;
     q('light').value = this.light ? 'on' : 'off'; q('shot').value = Prefs.get('gifShot') || 'bar';
     q('grade').checked = Prefs.get('gifGrade') !== false;
