@@ -2,6 +2,15 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.56.0', date: '2026-12-20', title: 'Dancer: skirt, shoulders, clap and fling, build-up hands',
+    items: [
+      'The skirt stays over the legs at every height now, also at its sides and when it leans, and the white line across it follows the skirt instead of sticking out.',
+      'Side step and other moves where one arm reaches across: that arm is drawn in front of the other shoulder and sleeve.',
+      'Clap and fling no longer repeats the same two beats for ever: eight beats with a sweep to each side, quick alternate claps and a wide fling before the turn.',
+      'The build-up: the hands are flat with the palms towards the floor and push upwards, like hitting an air drum from underneath, instead of looking like waving.',
+    ],
+  },
+  {
     v: '3.55.0', date: '2026-12-20', title: 'Visual DJ: walking through the clips as points',
     items: [
       'The clips are points in a space of how they look, their pace and their energy (tempo and loudness). The next clip is one close by, and the song says which way to go: melody gets the calm points, and each clip stays twice as long; a drop gets the fastest points and changes quicker; a build-up climbs from calm to fast one clip at a time, keeping the look close. The path keeps turning the same way, so it spirals through the neighbourhood.',

@@ -43,7 +43,7 @@ export function skeleton(p, body) {
     const onTop = left ? p.cl : p.cr, [wide, up] = body.crown, crown = { x: head.x + side * wide * Math.cos(tilt) + up * Math.sin(tilt), y: head.y + side * wide * Math.sin(tilt) - up * Math.cos(tilt) };
     to.x += (crown.x - to.x) * onTop; to.y += (crown.y - to.y) * onTop;
     const arm = reach(shoulder, to, body.upper * long, body.fore * long, (j) => (left ? p.ul : p.ur) * j.x + 0.4 * j.y, 14);
-    return { side, shoulder, elbow: arm.joint, hand: arm.end, open: left ? p.ol : p.or, near: left ? p.zl : p.zr, breeze: left ? p.bl : p.br, piano: p.piano, play: p.play, ears: onTop, flick: p.flick };
+    return { side, shoulder, elbow: arm.joint, hand: arm.end, open: left ? p.ol : p.or, near: left ? p.zl : p.zr, breeze: left ? p.bl : p.br, piano: p.piano, flat: p.flat, play: p.play, ears: onTop, flick: p.flick };
   });
   return { hip, neck, head, tilt, at, legs, arms, face: p.face, shrug: [p.sl, p.sr] };   // shrug: for the top of the torso
 }
@@ -67,11 +67,13 @@ export function legCover(rig, y, radius) {
 /**
  * A point of a skirt's hem: `up` down the torso (negative is below the hips) and `side` across it, moved by the swinging cloth (js/dancecloth.js)
  * and then kept outside the legs: the hem never ends inside a leg that is spread or kicked out, and a swing never pulls it off one.
- * `cover` is legCover() at the height of this hem; u (-1..1) is the place along it.
+ * `cover` is legCover() at the height of this hem, or a function of the height that gives it (the hem of a leaning skirt is not level, and the
+ * legs under each of its points are the ones at that point's own height); u (-1..1) is the place along it.
  */
 export function hemPoint(rig, up, side, u, cloth, k, cover) {
   const q = rig.at(up, side), o = cloth ? cloth.at(u, k) : null;
   let x = o ? q.x + o.dx : q.x; const y = o ? q.y + o.dy : q.y;
+  if (typeof cover === 'function') cover = cover(y);
   if (cover) {
     const mid = rig.hip.x;
     if (u > 0) x = Math.max(x, mid + (cover.right - mid) * u); else if (u < 0) x = Math.min(x, mid + (cover.left - mid) * -u);
@@ -95,6 +97,14 @@ export function drawHand(c, arm, r, skin, ink) {
   if (arm.open < 0.5) {
     disc(x, y, s + 2.2, ink); disc(x, y, s, skin);
     disc(x - arm.side * s * 0.75, y - s * 0.5, s * 0.42 + 1.6, ink); disc(x - arm.side * s * 0.75, y - s * 0.5, s * 0.42, skin);
+    return;
+  }
+  if (arm.flat > 0.5) {                                          // a flat palm towards the floor, the fingers together and pointing out: a hand that is about to hit something from underneath
+    const out = arm.side, reachX = s * 2.5, thick = s * 1.05, tip = { x: x + out * reachX, y: y + s * 0.1 };
+    const bar = (width, colour) => { c.lineWidth = width; c.strokeStyle = colour; c.beginPath(); c.moveTo(x, y); c.lineTo(tip.x, tip.y); c.stroke(); };
+    bar(thick * 2 + 3.6, ink); disc(x, y, thick + 1.8, ink); bar(thick * 2, skin); disc(x, y, thick, skin);
+    c.lineWidth = 1.3; c.strokeStyle = ink; c.beginPath(); c.moveTo(x + out * s * 1.3, y + thick * 0.15); c.lineTo(tip.x - out * 1, tip.y + thick * 0.15); c.stroke();         // where the fingers part
+    disc(x + out * s * 0.35, y + thick * 0.95, s * 0.42 + 1.6, ink); disc(x + out * s * 0.35, y + thick * 0.95, s * 0.42, skin);                       // the thumb under the palm
     return;
   }
   const fingers = [];

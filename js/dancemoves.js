@@ -18,6 +18,7 @@ const REST = { hx: 0, hy: -104, lean: 0, tilt: 0, flx: -20, fly: 0, frx: 20, fry
   zl: 0, zr: 0,       // the hand comes towards you
   long: 0,            // the arms stretch, cartoon style
   piano: 0, play: 0,  // fingers pointing down and tapping (play counts the taps)
+  flat: 0,            // the palm held flat towards the floor, fingers together and pointing outwards (hitting an air drum from underneath)
   keys: 0,            // the air piano shows
   bl: 0, br: 0,       // the breeze of a fanning hand
   sl: 0, sr: 0,       // shoulder lifted (negative: dropped)
@@ -170,7 +171,9 @@ const bunny = (b) => {
 const SWEEP = pose({ flx: -17, frx: 17, alx: 12, aly: 18, arx: 82, ary: 32, ol: 1, or: 1, long: 0.12, mouth: 1 });
 const CLAP = pose({ flx: -17, frx: 17, alx: -36, aly: 44, arx: -25, ary: 43, ur: 0, ol: 1, or: 1, long: 0.15, mouth: 1 });
 const APART = pose({ flx: -17, frx: 17, alx: -42, aly: 36, arx: 42, ary: 36, ol: 1, or: 1, mouth: 1 });
-const CLAPS = [SWEEP, SWEEP, CLAP, APART];
+const FLING = pose({ flx: -17, frx: 17, alx: -88, aly: -34, arx: 88, ary: -34, ol: 1, or: 1, long: 0.2, mouth: 1 });
+// eight beats that do not repeat: sweep and clap to one side, to the other, quick alternating claps, then both arms flung wide twice before the turn
+const CLAPS = [SWEEP, SWEEP, CLAP, APART,  mirror(SWEEP), mirror(SWEEP), mirror(CLAP), APART,  SWEEP, CLAP, mirror(SWEEP), mirror(CLAP),  FLING, APART, FLING, CLAP];
 const clapFling = turning((b) => {
   const x = swayOf(b), knee = x > 0 ? -1 : 1;
   return { ...keys(CLAPS, 0.5, b, 0.6), hx: 15 * x, hy: -106 + 14 * bounceOf(b), lean: -0.2 * x, tilt: 0.14 * x, kl: knee, kr: knee, happy: wrap(b, 8) < 4 ? 1 : 0 };
@@ -229,7 +232,7 @@ const quake = (b, k) => {
  */
 const raise = (u, b) => {
   const k = ease(u), pulse = hit(u < 0.6 ? b : 2 * b), push = Math.pow(pulse, 2), up = 62 - 128 * k - (10 + 16 * k) * push, out = 44 + 50 * k;
-  return pose({ hx: 2 * swing(b, 4) * k, hy: -104 + (5 + 7 * k) * pulse, lift: 7 * k * k * pulse, tilt: 0.04 * swing(b), flx: -22 - 8 * k, frx: 22 + 8 * k, alx: -out, aly: up, arx: out, ary: up, ol: 1, or: 1, piano: 1, long: 0.3 * k, mouth: k, happy: k > 0.7 ? 1 : 0 });
+  return pose({ hx: 2 * swing(b, 4) * k, hy: -104 + (5 + 7 * k) * pulse, lift: 7 * k * k * pulse, tilt: 0.04 * swing(b), flx: -22 - 8 * k, frx: 22 + 8 * k, alx: -out, aly: up, arx: out, ary: up, ol: 1, or: 1, flat: 1, long: 0.3 * k, mouth: k, happy: k > 0.7 ? 1 : 0 });
 };
 /** the hands high, waving and shaking, the knees starting to tremble: left is how many beats the drop is away */
 const holdUp = (b, left = 4) => {

@@ -29,7 +29,7 @@ import { TRACES } from '../js/movedata.js';
 const $ = (id) => document.getElementById(id), q = new URLSearchParams(location.search), CH = { anime: CHAN, classic: CLASSIC };
 $('move').innerHTML = MOVES.map(([v, n]) => `<option value="${v}">${n}</option>`).join('');
 if (q.get('move')) $('move').value = q.get('move'); if (q.get('look')) $('look').value = q.get('look');
-const ACCENT = [225, 29, 72];
+const ACCENT = [225, 29, 72], S = Number(q.get('size')) || 1;      // ?size=2 draws the snapshots twice as big
 function paint(c, cloth, p, w, h, beat) {
   c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, w, h);
   const k = h / 440; c.setTransform(k, 0, 0, k, w / 2, 400 * k);
@@ -42,7 +42,7 @@ function strip() {
   // run three cycles first so that the skirt is in its rhythm, then take the pictures of the next one
   const frames = [];
   for (let t = 0; t < cyc * 4 * 60; t++) { const b = t / 60 / spb, p = poseOf(move, b); cloth.step(dt, p.hx + p.dx, -p.hy + p.lift); if (b >= cyc * 3 && frames.length < n && b - cyc * 3 >= (frames.length * cyc) / n) frames.push({ b, p, cloth: Object.assign(new Cloth(), { x: cloth.x.slice(), v: cloth.v.slice(), rise: cloth.rise, last: [0, 0] }) }); }
-  for (const f of frames) { const cv = document.createElement('canvas'); cv.width = 240; cv.height = 300; box.append(cv); paint(cv.getContext('2d'), $('cloth').checked ? f.cloth : null, f.p, 240, 300, f.b); }
+  for (const f of frames) { const cv = document.createElement('canvas'); cv.width = 240 * S; cv.height = 300 * S; box.append(cv); paint(cv.getContext('2d'), $('cloth').checked ? f.cloth : null, f.p, 240 * S, 300 * S, f.b); }
   $('out').textContent = `${move}: ${cyc} beats a cycle, ${n} snapshots, bpm ${bpm}`;
 }
 let raf = 0;

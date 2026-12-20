@@ -80,13 +80,27 @@ for (const [ch, find, depth, radius] of SKIRTS) for (const [move] of MOVES) {
     if (i < 60 * 6 || i % 7) continue;
     const { g, shapes } = recorder(); drawDancer(g, ch, p, [200, 60, 90], { cloth: cl });
     const skirt = shapes.find(find); assert.ok(skirt, ch.name + ' draws a skirt');
-    const rig = skeleton(p, ch.body), cover = legCover(rig, rig.at(-depth, 0).y, radius);
-    if (!cover) continue;
-    const low = skirt.path.filter(([, y]) => Math.abs(y - rig.at(-depth, 0).y) < 14);        // the hem points
-    const xs = low.map(([x]) => x), out = Math.max(cover.right - Math.max(...xs), Math.min(...xs) - cover.left);
-    worst = Math.max(worst, out); checked++;
+    if (ch === CLASSIC) {                                                                          // its skirt is a plain polygon: the hem reaches past the outer edge of both legs
+      const rig = skeleton(p, ch.body), cover = legCover(rig, rig.at(-depth, 0).y, radius);
+      if (!cover) continue;
+      const low = skirt.path.filter(([, y]) => Math.abs(y - rig.at(-depth, 0).y) < 14), xs = low.map(([x]) => x);
+      worst = Math.max(worst, cover.right - Math.max(...xs), Math.min(...xs) - cover.left); checked++; continue;
+    }
+    // the part of each leg that is level with the skirt (not its lowest 12 units, where the hem is scalloped and the leg comes out from under it)
+    // has to lie inside the drawn outline of the skirt, its centre line and its outer edge: no thigh beside the skirt at any height
+    const rig = skeleton(p, ch.body), ys = skirt.path.map(([, y]) => y), top = Math.min(...ys) + 3, bottom = Math.max(...ys) - 12;
+    const inside = (x, y) => { let c = false; const P = skirt.path; for (let i = 0, j = P.length - 1; i < P.length; j = i++) if ((P[i][1] > y) !== (P[j][1] > y) && x < ((P[j][0] - P[i][0]) * (y - P[i][1])) / (P[j][1] - P[i][1]) + P[i][0]) c = !c; return c; };
+    for (const { side, root, knee, foot } of rig.legs) if (knee.y > root.y + 15) for (const [a, b] of [[root, knee], [knee, foot]]) if (Math.abs(b.x - a.x) <= 1.2 * Math.abs(b.y - a.y)) for (let t = 0; t <= 1; t += 0.1) {     // (a knee lifted sideways comes out in front of the skirt, that is not a leg through it)
+      const x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t; if (y < top || y > bottom) continue;
+      for (const xx of [x, x + side * radius * 0.8]) {
+        const near = skirt.path.filter(([px]) => Math.abs(px - xx) < 14).map(([, py]) => py);          // a leaning skirt is lower on one side: above its hem where this leg is
+        if (!near.length || y > Math.max(...near) - 11) continue;
+        let d = 0; while (!inside(xx - side * d, y) && d < 40) d += 0.5;                         // how far in from the outline the point is
+        worst = Math.max(worst, d); checked++;
+      }
+    }
   }
 }
 assert.ok(checked > 1000, 'checked ' + checked + ' frames');
-assert.ok(worst < 0.5, 'a leg sticks out of the skirt by ' + worst.toFixed(1) + ' units'); ok++;
+assert.ok(worst < 1, 'a leg sticks out of the skirt by ' + worst.toFixed(1) + ' units'); ok++;
 console.log(ok + ' checks passed');

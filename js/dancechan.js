@@ -116,16 +116,27 @@ function draw(c, rig, p, accent, { ponytail = 0, blink = false, beat = null, clo
   // the hem swings with the hips (js/dancecloth.js): every point of it is moved by what the cloth says at its place along the hem
   // and it stays over the legs: a hip thrown to one side or a leg spread or kicked out pushes the hem out instead of poking through it
   const hem = (up, side, k, cover, w = 45) => hemPoint(rig, up, side, side / w, cloth, k, cover);          // w: the half width of this frill, so its corner is at u = 1
+  // every point of the skirt is kept over the legs at its own height, the sides too (a thigh thrown out under a leaning skirt used to show beside it)
+  const cov = (y) => legCover(rig, y, 9);
+  // the point of a side of a frill, a fraction f of the way down from its top to its hem (s: -1 left, 1 right)
+  const sideAt = (top, wTop, bottom, wBottom, k, s, f) => hemPoint(rig, top + (bottom - top) * f, s * (wTop + (wBottom - wTop) * f), s, cloth, k * f, cov);
   const frill = (top, wTop, bottom, wBottom, colour, k = 1) => shape(c, colour, () => {
     const l = at(top, -wTop), r = at(top, wTop); c.moveTo(l.x, l.y); c.lineTo(r.x, r.y);
     const n = 6;
-    const cover = legCover(rig, at(bottom, 0).y, 9), edge = hem(bottom, wBottom, k, cover, wBottom); c.lineTo(edge.x, edge.y);
-    for (let i = 1; i <= n; i++) { const mid = hem(bottom - 9, wBottom - ((i - 0.5) / n) * 2 * wBottom, k, cover, wBottom), end = hem(bottom, wBottom - (i / n) * 2 * wBottom, k, cover, wBottom); c.quadraticCurveTo(mid.x, mid.y, end.x, end.y); }
+    for (const f of [0.35, 0.7]) { const q = sideAt(top, wTop, bottom, wBottom, k, 1, f); c.lineTo(q.x, q.y); }
+    const edge = hem(bottom, wBottom, k, cov, wBottom); c.lineTo(edge.x, edge.y);
+    for (let i = 1; i <= n; i++) { const mid = hem(bottom - 9, wBottom - ((i - 0.5) / n) * 2 * wBottom, k, cov, wBottom), end = hem(bottom, wBottom - (i / n) * 2 * wBottom, k, cov, wBottom); c.quadraticCurveTo(mid.x, mid.y, end.x, end.y); }
+    for (const f of [0.7, 0.35]) { const q = sideAt(top, wTop, bottom, wBottom, k, -1, f); c.lineTo(q.x, q.y); }
   });
   // short: the lowest edge of the frill falls halfway between the hip and the knee (a thigh is 44 long, the frill bulges a few units below its hem)
   frill(10, 17, -17, 43, WHITE);
   frill(14, 17, -9, 38, col.main, 0.8);
-  { const l = at(-1, -31), r = at(-1, 31), m = at(-4, 0); stroke(c, WHITE, 3, () => { c.moveTo(l.x, l.y); c.quadraticCurveTo(m.x, m.y, r.x, r.y); }); }
+  {                                                                                    // the white line across the skirt runs from side to side of the coloured frill, so it swings and leans with it
+    const f = (14 + 1) / 23, inset = (p, q) => ({ x: p.x + (q.x - p.x) * 0.1, y: p.y + (q.y - p.y) * 0.1 });
+    const l = sideAt(14, 17, -9, 38, 0.8, -1, f), r = sideAt(14, 17, -9, 38, 0.8, 1, f), m = at(-4, 0), m0 = at(-1, 0), cx = (l.x + r.x) / 2 + m.x - m0.x, cy = (l.y + r.y) / 2 + m.y - m0.y;
+    const a = inset(l, r), b = inset(r, l);
+    stroke(c, WHITE, 3, () => { c.moveTo(a.x, a.y); c.quadraticCurveTo(cx, cy, b.x, b.y); });
+  }
   const poly = (colour, pts, line) => shape(c, colour, () => pts.forEach((q, i) => (i ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y))), line);
   const [sl, sr] = rig.shrug;
   poly(WHITE, [at(50 + sl, -16), at(53 + (sl + sr) / 4, 0), at(50 + sr, 16), at(12, 17), at(12, -17)]);
@@ -182,7 +193,9 @@ function draw(c, rig, p, accent, { ponytail = 0, blink = false, beat = null, clo
 
   // arms with puffy sleeves, in front so raised hands show
   rig.props();
-  for (const arm of rig.arms) {
+  // the arm that reaches furthest across the body is drawn last, so its forearm and hand stay in front of the other arm's shoulder and sleeve
+  const across = (a) => (a.hand.x - a.shoulder.x) * -a.side, order = [...rig.arms].sort((a, b) => across(a) - across(b));
+  for (const arm of order) {
     const { shoulder: root, elbow, hand } = arm;
     limb(c, [root, elbow, hand], 10, SKIN);
     const puff = { x: root.x + (elbow.x - root.x) * 0.22, y: root.y + (elbow.y - root.y) * 0.22 };
