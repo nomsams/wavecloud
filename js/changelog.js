@@ -2,6 +2,14 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.53.0', date: '2026-12-20', title: 'Drive: calm synthwave night drive',
+    items: [
+      'Drive looks like a synthwave night drive now: a dusk sky with stars and a low striped sun, a city skyline with a few lit windows, a faint grid, steady street lamps on the beat, a dark road with thin white lines and a light CRT scanline texture. One violet-and-warm palette, nothing flashes.',
+      'The blocks are other cars (dark, with red tail lights) and the orbs are small pale lights, so it looks like a drive and not like a game.',
+      'The DeLorean is smaller and in dark steel with one dim red light band; the flames behind it on a good run are thin and warm. Traffic is steadier (further apart).',
+    ],
+  },
+  {
     v: '3.52.0', date: '2026-12-20', title: 'Drive: a DeLorean on autopilot',
     items: [
       'The car in Drive is a DeLorean now: brushed steel, louvred rear deck, the slatted red lights across the back, neon edges. With a clean run it leaves two tracks of fire on the road, longer the higher your combo.',
