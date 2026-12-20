@@ -10,7 +10,7 @@ import { drawDancer } from './dancerig.js';
 import { CHAN } from './dancechan.js';
 import { Cloth } from './dancecloth.js';
 import { CLASSIC } from './dancefig.js';
-import { drawStage, STAGE_STYLES, SEE } from './dancestage.js';
+import { drawStage, STAGE_STYLES, SEE, stackOf } from './dancestage.js';
 import { COLS, stored, store, forget, readImage, guessRows, recolour, isOpaque, keyOut, cutPoses } from './dancesheet.js';
 
 const CARAMELL = ['caramell', 'bunny', 'clapfling', 'flail'];        // these bring the party stage with them
@@ -84,7 +84,8 @@ export class Dancer {
       <label>Look <select data-k="look"></select></label>
       <label>Move <select data-k="move"></select></label>
       <label>Party stage <select data-k="stage"><option value="auto">In drops and Caramell moves</option><option value="on">Always</option><option value="off">Off</option></select></label>
-      <label>Backdrop <select data-k="back"><option value="mix">Mix: a new one every 32 beats</option>${STAGE_STYLES.map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select></label>
+      <label class="tick" title="Off: only the party stage and the effects stay (with the party stage on Auto it then stays on all the time)">Show the dancer <input data-k="figure" type="checkbox"></label>
+      <div class="backs" title="Pick one or stack up to three: they are drawn on top of each other"><span>Backdrops (stack up to 3)</span><div data-k="backs"><button type="button" data-b="mix">Mix</button>${STAGE_STYLES.map(([v, n]) => `<button type="button" data-b="${v}">${n}</button>`).join('')}</div></div>
       <label title="How much of the video or picture behind the party stage shows through. Old: as it was">Backdrop see-through <select data-k="see"><option value="old">Old (solid)</option><option value="slight">Slightly</option><option value="more">More</option></select></label>
       <label>Speed <select data-k="speed"><option value="0.5">Half</option><option value="1">On the beat</option><option value="2">Double</option></select></label>
       <label>Timing <input data-k="nudge" type="range" min="-250" max="250" step="10" title="Left: later. Right: earlier"></label>
@@ -104,12 +105,18 @@ export class Dancer {
     top.append(panel);
     this.sheetEl.append(this.stageEl, box);
 
+    panel.addEventListener('click', (e) => {                                     // a backdrop chip adds to the stack or takes out of it (three at most, the oldest goes)
+      const b = e.target.closest('[data-b]'); if (!b) return;
+      let cur = stackOf(Prefs.get('dancerBack') || 'mix'); const id = b.dataset.b;
+      cur = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id].slice(-3);
+      Prefs.set('dancerBack', (cur.length ? cur : ['mix']).join('+')); this.syncBacks(); this.onChange();
+    });
     panel.addEventListener('input', (e) => {
       const k = e.target.dataset.k;
       if (k === 'move') Prefs.set('dancerMove', e.target.value);
       else if (k === 'speed') Prefs.set('dancerSpeed', Number(e.target.value));
       else if (k === 'stage') Prefs.set('dancerStage', e.target.value);
-      else if (k === 'back') Prefs.set('dancerBack', e.target.value);
+      else if (k === 'figure') Prefs.set('dancerFigure', e.target.checked);
       else if (k === 'see') Prefs.set('dancerSee', e.target.value);
       else if (k === 'size') Prefs.set('dancerSize', Number(e.target.value));
       else if (k === 'nudge') Prefs.set('beatNudge', Number(e.target.value));
@@ -152,6 +159,8 @@ export class Dancer {
     box.addEventListener('dragover', (e) => e.preventDefault());
     box.addEventListener('drop', (e) => { e.preventDefault(); this.load([...e.dataTransfer.files]); });
   }
+  /** the chips of the backdrops: the ones in the stack are lit */
+  syncBacks() { const on = stackOf(Prefs.get('dancerBack') || 'mix'); this.panel.querySelectorAll('[data-b]').forEach((b) => b.classList.toggle('on', on.includes(b.dataset.b))); }
   fillPanel() {
     const q = (k) => this.panel.querySelector(`[data-k=${k}]`), own = this.sheet, poses = own?.rec.layout === 'poses';
     const list = !own ? MOVES : poses ? Array.from({ length: own.count }, (_, i) => [String(i), `Pose ${i + 1}`]) : Array.from({ length: own.rec.rows }, (_, i) => [String(i), own.rec.names[i] || `Row ${i + 1}`]);
@@ -162,7 +171,7 @@ export class Dancer {
     options(move, [['auto', 'Auto'], ...list]);
     move.value = list.some(([v]) => v === Prefs.get('dancerMove')) ? Prefs.get('dancerMove') : 'auto';
     q('speed').value = String(Prefs.get('dancerSpeed') || 1);
-    q('stage').value = Prefs.get('dancerStage') || 'auto'; q('back').value = Prefs.get('dancerBack') || 'mix'; q('see').value = SEE[Prefs.get('dancerSee')] ? Prefs.get('dancerSee') : 'slight';
+    q('stage').value = Prefs.get('dancerStage') || 'auto'; q('figure').checked = Prefs.get('dancerFigure') !== false; this.syncBacks(); q('see').value = SEE[Prefs.get('dancerSee')] ? Prefs.get('dancerSee') : 'slight';
     q('size').value = String(Prefs.get('dancerSize') || 1);
     q('nudge').value = String(Prefs.get('beatNudge') || 0);
     q('reflect').checked = Prefs.get('dancerReflect') !== false;
@@ -329,7 +338,8 @@ export class Dancer {
   }
   /** the party stage fades in when it is wanted; returns how far the camera pushes in right now */
   drawParty(now, floor) {
-    const at = this.beat(), mode = Prefs.get('dancerStage') || 'auto', build = at && this.buildAt(at);
+    let mode = Prefs.get('dancerStage') || 'auto'; if (mode === 'auto' && Prefs.get('dancerFigure') === false) mode = 'on';      // without her the stage is what is left
+    const at = this.beat(), build = at && this.buildAt(at);
     // the lights go down for a build-up and slam back on with the drop
     const wanted = at && mode !== 'off' && (mode === 'on' || (build ? build.left <= 0 : (!this.sheet && CARAMELL.includes(this.move)) || this.phraseAt(at)?.mood === 'high'));
     this.party = clamp(this.party + (wanted ? 1 : -1) * clamp((now - this.lastDraw) / 450, 0.02, 0.34), 0, 1);
@@ -356,6 +366,8 @@ export class Dancer {
     const ratio = sheet ? fw / fh : FIG_W / FIG_H;
     const { w, h, x, y, reflect, floor } = this.place(ratio);
     const pose = sheet ? null : this.figurePose(now), zoom = this.drawParty(now, floor), travel = pose ? (pose.dx * h) / FIG_H : 0;     // the moonwalk moves all of her
+    if (Prefs.get('dancerFigure') === false) { this.box.style.visibility = 'hidden'; this.lastDraw = now; return; }       // the stage and the effects without her
+    this.box.style.visibility = '';
     const dpr = Math.min(2, devicePixelRatio || 1), feet = sheet ? h : (h * (FIG_H - 10)) / FIG_H, total = Math.round(feet + h * reflect);
     this.feet = feet;
     this.box.style.setProperty('--feet', `${Math.round(feet)}px`);

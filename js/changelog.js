@@ -2,6 +2,15 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.49.0', date: '2026-12-20', title: 'Moving clips in drops, stacked backdrops, the stage without the dancer',
+    items: [
+      'Fix: clips could show as a still that changes a frame now and then (worst in drops) when their pictures were made by playing the video through on a phone: pictures were copied into several places. They are now exact, and the ready-made sheets also serve with light mode off.',
+      'Backdrops can be stacked (up to three, tap the chips in the dancer panel).',
+      'Show the dancer: off, and only the party stage and the effects stay.',
+      'The anime skirt is shorter: halfway between the hip and the knee.',
+    ],
+  },
+  {
     v: '3.48.1', date: '2026-12-20', title: 'Legs stay under the skirt',
     items: [
       'The skirt hem now stays over her legs: on hip sways, wide stances and kicks the hem is pushed out by the leg instead of the leg poking through it (both looks).',

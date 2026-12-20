@@ -71,7 +71,7 @@ const recorder = () => {
   }, set: (t, k, v) => { if (k === 'fillStyle') fill = v; return true; } });
   return { g, shapes };
 };
-const SKIRTS = [[CLASSIC, (s) => s.fill === '#37323f', 24, 11], [CHAN, (s) => s.fill === '#fffafc' && s.quads >= 6, 25, 9]];
+const SKIRTS = [[CLASSIC, (s) => s.fill === '#37323f', 24, 11], [CHAN, (s) => s.fill === '#fffafc' && s.quads >= 6, 17, 9]];
 let worst = 0, checked = 0;
 for (const [ch, find, depth, radius] of SKIRTS) for (const [move] of MOVES) {
   const cl = new Cloth();

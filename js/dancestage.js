@@ -42,7 +42,9 @@ const hsl = (h, s, l, a = 1) => `hsla(${Math.round(((h % 360) + 360) % 360)},${s
 function heart(g, x, y, s) {
   g.beginPath(); g.moveTo(x, y + s * 0.35); g.bezierCurveTo(x - s * 1.05, y - s * 0.35, x - s * 0.55, y - s * 1.1, x, y - s * 0.5); g.bezierCurveTo(x + s * 0.55, y - s * 1.1, x + s * 1.05, y - s * 0.35, x, y + s * 0.35); g.closePath();
 }
+let STACKED = false;                                                            // a look drawn over another leaves out its own sky
 function sky(g, W, H, stops) {
+  if (STACKED) return;
   const gr = g.createLinearGradient(0, 0, 0, H); stops.forEach(([p, c]) => gr.addColorStop(p, c)); g.fillStyle = gr; g.fillRect(0, 0, W, H);
 }
 
@@ -156,10 +158,19 @@ const LOOKS = {
  * `calm` leaves out the bouncing (for people who asked their device for less motion), `style` one of STAGE_STYLES ('mix' = all of them in turn),
  * `see` how much the picture behind shows through (a key of SEE).
  */
+/** the looks asked for: a name, or several joined with '+' (stacked, at most three); 'mix' is the one that changes every 32 beats */
+export function stackOf(style) {
+  const names = STAGE_STYLES.map((s) => s[0]), want = String(style || 'caramell').split('+').filter((s) => s === 'mix' || names.includes(s));
+  return [...new Set(want.length ? want : ['caramell'])].slice(0, 3);
+}
 export function drawStage(g, W, H, horizon, beat, accent, calm = false, style = 'caramell', see = 'old') {
   const kick = calm ? 0 : bounceOf(beat), eight = Math.floor(beat / 8), colour = [...COLOURS, accent][((eight % 5) + 5) % 5];
-  const names = STAGE_STYLES.map((s) => s[0]), pick = style === 'mix' ? names[(((Math.floor(beat / 32) % names.length) + names.length) % names.length)] : names.includes(style) ? style : 'caramell';
+  const names = STAGE_STYLES.map((s) => s[0]), mixed = names[(((Math.floor(beat / 32) % names.length) + names.length) % names.length)];
   g.clearRect(0, 0, W, H);
   g.fillStyle = `rgba(6,3,14,${(SEE[see] || SEE.old).base})`; g.fillRect(0, 0, W, H);
-  LOOKS[pick](g, W, H, horizon, beat, kick, colour, calm ? 0 : 1, accent);
+  const layers = stackOf(style);
+  layers.forEach((id, i) => {
+    STACKED = i > 0; g.save(); if (i > 0) g.globalAlpha = 0.8;
+    try { LOOKS[id === 'mix' ? mixed : id](g, W, H, horizon, beat, kick, colour, calm ? 0 : 1, accent); } finally { g.restore(); STACKED = false; }
+  });
 }

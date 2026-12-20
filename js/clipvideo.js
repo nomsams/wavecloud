@@ -15,14 +15,15 @@ export async function readVideoLoop(blob, rhythm, { maxSide = 320, maxFrames = 1
     const scale = Math.min(1, maxSide / Math.max(open.w, open.h)), w = Math.max(1, Math.round(open.w * scale)), h = Math.max(1, Math.round(open.h * scale));
     const frames = [], times = [];
     const take = (ms) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(video, 0, 0, w, h); frames.push(c); times.push(ms); };
-    let done = false;
+    let done = false, skipped = 0;
     if ('requestVideoFrameCallback' in video) {                                       // fast: play it and keep the picture nearest to each wanted time
       await seek(video, from);
       let next = 0, stalled = performance.now();
       const frame = (_, meta) => {
         stalled = performance.now();
         const t = meta.mediaTime * 1000;
-        while (next < count && t >= from + next * step - step * 0.5) { take(from + next * step); next++; }
+        // one picture per callback: a phone that delivers fewer pictures than wanted must not have one picture copied into several places (it looks like a still)
+        if (next < count && t >= from + next * step - step * 0.5) { take(from + next * step); next++; while (next < count && t >= from + next * step - step * 0.5) { next++; skipped++; } }
         if (next < count && t < to) video.requestVideoFrameCallback(frame); else done = true;
       };
       video.playbackRate = 2; video.muted = true; video.requestVideoFrameCallback(frame);
@@ -30,7 +31,7 @@ export async function readVideoLoop(blob, rhythm, { maxSide = 320, maxFrames = 1
       while (!done && !video.ended && performance.now() - stalled < 3000) await wait(30);
       video.pause();
     }
-    if (frames.length < count * 0.9) {                                                // or jump to each time
+    if (frames.length < count * 0.9 || skipped > count * 0.04) {                      // or jump to each time (also when the play-through missed pictures: exact, slower, kept for good)
       frames.length = 0; times.length = 0;
       for (let k = 0; k < count; k++) { await seek(video, from + k * step); take(from + k * step); }
     }

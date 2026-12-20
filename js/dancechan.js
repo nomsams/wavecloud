@@ -115,16 +115,17 @@ function draw(c, rig, p, accent, { ponytail = 0, blink = false, beat = null, clo
   // frilly skirt, blouse, big bow
   // the hem swings with the hips (js/dancecloth.js): every point of it is moved by what the cloth says at its place along the hem
   // and it stays over the legs: a hip thrown to one side or a leg spread or kicked out pushes the hem out instead of poking through it
-  const hem = (up, side, k, cover) => hemPoint(rig, up, side, side / 45, cloth, k, cover);
+  const hem = (up, side, k, cover, w = 45) => hemPoint(rig, up, side, side / w, cloth, k, cover);          // w: the half width of this frill, so its corner is at u = 1
   const frill = (top, wTop, bottom, wBottom, colour, k = 1) => shape(c, colour, () => {
     const l = at(top, -wTop), r = at(top, wTop); c.moveTo(l.x, l.y); c.lineTo(r.x, r.y);
     const n = 6;
-    const cover = legCover(rig, at(bottom, 0).y, 9), edge = hem(bottom, wBottom, k, cover); c.lineTo(edge.x, edge.y);
-    for (let i = 1; i <= n; i++) { const mid = hem(bottom - 9, wBottom - ((i - 0.5) / n) * 2 * wBottom, k, cover), end = hem(bottom, wBottom - (i / n) * 2 * wBottom, k, cover); c.quadraticCurveTo(mid.x, mid.y, end.x, end.y); }
+    const cover = legCover(rig, at(bottom, 0).y, 9), edge = hem(bottom, wBottom, k, cover, wBottom); c.lineTo(edge.x, edge.y);
+    for (let i = 1; i <= n; i++) { const mid = hem(bottom - 9, wBottom - ((i - 0.5) / n) * 2 * wBottom, k, cover, wBottom), end = hem(bottom, wBottom - (i / n) * 2 * wBottom, k, cover, wBottom); c.quadraticCurveTo(mid.x, mid.y, end.x, end.y); }
   });
-  frill(10, 17, -25, 45, WHITE);
-  frill(14, 17, -16, 40, col.main, 0.8);
-  { const l = at(-8, -33), r = at(-8, 33), m = at(-11, 0); stroke(c, WHITE, 3, () => { c.moveTo(l.x, l.y); c.quadraticCurveTo(m.x, m.y, r.x, r.y); }); }
+  // short: the lowest edge of the frill falls halfway between the hip and the knee (a thigh is 44 long, the frill bulges a few units below its hem)
+  frill(10, 17, -17, 43, WHITE);
+  frill(14, 17, -9, 38, col.main, 0.8);
+  { const l = at(-1, -31), r = at(-1, 31), m = at(-4, 0); stroke(c, WHITE, 3, () => { c.moveTo(l.x, l.y); c.quadraticCurveTo(m.x, m.y, r.x, r.y); }); }
   const poly = (colour, pts, line) => shape(c, colour, () => pts.forEach((q, i) => (i ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y))), line);
   const [sl, sr] = rig.shrug;
   poly(WHITE, [at(50 + sl, -16), at(53 + (sl + sr) / 4, 0), at(50 + sr, 16), at(12, 17), at(12, -17)]);

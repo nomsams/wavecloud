@@ -220,10 +220,10 @@ export class GifDancer {
     return parseList(json);
   }
   /** The pack of picture sheets from the Dropbox (one file, made on a computer by tools/build-sheets.mjs): the clips that have no sheet here get theirs from it, so that no clip
-   *  has to be played through on this device. Light-mode sheets only (that is what the pack holds). */
+   *  has to be played through on this device. The pack holds the light-size sheets (240 px, 100 pictures): they serve in both modes. */
   async installSheets() {
     const url = this.dbx.sheetsUrl;
-    if (!url || this.sheetsBusy || !this.light || Prefs.get('saveData') || navigator.onLine === false) return;
+    if (!url || this.sheetsBusy || Prefs.get('saveData') || navigator.onLine === false) return;
     this.sheetsBusy = true;
     try {
       const want = [];
@@ -616,6 +616,7 @@ export class GifDancer {
   async readClip(item, blob) {
     const r = clipRhythm(item.clip), key = sheetKey(r, blob.size, this.light);
     try { const hit = await loadSheet(item.id, key); if (hit) return hit; } catch { /* read it again */ }
+    if (!this.light) { try { const small = await loadSheet(item.id, sheetKey(r, blob.size, true)); if (small) return small; } catch { /* read it */ } }      // the ready-made small sheet is better than a play-through that drops pictures
     const g = await this.queued(() => readVideoLoop(blob, r, this.light ? { maxSide: 240, maxFrames: 100, maxFps: 20 } : undefined));
     saveSheet(item.id, key, g).catch(() => {});
     return g;
@@ -633,7 +634,7 @@ export class GifDancer {
         await wait(guard ? 1500 : 12000);
         if (document.hidden || Prefs.get('saveData')) continue;
         const todo = [];
-        for (const it of this.items) if (it.kind === 'video' && it.clip && it.blob && !(await hasSheet(it.id, sheetKey(clipRhythm(it.clip), it.blob.size, this.light)))) todo.push(it);
+        for (const it of this.items) if (it.kind === 'video' && it.clip && it.blob && !(await hasSheet(it.id, sheetKey(clipRhythm(it.clip), it.blob.size, this.light))) && !(await hasSheet(it.id, sheetKey(clipRhythm(it.clip), it.blob.size, true)))) todo.push(it);
         this.dbx.prep = todo.length ? `getting ${todo.length} clip${todo.length > 1 ? 's' : ''} ready to play` : ''; this.showDbx();
         if (!todo.length) break;
         if ([...this.cache.values()].some((v) => v instanceof Promise)) continue;                  // a clip is being read for the song right now: it goes first
