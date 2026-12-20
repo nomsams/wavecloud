@@ -1,6 +1,6 @@
 // The classic character (the first look): dark bob with a side ponytail, hoodie and skirt. Drawing only: the body is js/dancerig.js and
 // the moves are js/dancemoves.js. Drawing space: the feet stand at (0, 0), y grows downwards, she is about 290 units tall.
-import { drawHand } from './dancerig.js';
+import { drawHand, hemPoint, legCover } from './dancerig.js';
 
 const TAU = Math.PI * 2;
 const SKIN = '#ffd9c4', SKIN_SHADE = '#f0b9a2', HAIR = '#2a2030', INK = '#150f1c', CLOTH = '#4a4458', SKIRT = '#37323f';
@@ -53,7 +53,7 @@ function draw(c, rig, p, accent, { ponytail = 0, blink = false, cloth = null } =
   // skirt and hoodie
   const poly = (colour, pts) => shape(c, colour, () => pts.forEach((q, i) => (i ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y))));
   // the skirt: its hem is a row of points that swing with the hips (js/dancecloth.js)
-  const hemAt = (u) => { const q = at(-24, 38 * u), o = cloth ? cloth.at(u) : null; return o ? { x: q.x + o.dx, y: q.y + o.dy } : q; };
+  const cover = legCover(rig, at(-24, 0).y, 11), hemAt = (u) => hemPoint(rig, -24, 38 * u, u, cloth, 1, cover);   // and it stays over her legs
   poly(SKIRT, [at(12, -22), at(12, 22), ...[1, 0.5, 0, -0.5, -1].map(hemAt)]);
   c.beginPath(); { const l = at(-16, -33), r = at(-16, 33); c.moveTo(l.x, l.y); c.lineTo(r.x, r.y); } c.lineWidth = 3.5; c.strokeStyle = main; c.stroke();
   const [sl, sr] = rig.shrug;

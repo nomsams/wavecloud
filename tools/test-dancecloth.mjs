@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import { Cloth } from '../js/dancecloth.js';
 import { CHAN } from '../js/dancechan.js';
 import { CLASSIC } from '../js/dancefig.js';
-import { drawDancer } from '../js/dancerig.js';
-import { poseOf } from '../js/dancemoves.js';
+import { drawDancer, skeleton, legCover } from '../js/dancerig.js';
+import { poseOf, MOVES } from '../js/dancemoves.js';
 
 let ok = 0;
 const run = (cloth, secs, hip, fps = 60) => { const out = []; for (let i = 0; i < secs * fps; i++) { const t = i / fps; cloth.step(1 / fps, hip(t)[0], hip(t)[1]); out.push([t, hip(t)[0], cloth.at(1).dx, cloth.at(-1).dx, cloth.at(0).dx]); } return out; };
@@ -56,4 +56,37 @@ const ctx = () => { const calls = { n: 0 }; return new Proxy({}, { get: (t, k) =
 c = new Cloth(); run(c, 2, (t) => [14 * Math.sin(4 * t), 0]);
 for (const ch of [CHAN, CLASSIC]) { assert.equal(ch.skirt, true, ch.name + ' wears a skirt'); for (const cloth of [null, c]) { const g = ctx(); drawDancer(g, ch, poseOf('zerotwo', 1.3), [200, 60, 90], { cloth, beat: 1 }); assert.ok(g.calls.n > 40, 'draws'); } }
 ok++;
+
+// the legs stay under the skirt: on every move, with the skirt swinging as it would, the hem reaches past the outer edge of both legs
+// (checked on what is really drawn: the points of the skirt's path, read through a recording context)
+const recorder = () => {
+  let path = [], quads = 0, fill = null; const shapes = [];
+  const g = new Proxy({}, { get: (t, k) => {
+    if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => ({ addColorStop() {} });
+    if (k === 'beginPath') return () => { path = []; quads = 0; };
+    if (k === 'moveTo' || k === 'lineTo') return (x, y) => path.push([x, y]);
+    if (k === 'quadraticCurveTo') return (cx, cy, x, y) => { quads++; path.push([cx, cy], [x, y]); };
+    if (k === 'fill') return () => shapes.push({ fill, path: path.slice(), quads });
+    return () => {};
+  }, set: (t, k, v) => { if (k === 'fillStyle') fill = v; return true; } });
+  return { g, shapes };
+};
+const SKIRTS = [[CLASSIC, (s) => s.fill === '#37323f', 24, 11], [CHAN, (s) => s.fill === '#fffafc' && s.quads >= 6, 25, 9]];
+let worst = 0, checked = 0;
+for (const [ch, find, depth, radius] of SKIRTS) for (const [move] of MOVES) {
+  const cl = new Cloth();
+  for (let i = 0; i < 60 * 12; i++) {
+    const b = (i / 60) * 2, p = poseOf(move, b); cl.step(1 / 60, p.hx + p.dx, -p.hy + p.lift);
+    if (i < 60 * 6 || i % 7) continue;
+    const { g, shapes } = recorder(); drawDancer(g, ch, p, [200, 60, 90], { cloth: cl });
+    const skirt = shapes.find(find); assert.ok(skirt, ch.name + ' draws a skirt');
+    const rig = skeleton(p, ch.body), cover = legCover(rig, rig.at(-depth, 0).y, radius);
+    if (!cover) continue;
+    const low = skirt.path.filter(([, y]) => Math.abs(y - rig.at(-depth, 0).y) < 14);        // the hem points
+    const xs = low.map(([x]) => x), out = Math.max(cover.right - Math.max(...xs), Math.min(...xs) - cover.left);
+    worst = Math.max(worst, out); checked++;
+  }
+}
+assert.ok(checked > 1000, 'checked ' + checked + ' frames');
+assert.ok(worst < 0.5, 'a leg sticks out of the skirt by ' + worst.toFixed(1) + ' units'); ok++;
 console.log(ok + ' checks passed');

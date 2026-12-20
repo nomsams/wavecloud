@@ -2,6 +2,12 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.48.1', date: '2026-12-20', title: 'Legs stay under the skirt',
+    items: [
+      'The skirt hem now stays over her legs: on hip sways, wide stances and kicks the hem is pushed out by the leg instead of the leg poking through it (both looks).',
+    ],
+  },
+  {
     v: '3.48.0', date: '2026-12-20', title: 'TikTok dances for the dancer, and a skirt that swings',
     items: [
       'Five new dances traced off reference clips: the Zero Two dance (hands behind the head, hips popping from side to side), Mwa (hands on the cheeks, head rocking), Hip sway with the hands on the hips, Hip shake with the hands behind the head, and Shoulder flicks. Pick them in the dancer\'s Move list; Auto uses them in grooves and melodies.',

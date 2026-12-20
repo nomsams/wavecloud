@@ -1,6 +1,6 @@
 // The anime character: big shiny eyes, twin tails, cat-ear headphones and a frilly stage dress. Drawing only: the body is
 // js/dancerig.js and the moves are js/dancemoves.js, shared with every other character.
-import { drawHand } from './dancerig.js';
+import { drawHand, hemPoint, legCover } from './dancerig.js';
 
 const TAU = Math.PI * 2;
 const INK = '#4b2438', SKIN = '#ffe4d4', SKIN_SHADE = '#f4b9a6', WHITE = '#fffafc';
@@ -114,12 +114,13 @@ function draw(c, rig, p, accent, { ponytail = 0, blink = false, beat = null, clo
 
   // frilly skirt, blouse, big bow
   // the hem swings with the hips (js/dancecloth.js): every point of it is moved by what the cloth says at its place along the hem
-  const hem = (up, side, k) => { const q = at(up, side), o = cloth ? cloth.at(side / 45, k) : null; return o ? { x: q.x + o.dx, y: q.y + o.dy } : q; };
+  // and it stays over the legs: a hip thrown to one side or a leg spread or kicked out pushes the hem out instead of poking through it
+  const hem = (up, side, k, cover) => hemPoint(rig, up, side, side / 45, cloth, k, cover);
   const frill = (top, wTop, bottom, wBottom, colour, k = 1) => shape(c, colour, () => {
     const l = at(top, -wTop), r = at(top, wTop); c.moveTo(l.x, l.y); c.lineTo(r.x, r.y);
     const n = 6;
-    const edge = hem(bottom, wBottom, k); c.lineTo(edge.x, edge.y);
-    for (let i = 1; i <= n; i++) { const mid = hem(bottom - 9, wBottom - ((i - 0.5) / n) * 2 * wBottom, k), end = hem(bottom, wBottom - (i / n) * 2 * wBottom, k); c.quadraticCurveTo(mid.x, mid.y, end.x, end.y); }
+    const cover = legCover(rig, at(bottom, 0).y, 9), edge = hem(bottom, wBottom, k, cover); c.lineTo(edge.x, edge.y);
+    for (let i = 1; i <= n; i++) { const mid = hem(bottom - 9, wBottom - ((i - 0.5) / n) * 2 * wBottom, k, cover), end = hem(bottom, wBottom - (i / n) * 2 * wBottom, k, cover); c.quadraticCurveTo(mid.x, mid.y, end.x, end.y); }
   });
   frill(10, 17, -25, 45, WHITE);
   frill(14, 17, -16, 40, col.main, 0.8);

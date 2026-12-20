@@ -42,6 +42,37 @@ export function skeleton(p, body) {
   return { hip, neck, head, tilt, at, legs, arms, face: p.face, shrug: [p.sl, p.sr] };   // shrug: for the top of the torso
 }
 
+/**
+ * Where the legs are at a height: the outermost x of the two legs there, with half a leg's width on each side (null if no leg reaches
+ * that far down). A skirt uses it to stay over them.
+ */
+export function legCover(rig, y, radius) {
+  let left = Infinity, right = -Infinity;
+  for (const { root, knee, foot } of rig.legs) {
+    for (const [a, b] of [[root, knee], [knee, foot]]) {
+      if ((a.y - y) * (b.y - y) > 0 || a.y === b.y) continue;                      // this bone does not cross that height
+      const x = a.x + ((b.x - a.x) * (y - a.y)) / (b.y - a.y);
+      left = Math.min(left, x - radius); right = Math.max(right, x + radius);
+    }
+  }
+  return left <= right ? { left, right } : null;
+}
+
+/**
+ * A point of a skirt's hem: `up` down the torso (negative is below the hips) and `side` across it, moved by the swinging cloth (js/dancecloth.js)
+ * and then kept outside the legs: the hem never ends inside a leg that is spread or kicked out, and a swing never pulls it off one.
+ * `cover` is legCover() at the height of this hem; u (-1..1) is the place along it.
+ */
+export function hemPoint(rig, up, side, u, cloth, k, cover) {
+  const q = rig.at(up, side), o = cloth ? cloth.at(u, k) : null;
+  let x = o ? q.x + o.dx : q.x; const y = o ? q.y + o.dy : q.y;
+  if (cover) {
+    const mid = rig.hip.x;
+    if (u > 0) x = Math.max(x, mid + (cover.right - mid) * u); else if (u < 0) x = Math.min(x, mid + (cover.left - mid) * -u);
+  }
+  return { x, y };
+}
+
 /** one hand: a fist with its thumb, or open with fingers (spread, or hanging down and tapping the air piano) */
 export function drawHand(c, arm, r, skin, ink) {
   const { x, y } = arm.hand, s = r * (1 + 0.45 * arm.near);
