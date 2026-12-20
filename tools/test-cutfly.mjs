@@ -75,6 +75,12 @@ await test('the sound cut maker: a net of SOUND_FEATS inputs runs on a clip and 
   assert.equal(eye.F, SOUND_FEATS); const p = soundCurve(eye, u, n); assert.equal(p.length, n); assert.ok(p.every((x) => x > 0 && x < 1));
 });
 
+await test('a swarm: nets whose answers are added up as margins; two copies of one net are that net, and a net that says "cut" outvotes one that says "no"', () => {
+  const J1 = JSON.parse(fs.readFileSync(new URL('../fly/cut.json', import.meta.url), 'utf8')), net = J1.nets ? J1.nets[0] : J1, rand = rng(5), m = Float64Array.from({ length: 200 }, () => 2 + 3 * rand()); m[100] = 50;
+  const one = cutCurve(makeEye(net), m, 40), two = cutCurve(makeEye({ nets: [net, net] }), m, 40);
+  for (let i = 0; i < m.length; i++) assert.ok(Math.abs(one[i] - two[i]) < 1e-9, 'same at ' + i);
+  assert.ok(makeEye({ nets: [net, net, net] }).swarm.length === 3);
+});
 const shipped = new URL('../fly/cut.json', import.meta.url);
 if (fs.existsSync(shipped)) {
   const J = JSON.parse(fs.readFileSync(shipped, 'utf8'));

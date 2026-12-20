@@ -57,12 +57,16 @@ export function soundCurve(eye, u, n) {
 }
 
 /** the net, one picture at a time. weights: { WA [A][F], bA, aA, WU [D][W][A], bW, aW, loop [W][W], oW [W], oA [A], bo } as flat arrays (the shapes in info) */
-export function makeEye({ info, weights }) {
-  const { A, W } = info, F = weights.WA.shape ? weights.WA.shape[1] : FEATS, w = (k) => Float64Array.from(weights[k].data);
+export function makeEye(j) {
+  if (j.nets) { const nets = j.nets.map(makeNet); return { swarm: nets, F: nets[0].F, reach: nets[0].reach, A: nets[0].A, W: nets[0].W, reset() { for (const n of nets) n.reset(); } }; }       // a swarm: several nets whose answers are averaged (cutCurve)
+  return makeNet(j);
+}
+function makeNet({ info, weights }) {
+  const { A, W } = info, reach = info.reach || 12, F = weights.WA.shape ? weights.WA.shape[1] : FEATS, w = (k) => Float64Array.from(weights[k].data);
   const WA = w('WA'), bA = w('bA'), aA = w('aA').map(sigmoid), WU = w('WU'), bW = w('bW'), aW = w('aW').map(sigmoid), loop = w('loop'), oW = w('oW'), oA = w('oA'), bo = w('bo')[0];
   const vA = new Float64Array(A), sA = Array.from({ length: DELAYS.length }, () => new Float64Array(A)), vW = new Float64Array(W), sW = new Float64Array(W), sWprev = new Float64Array(W);
   return {
-    A, W, F,
+    A, W, F, reach,
     reset() { vA.fill(0); vW.fill(0); sW.fill(0); for (const s of sA) s.fill(0); },
     /** @param u FEATS inputs of one picture  @returns how likely a cut is here, 0 to 1 */
     step(u) {
@@ -90,7 +94,12 @@ export function makeEye({ info, weights }) {
 
 /** how likely a cut is at every picture of a clip */
 export function cutCurve(eye, motion, step, extra = null) {
-  const F = eye.F, u = features(motion, step, 12, F > 5 ? extra : null), n = motion.length, p = new Float64Array(n); eye.reset();
+  if (eye.swarm) {                                                               // a swarm: the answers of its nets added up as margins (logits), the rule that worked best in the fly lab (a plain majority and a learned judge were worse)
+    const cs = eye.swarm.map((e) => cutCurve(e, motion, step, extra)), out = new Float64Array(motion.length), lg = (p) => Math.log(Math.max(1e-4, Math.min(1 - 1e-4, p)) / (1 - Math.max(1e-4, Math.min(1 - 1e-4, p))));
+    for (let i = 0; i < out.length; i++) { let z = 0; for (const c of cs) z += lg(c[i]); out[i] = sigmoid(z / cs.length); }
+    return out;
+  }
+  const F = eye.F, u = features(motion, step, eye.reach || 12, F > 5 ? extra : null), n = motion.length, p = new Float64Array(n); eye.reset();
   for (let i = 0; i < n; i++) p[i] = eye.step(u.subarray(i * F, (i + 1) * F));
   return p;
 }

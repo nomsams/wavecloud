@@ -70,7 +70,7 @@ export function loadMade(count = MADE) {
 }
 let nfs = null; const nativefeat = () => (nfs ||= JSON.parse(fs.readFileSync(new URL('../clips/local/nativefeat.json', import.meta.url), 'utf8')));
 let pf = null; const picfeat = () => (pf ||= JSON.parse(fs.readFileSync(new URL('../clips/local/picfeat.json', import.meta.url), 'utf8')));
-const idxOf = (y) => { const r = []; for (let i = 0; i < y.length; i++) if (y[i]) r.push(i); return r; };
+export const idxOf = (y) => { const r = []; for (let i = 0; i < y.length; i++) if (y[i]) r.push(i); return r; };
 
 /** Weights of the loss: a cut counts POS times; the picture next to a cut is left alone (the net may be a picture off); in a clip whose cuts you did not go over, a place
  *  without a cut counts less (you may have missed one) */
@@ -100,14 +100,14 @@ function splice(pool, rand) {
   return { id: 'made', step, t, m, x: xs && xs.map((a) => Float64Array.from(a)), y: Uint8Array.from(y), n: m.length, tuned: true };
 }
 
-function prepare(c) { c.u ||= features(c.m, c.step, 12, c.x); c.wt ||= weightsOf(c); return c; }
+export function prepare(c, reach = 12) { (c.us ||= {}); c.u = c.us[reach] ||= features(c.m, c.step, reach, c.x); c.wt ||= weightsOf(c); return c; }
 
 /** trains a net on `train` clips; returns the weights */
-export function train(train, rand, { epochs = EPOCHS, onEpoch } = {}) {
+export function train(train, rand, { epochs = EPOCHS, onEpoch, reach = 12 } = {}) {
   const P = init(A, W, rand), state = {}, G = zeros(A, W);
-  train.forEach(prepare);
+  train.forEach((c) => prepare(c, reach));
   for (let ep = 0; ep < epochs; ep++) {
-    const clips = [...train]; for (let i = 0; i < AUG; i++) { const s = splice(train, rand); if (s) clips.push(prepare(s)); }
+    const clips = [...train]; for (let i = 0; i < AUG; i++) { const s = splice(train, rand); if (s) clips.push(prepare(s, reach)); }
     for (let i = clips.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [clips[i], clips[j]] = [clips[j], clips[i]]; }
     let loss = 0, wsum = 0;
     for (let b = 0; b < clips.length; b += 4) {
@@ -136,13 +136,13 @@ export function match(det, truth, tol = 1) {
   for (const d of det) { let bi = -1, bd = 1e9; for (const t of truth) { if (used.has(t)) continue; const e = Math.abs(t - d); if (e <= tol && e < bd) { bd = e; bi = t; } } if (bi >= 0) { used.add(bi); tp++; } }
   return { tp, fp: det.length - tp, fn: truth.length - tp };
 }
-const add = (a, b) => ({ tp: a.tp + b.tp, fp: a.fp + b.fp, fn: a.fn + b.fn });
+export const add = (a, b) => ({ tp: a.tp + b.tp, fp: a.fp + b.fp, fn: a.fn + b.fn });
 export const score = ({ tp, fp, fn }) => { const p = tp / Math.max(1, tp + fp), r = tp / Math.max(1, tp + fn); return { p, r, f: p + r ? (2 * p * r) / (p + r) : 0 }; };
 const show = (name, r) => { const s = score(r); console.log(`  ${name.padEnd(34)} P ${s.p.toFixed(2)}  R ${s.r.toFixed(2)}  F1 ${s.f.toFixed(3)}   (found ${r.tp}, wrong ${r.fp}, missed ${r.fn})`); return s; };
 
 if (/[\\/]cutfly\.mjs$/.test(process.argv[1] || '')) {
   if (XN.length && !PAIRED) setFeats(featsFor(XN));
-  const clips = loadClips(); clips.forEach(prepare);
+  const clips = loadClips(); clips.forEach((c) => prepare(c));
   const total = clips.reduce((a, c) => a + idxOf(c.y).length, 0);
   console.log(`${clips.length} clips, ${clips.reduce((a, c) => a + c.n, 0)} pictures, ${total} cuts; net ${A} + ${W} neurons, ${EPOCHS} epochs, ${AUG} made-up clips per epoch`);
   if (flag('cv')) {
