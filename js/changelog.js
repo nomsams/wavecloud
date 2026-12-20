@@ -2,6 +2,16 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.57.0', date: '2026-12-20', title: 'Dancer: legs of the C-walk and shy wiggle, small pumps, finger snaps',
+    items: [
+      'C-walk: the toes-in step no longer crosses the shins like an X, and a foot stepped behind the other leg is drawn behind it.',
+      'Shy wiggle: the shoes no longer lie on top of each other and the legs no longer cross while the hips sway.',
+      'No move can put the knees through each other any more.',
+      'The small fist pumps (one hand and two): the fist goes straight up and down by the shoulder with the forearm upright, it no longer turns.',
+      'Finger snaps: the hands change sides in a low arc in front of the chest, no longer high over the face with the shoulders and sleeves swinging along.',
+    ],
+  },
+  {
     v: '3.56.0', date: '2026-12-20', title: 'Dancer: skirt, shoulders, clap and fling, build-up hands',
     items: [
       'The skirt stays over the legs at every height now, also at its sides and when it leans, and the white line across it follows the skirt instead of sticking out.',

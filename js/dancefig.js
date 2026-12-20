@@ -1,6 +1,6 @@
 // The classic character (the first look): dark bob with a side ponytail, hoodie and skirt. Drawing only: the body is js/dancerig.js and
 // the moves are js/dancemoves.js. Drawing space: the feet stand at (0, 0), y grows downwards, she is about 290 units tall.
-import { drawHand, hemPoint, legCover } from './dancerig.js';
+import { drawHand, hemPoint, legCover, legOrder } from './dancerig.js';
 
 const TAU = Math.PI * 2;
 const SKIN = '#ffd9c4', SKIN_SHADE = '#f0b9a2', HAIR = '#2a2030', INK = '#150f1c', CLOTH = '#4a4458', SKIRT = '#37323f';
@@ -39,7 +39,7 @@ function draw(c, rig, p, accent, { ponytail = 0, blink = false, cloth = null } =
   c.restore();
 
   // legs and shoes
-  for (const { root, knee, foot, toe, heel, pivot } of rig.legs) {
+  for (const { root, knee, foot, toe, heel, pivot } of legOrder(rig)) {
     limb(c, [root, knee, foot], 17, CLOTH);
     const sock = { x: knee.x + (foot.x - knee.x) * 0.45, y: knee.y + (foot.y - knee.y) * 0.45 };
     limb(c, [sock, foot], 17, '#f4f1f6');                                            // white socks with a stripe in the app colour

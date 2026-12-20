@@ -1,6 +1,6 @@
 // The anime character: big shiny eyes, twin tails, cat-ear headphones and a frilly stage dress. Drawing only: the body is
 // js/dancerig.js and the moves are js/dancemoves.js, shared with every other character.
-import { drawHand, hemPoint, legCover } from './dancerig.js';
+import { drawHand, hemPoint, legCover, legOrder } from './dancerig.js';
 
 const TAU = Math.PI * 2;
 const INK = '#4b2438', SKIN = '#ffe4d4', SKIN_SHADE = '#f4b9a6', WHITE = '#fffafc';
@@ -100,7 +100,7 @@ function draw(c, rig, p, accent, { ponytail = 0, blink = false, beat = null, clo
   c.restore();
 
   // legs: knee socks and strap shoes
-  for (const { root, knee, foot, toe, heel, pivot } of rig.legs) {
+  for (const { root, knee, foot, toe, heel, pivot } of legOrder(rig)) {
     const leg = { joint: knee, end: foot };
     limb(c, [root, leg.joint, leg.end], 14, SKIN);
     limb(c, [leg.joint, leg.end], 14, WHITE);

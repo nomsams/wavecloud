@@ -35,6 +35,10 @@ export function skeleton(p, body) {
     const leg = reach(root, to, body.thigh, body.shin, (j) => (left ? p.kl : p.kr) * j.x, 30);
     return { side, root, knee: leg.joint, foot: leg.end, toe: side * (1 - Math.abs(p.face)) + p.face + (left ? p.ptl : p.ptr), heel: left ? p.tl : p.tr, pivot: left ? p.ptl : p.ptr };
   });
+  {                                                      // knees that bend inwards never pass through each other: they stop side by side
+    const [l, r] = legs;
+    if (l.knee.x > r.knee.x - 6 && Math.abs(l.knee.y - r.knee.y) < 12) { const m = (l.knee.x + r.knee.x) / 2; l.knee = { x: m - 3, y: l.knee.y }; r.knee = { x: m + 3, y: r.knee.y }; }
+  }
   const arms = [-1, 1].map((side) => {
     const left = side < 0, shoulder = at(body.shoulderAt + (left ? p.sl : p.sr), side * body.shoulderHalf), toEar = left ? p.el : p.er, long = 1 + p.long;
     const to = { x: neck.x + (left ? p.alx : p.arx) * body.reach, y: neck.y + (left ? p.aly : p.ary) * body.reach };
@@ -47,6 +51,9 @@ export function skeleton(p, body) {
   });
   return { hip, neck, head, tilt, at, legs, arms, face: p.face, shrug: [p.sl, p.sr] };   // shrug: for the top of the torso
 }
+
+/** the legs in the order to draw them: a foot that is off the floor goes behind the one that stands (a foot stepped behind the other leg is not drawn over it) */
+export const legOrder = (rig) => [...rig.legs].sort((a, b) => (Math.abs(a.foot.y - b.foot.y) < 3 ? 0 : a.foot.y - b.foot.y));
 
 /**
  * Where the legs are at a height: the outermost x of the two legs there, with half a leg's width on each side (null if no leg reaches

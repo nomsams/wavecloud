@@ -65,7 +65,7 @@ const FISTS = [FIST, mirror(FIST)];
 // the C-walk, footwork only: step behind, heel out, toes in, toes out, then the same on the other side
 const BEHIND = pose({ hx: 7, hy: -99, lean: -0.09, tilt: 0.11, flx: -18, ptl: -0.6, frx: -3, fry: -10, tr: 0.9, ptr: -1.4, alx: -56, aly: 28, arx: 34, ary: 46 });
 const HEEL_OUT = pose({ hx: -10, hy: -96, lean: 0.1, tilt: -0.08, flx: -20, ptl: 2, tl: 0.4, frx: 52, fry: -5, tr: -0.9, alx: -34, aly: 46, arx: 62, ary: 20 });
-const TOES_IN = pose({ hy: -93, lean: 0.03, tilt: -0.05, flx: -32, frx: 32, ptl: 2, ptr: -2, kl: 1, kr: -1, tl: 0.4, tr: 0.4, alx: -48, aly: 34, arx: 48, ary: 34 });
+const TOES_IN = pose({ hy: -106, lean: 0.03, tilt: -0.05, flx: -22, frx: 22, ptl: 2, ptr: -2, tl: 0.4, tr: 0.4, alx: -48, aly: 34, arx: 48, ary: 34 });      // standing tall, feet under the hips, the toes turned in (knees in made the shins cross like an X)
 const TOES_OUT = pose({ hy: -95, tilt: 0.05, flx: -10, frx: 10, ptl: -0.9, ptr: 0.9, alx: -40, aly: 46, arx: 40, ary: 46, mouth: 0.3 });
 const CWALK = [BEHIND, HEEL_OUT, TOES_IN, TOES_OUT, mirror(BEHIND), mirror(HEEL_OUT), mirror(TOES_IN), mirror(TOES_OUT)];
 
@@ -246,13 +246,16 @@ const coil = (b) => {
   return pose({ hy: -84 + w.dy, flx: -26 + w.feet, frx: 26 - w.feet, kl: w.kl, kr: w.kr, tilt: 0.05 * Math.sin(TAU * 4 * b), alx: -30, aly: 28, arx: 30, ary: 28, ul: -1, ur: 1, zl: 0.6, zr: 0.6, mouth: 1, happy: 1 });
 };
 /** the fist pumps, one hand or two: `size` 0 is a small bounce of the fist by the shoulder, 1 the full swing overhead */
+// the small pumps keep the forearm upright (within about 8 degrees) and move the fist straight up and down by the shoulder: w is 1 for the small
+// one and fades out as the pump grows, and the hand target of the small one is (38, 8) to (38, 0) from the neck, where the arm has that shape
+const smallness = (size) => Math.max(0, 1 - 2 * size);
 const onePump = (b, size) => {
-  const up = hit(b);
+  const up = hit(b), w = smallness(size);
   return pose({ hy: -102 + (4 + 7 * size) * up, lean: 0.03 + 0.03 * size, tilt: -0.04 - 0.04 * size, alx: -34, aly: 48, flx: -28, frx: 28, ...(size < 0.5 ? { ur: 0.3 } : {}),       // the small one keeps its elbow down: fist straight up and down
-    arx: 48 + (2 + 46 * size) * up, ary: 28 - 12 * size - (12 + 92 * size) * up, long: 0.65 * size * up, mouth: 0.2 + 0.8 * size });
+    arx: w * 38 + (1 - w) * (48 + (2 + 46 * size) * up), ary: w * (8 - 8 * up) + (1 - w) * (28 - 12 * size - (12 + 92 * size) * up), long: 0.65 * size * up, mouth: 0.2 + 0.8 * size });
 };
 const twoPump = (b, size) => {
-  const up = hit(b), out = 40 + (4 + 52 * size) * up, high = 26 - 12 * size - (10 + 90 * size) * up;
+  const up = hit(b), w = smallness(size), out = w * 38 + (1 - w) * (40 + (4 + 52 * size) * up), high = w * (8 - 8 * up) + (1 - w) * (26 - 12 * size - (10 + 90 * size) * up);
   return pose({ hy: -101 + (4 + 6 * size) * up, tilt: 0.07 * swing(b, 4), flx: -29, frx: 29, ...(size < 0.5 ? { ul: -0.3, ur: 0.3 } : {}), alx: -out, aly: high, arx: out, ary: high, long: 0.6 * size * up, zl: 0.4 * size * up, zr: 0.4 * size * up,
     mouth: 0.2 + 0.8 * size, happy: size > 0.5 && frac(b / 8) > 0.5 ? 1 : 0 });
 };
@@ -360,7 +363,7 @@ const catPaw = (b) => {
 /** shy: hands behind the back, the toes turned in, rocking from side to side with the head on one shoulder */
 const shyWiggle = (b) => {
   const s = swing(b, 2), d = hit(2 * b);
-  return pose({ hx: 8 * s, hy: -108 + 3 * d, lean: -0.05 * s, tilt: 0.2 * s, flx: -13, frx: 13, ptl: 1.4, ptr: -1.4, tl: 0.5 * Math.max(0, s), tr: 0.5 * Math.max(0, -s),
+  return pose({ hx: 8 * s, hy: -108 + 3 * d, lean: -0.05 * s, tilt: 0.2 * s, flx: -18, frx: 18, ptl: 1.4, ptr: -1.4, tl: 0.5 * Math.max(0, s), tr: 0.5 * Math.max(0, -s),         // pigeon-toed, the shoes apart so that they do not lie on each other (knees bent in made the legs cross while the hips swayed)
     alx: -13, aly: 62, arx: 13, ary: 62, happy: 1, mouth: 0.2 });
 };
 /** a waddling penguin: stiff flippers flapping, the body rocking from foot to foot */
@@ -469,7 +472,9 @@ const BANK = {
   handsup: (b) => { const s = swing(b, 4), push = hit(b); return pose({ hx: 9 * s, hy: -102 + 9 * push, lean: -0.05 * s, tilt: 0.1 * s, flx: -26, frx: 26, alx: -100 + 28 * push + 8 * s, aly: -35 + 45 * push, arx: 100 - 28 * push + 8 * s, ary: -35 + 45 * push, mouth: 1 }); },
   lean: (b) => { const s = Math.tanh(2.4 * Math.cos((Math.PI * b) / 2)); return pose({ hx: -11 * s, hy: -101 + 6 * hit(b), lean: 0.19 * s, tilt: -0.07 * s, flx: -30, frx: 30, alx: -44 + 16 * s, aly: 44 + 12 * s, arx: 44 + 16 * s, ary: 44 - 12 * s, tl: s > 0 ? 0.5 * s : 0, tr: s < 0 ? -0.5 * s : 0, mouth: 0.3 }); },
   // the hands swap sides over the top of the shoulders (a straight path would pass right through the shoulder and the elbow would flip)
-  snap: (b) => { const p = keys(SNAPS, 2, b, 0.3), arc = Math.sin(Math.PI * ease((frac(b / 2) - 0.7) / 0.3)); p.hy += 6 * hit(b); p.aly -= 12 * hit(b) + 100 * arc; p.ary -= 12 * hit(b) + 100 * arc; return p; },
+  snap: (b) => {      // the hands change sides in a low arc in front of the chest (a high one went over the face and swung the shoulders and sleeves round with it)
+    const p = keys(SNAPS, 2, b, 0.4), arc = Math.sin(Math.PI * ease((frac(b / 2) - 0.6) / 0.4)); p.hy += 6 * hit(b); p.aly -= 12 * hit(b) + 34 * arc; p.ary -= 12 * hit(b) + 34 * arc; return p;
+  },
   // the quiet ones: the head goes side to side on the beat
   headnod: (b) => { const s = Math.tanh(1.8 * Math.cos(Math.PI * b)); return pose({ hx: 3 * s, hy: -105 + 2.5 * hit(b), tilt: 0.24 * s, alx: -7, aly: 56, arx: 7, ary: 56, happy: frac(b / 8) < 0.5 ? 1 : 0 }); },
   headphones: (b) => pose({ hx: 6 * swing(b, 4), hy: -104 + 4 * hit(b), tilt: 0.18 * Math.tanh(1.5 * Math.cos(Math.PI * b)), el: 1, er: 1, tr: 0.4 * hit(b), happy: 1 }),

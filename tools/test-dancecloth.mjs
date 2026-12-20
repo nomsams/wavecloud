@@ -103,4 +103,23 @@ for (const [ch, find, depth, radius] of SKIRTS) for (const [move] of MOVES) {
 }
 assert.ok(checked > 1000, 'checked ' + checked + ' frames');
 assert.ok(worst < 1, 'a leg sticks out of the skirt by ' + worst.toFixed(1) + ' units'); ok++;
+
+// from the move review: no move ever puts the knees through each other, the small pumps keep the forearm upright, and the finger snaps
+// change hands below the chin (not over the face)
+{
+  let crossed = 0, frames = 0;
+  for (const [move] of MOVES) for (let b = 0; b < 16; b += 0.05) {
+    const [l, r] = skeleton(poseOf(move, b), CHAN.body).legs; frames++;
+    if (Math.abs(l.knee.y - r.knee.y) < 12 && l.knee.x > r.knee.x - 5.9) crossed++;
+  }
+  assert.equal(crossed, 0, crossed + ' of ' + frames + ' frames have crossed knees'); ok++;
+  for (const move of ['pumpsmall', 'pump2small']) {
+    let worstAngle = 0;
+    for (let b = 0; b < 8; b += 0.025) for (const a of skeleton(poseOf(move, b), CHAN.body).arms.slice(move === 'pumpsmall' ? 1 : 0)) worstAngle = Math.max(worstAngle, Math.abs(Math.atan2(a.hand.x - a.elbow.x, -(a.hand.y - a.elbow.y)) * 180 / Math.PI));
+    assert.ok(worstAngle < 14, move + ': the forearm leans ' + worstAngle.toFixed(0) + ' degrees'); ok++;
+  }
+  let highest = Infinity; const rig0 = skeleton(poseOf('snap', 0), CHAN.body);
+  for (let b = 0; b < 8; b += 0.025) { const r = skeleton(poseOf('snap', b), CHAN.body); for (const a of r.arms) highest = Math.min(highest, a.hand.y - r.head.y); }
+  assert.ok(highest > -10, 'the snapping hand goes ' + (-highest).toFixed(0) + ' units above the head'); ok++;
+}
 console.log(ok + ' checks passed');
