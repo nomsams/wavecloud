@@ -46,7 +46,7 @@ export class SheetStage {
     document.addEventListener('keydown', (e) => {                                     // Drive: the arrow keys (or A and D) change lane
       if (!this.drive.on || this.mode !== 'hero' || e.target.closest?.('input, select, textarea')) return;
       const d = e.key === 'ArrowLeft' || e.key === 'a' ? -1 : e.key === 'ArrowRight' || e.key === 'd' ? 1 : 0;
-      if (d) { e.preventDefault(); this.drive.steer(this.drive.target + d); }
+      if (d) { e.preventDefault(); this.drive.steer(this.drive.target + d, performance.now()); }
     });
     this.bindWaveDrag();
     this.bindSeekBar();
@@ -372,7 +372,7 @@ export class SheetStage {
       else drawHero(this.wave, this.spec, ht, dur, { fit, grid, light, game: this.game, noteGrid: this.noteGrid() });
       if (this.game.on) {
         if (this.drive.on) { if (song) this.drive.update(song, ht, dt, now); } else this.game.update(extractNotes(this.spec, dur, this.noteGrid()), ht);
-        const txt = `${this.game.score} · ×${this.game.combo} · ${Math.round(this.game.accuracy * 100)}%`, el = this.heroBar.querySelector('.hero-score');
+        const txt = `${this.drive.on && this.drive.isAuto(now) ? 'AUTO · ' : ''}${this.game.score} · ×${this.game.combo} · ${Math.round(this.game.accuracy * 100)}%`, el = this.heroBar.querySelector('.hero-score');
         if (el.textContent !== txt) el.textContent = txt;
       }
     } else if (this.mode === 'spec') {

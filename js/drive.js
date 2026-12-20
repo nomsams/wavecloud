@@ -1,12 +1,15 @@
 // "Drive": the second game of the Hero view, in the spirit of the neon arcade car games. A synthwave highway with three lanes, a sun on the
-// horizon, and your car at the bottom. Blocks come down the road on the kicks and snares of the song, and glowing orbs on its melody:
-// steer into the free lane (drag a finger, or the arrow keys), dodge the blocks and pick up the orbs. Everything comes from the same notes as the
+// horizon, and a DeLorean at the bottom. Blocks come down the road on the kicks and snares of the song, and glowing orbs on its melody.
+// The car drives itself along the route (which is always fair: there is a free lane to reach in every row); touch the road, or press an arrow
+// key, to take the wheel, and after a few seconds without a touch the autopilot takes it back. Everything comes from the same notes as the
 // guitar game (extractNotes in js/hero.js), so the blocks land on the beat. makeDrive and DriveGame are plain numbers (tools/test-drive.mjs);
 // drawDrive needs a canvas.
 
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 const AHEAD = 2.6;                 // seconds of the song that are on the road
 const N = 3;                       // lanes
+const MANUAL = 3000;               // ms the autopilot waits after a touch
+const LEAD = 0.4;                  // s ahead of a block or orb that the autopilot changes lane
 const PINK = [255, 45, 149], CYAN = [0, 229, 255], YELLOW = [255, 230, 80], VIOLET = [124, 58, 237], RED = [255, 50, 90];
 const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${clamp(a)})`;
 
@@ -72,20 +75,30 @@ export class DriveGame {
   constructor() { this.on = false; this.diff = 'drive'; this.clear(); }
   clear() {
     this.score = 0; this.combo = 0; this.best = 0; this.cleared = 0; this.crashed = 0; this.taken = 0; this.pop = null; this.hurtAt = -1e9; this.startedAt = 0;
-    this.plan = null; this.song = null; this.planDiff = null; this.last = null; this.ri = 0; this.oi = 0; this.pos = 1; this.target = 1; this.flash = null;
+    this.plan = null; this.song = null; this.planDiff = null; this.last = null; this.ri = 0; this.oi = 0; this.pos = 1; this.target = 1; this.flash = null; this.manualUntil = -1e9;
   }
   start(diff, now = performance.now()) { if (DRIVES[diff]) this.diff = diff; this.on = true; this.clear(); this.startedAt = now; }
   stop() { this.on = false; this.clear(); }
   get accuracy() { const n = this.cleared + this.crashed; return n ? this.cleared / n : 1; }
-  steer(lane) { this.target = clamp(Math.round(lane), 0, N - 1); }
+  /** the driver takes the wheel (a finger or a key): the autopilot waits MANUAL ms */
+  steer(lane, now = performance.now()) { this.target = clamp(Math.round(lane), 0, N - 1); this.manualUntil = now + MANUAL; }
+  /** true while the autopilot is driving */
+  isAuto(now = performance.now()) { return now >= this.manualUntil; }
   planFor(song) {
     if (!this.plan || this.song !== song || this.planDiff !== this.diff) { this.song = song; this.planDiff = this.diff; this.plan = makeDrive(song, this.diff); this.ri = 0; this.oi = 0; this.last = null; }
     return this.plan;
+  }
+  /** the autopilot: stays in the lane of the last thing it passed, and moves to the lane of the next block or orb LEAD seconds before it arrives */
+  route(plan, time) {
+    const row = plan.rows[this.ri], orb = (() => { for (let i = this.oi; i < plan.orbs.length; i++) if (!plan.orbs[i].got) return plan.orbs[i]; return null; })();
+    const next = row && (!orb || row.t <= orb.t) ? { t: row.t, lane: row.safe } : orb ? { t: orb.t, lane: orb.lane } : null;
+    return next && next.t - time < LEAD ? next.lane : this.target;
   }
   /** every frame: the car glides to its lane, and blocks and orbs that have reached the car are judged. After a jump in the song the ones behind it do not count. Returns true when the numbers changed. */
   update(song, time, dt, now = performance.now()) {
     if (!this.on || !song) return false;
     const plan = this.planFor(song), D = DRIVES[this.diff]; let changed = false;
+    if (this.isAuto(now)) this.target = this.route(plan, time);
     this.pos += (this.target - this.pos) * (1 - Math.exp(-Math.min(0.1, dt) * 16));
     if (this.last == null || time < this.last - 0.3 || time > this.last + 1.5) {
       this.ri = plan.rows.findIndex((x) => x.t >= time); if (this.ri < 0) this.ri = plan.rows.length;
@@ -190,22 +203,44 @@ export function drawDrive(canvas, song, time, duration, { fit, grid = null, ligh
     }
   }
 
-  // the car, seen from behind
-  const cx = vx + ((game.pos + 0.5) / N - 0.5) * 2 * hw, u = laneW * 0.31, lean = clamp((game.target - game.pos) * 0.12, -0.2, 0.2), hurt = now - game.hurtAt, hop = -u * 0.08 * kick;
-  const blink = hurt < 700 && Math.floor(now / 70) % 2 === 0;
-  g.save(); g.translate(cx, hy + hop); g.rotate(lean); g.globalAlpha = blink ? 0.35 : 1;
-  g.fillStyle = rgba(CYAN, 0.22 + 0.2 * kick); g.beginPath(); g.ellipse(0, u * 0.1, u * 1.35, u * 0.3, 0, 0, 7); g.fill();            // glow on the road under her
-  g.fillStyle = '#0b0614'; g.fillRect(-u * 1.04, -u * 0.26, u * 0.3, u * 0.3); g.fillRect(u * 0.74, -u * 0.26, u * 0.3, u * 0.3);              // the wheels
-  gr = g.createLinearGradient(0, -u * 1.1, 0, 0); gr.addColorStop(0, '#3a1466'); gr.addColorStop(1, '#14082b');
-  g.fillStyle = gr; g.strokeStyle = rgba(PINK, 1); g.lineWidth = Math.max(1.5, 2.2 * dpr);
-  g.beginPath(); g.roundRect(-u, -u * 0.66, u * 2, u * 0.7, u * 0.16); g.fill(); g.stroke();                                                  // the body
-  g.beginPath(); g.moveTo(-u * 0.74, -u * 0.64); g.lineTo(-u * 0.5, -u * 1.1); g.lineTo(u * 0.5, -u * 1.1); g.lineTo(u * 0.74, -u * 0.64); g.closePath(); g.fill(); g.stroke();   // the cabin
-  g.fillStyle = rgba(CYAN, 0.5 + 0.2 * kick); g.beginPath(); g.moveTo(-u * 0.6, -u * 0.7); g.lineTo(-u * 0.42, -u * 1.0); g.lineTo(u * 0.42, -u * 1.0); g.lineTo(u * 0.6, -u * 0.7); g.closePath(); g.fill();   // the rear window
-  g.fillStyle = rgba(PINK, 1); g.fillRect(-u * 0.92, -u * 1.18, u * 1.84, u * 0.1);                                                          // the wing
-  for (const side of [-1, 1]) {                                                                                                               // the tail lights
-    if (!light) { g.fillStyle = rgba(RED, 0.3 + 0.3 * kick); g.beginPath(); g.arc(side * u * 0.7, -u * 0.42, u * 0.42, 0, 7); g.fill(); }
-    g.fillStyle = rgba(RED, 1); g.fillRect(side * u * 0.7 - u * 0.2, -u * 0.5, u * 0.4, u * 0.16);
+  // fire tracks: a streak of flame along the road behind the front wheels, longer with the combo (the flames of 88 mph), blue-white at the car
+  const carX = vx + ((game.pos + 0.5) / N - 0.5) * 2 * hw, fire = clamp((game.combo - 4) / 20) * 0.8 + 0.2 * kick * clamp(game.combo / 6);
+  if (fire > 0.05) {
+    const sEnd = sOf(0.9 + 0.8 * fire), xAt = (s) => vx + (carX - vx) * s;
+    for (const side of [-1, 1]) {
+      const wA = laneW * 0.2, x0 = carX + side * wA, x1 = xAt(sEnd) + side * wA * sEnd;
+      gr = g.createLinearGradient(0, hy, 0, yOf(sEnd)); gr.addColorStop(0, rgba([190, 235, 255], 0.9 * fire)); gr.addColorStop(0.25, rgba([255, 170, 40], 0.75 * fire)); gr.addColorStop(1, rgba([255, 60, 20], 0));
+      g.strokeStyle = gr; g.lineCap = 'round'; g.lineWidth = Math.max(2, laneW * 0.06); g.beginPath(); g.moveTo(x0, hy - 2 * dpr); g.lineTo(x1, yOf(sEnd)); g.stroke();
+      if (!light) { g.lineWidth = Math.max(4, laneW * 0.16); g.globalAlpha = 0.25; g.stroke(); g.globalAlpha = 1; }
+    }
+    g.lineCap = 'butt';
   }
+  // the car: a DeLorean seen from behind (brushed steel, the louvred rear deck, the slatted red lights across the back, the gull-wing roof)
+  const cx = carX, u = laneW * 0.36, lean = clamp((game.target - game.pos) * 0.12, -0.2, 0.2), hurt = now - game.hurtAt, hop = -u * 0.08 * kick;
+  const blink = hurt < 700 && Math.floor(now / 70) % 2 === 0, poly = (pts) => { g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x * u, y * u) : g.moveTo(x * u, y * u))); g.closePath(); };
+  g.save(); g.translate(cx, hy + hop); g.rotate(lean); g.globalAlpha = blink ? 0.35 : 1;
+  g.fillStyle = rgba(CYAN, 0.2 + 0.25 * kick); g.beginPath(); g.ellipse(0, u * 0.1, u * 1.4, u * 0.3, 0, 0, 7); g.fill();                         // the glow on the road under it
+  g.fillStyle = '#08060e'; g.fillRect(-u * 1.06, -u * 0.34, u * 0.3, u * 0.36); g.fillRect(u * 0.76, -u * 0.34, u * 0.3, u * 0.36);               // the wheels
+  const steel = (y0, y1) => { const s = g.createLinearGradient(-u, y0 * u, u, y1 * u); s.addColorStop(0, '#e9edf5'); s.addColorStop(0.45, '#aab1bf'); s.addColorStop(1, '#6f7686'); return s; };
+  g.lineWidth = Math.max(1.2, 1.8 * dpr); g.strokeStyle = '#2a2433';
+  g.fillStyle = steel(-1.2, 0); poly([[-0.72, -0.84], [-0.56, -1.16], [0.56, -1.16], [0.72, -0.84]]); g.fill(); g.stroke();                       // the roof, with its seams
+  g.strokeStyle = 'rgba(40,36,52,.7)'; g.beginPath(); g.moveTo(-u * 0.36, -u * 1.15); g.lineTo(-u * 0.44, -u * 0.86); g.moveTo(u * 0.36, -u * 1.15); g.lineTo(u * 0.44, -u * 0.86); g.stroke();
+  g.fillStyle = '#0a0a16'; poly([[-0.5, -0.88], [-0.4, -1.1], [0.4, -1.1], [0.5, -0.88]]); g.fill();                                                // the rear window
+  g.fillStyle = rgba(CYAN, 0.28 + 0.12 * kick); poly([[-0.46, -0.9], [-0.37, -1.07], [-0.08, -1.07], [-0.2, -0.9]]); g.fill();
+  g.strokeStyle = '#2a2433'; g.lineWidth = Math.max(1.2, 1.8 * dpr);
+  g.fillStyle = steel(-0.9, 0); poly([[-1, -0.6], [-0.86, -0.86], [0.86, -0.86], [1, -0.6]]); g.fill(); g.stroke();                                // the rear deck
+  g.strokeStyle = 'rgba(30,26,40,.85)'; g.lineWidth = Math.max(1, 1.5 * dpr);                                                                        // its louvres
+  for (let i = 0; i < 4; i++) { const y = -0.83 + i * 0.07, w = 0.9 + i * 0.03; g.beginPath(); g.moveTo(-w * u, y * u); g.lineTo(w * u, y * u); g.stroke(); }
+  g.strokeStyle = '#2a2433'; g.lineWidth = Math.max(1.2, 1.8 * dpr);
+  g.fillStyle = steel(-0.7, 0.1); g.beginPath(); g.roundRect(-u, -0.62 * u, 2 * u, 0.5 * u, u * 0.08); g.fill(); g.stroke();                          // the back
+  g.fillStyle = '#14101c'; g.fillRect(-0.9 * u, -0.56 * u, 1.8 * u, 0.2 * u);                                                                         // the lights across it
+  if (!light) { g.fillStyle = rgba(RED, 0.3 + 0.3 * kick); g.fillRect(-1.0 * u, -0.66 * u, 2.0 * u, 0.32 * u); }
+  g.fillStyle = rgba(RED, 1); for (let i = 0; i < 7; i++) g.fillRect((-0.86 + i * 0.26) * u, -0.54 * u, 0.2 * u, 0.16 * u);
+  g.fillStyle = '#16121e'; g.fillRect(-u, -0.14 * u, 2 * u, 0.14 * u);                                                                                 // the bumper
+  g.fillStyle = '#f3f1e6'; g.fillRect(-0.32 * u, -0.3 * u, 0.64 * u, 0.15 * u);                                                                       // the plate
+  g.fillStyle = '#1c1c3c'; g.fillRect(-0.26 * u, -0.27 * u, 0.52 * u, 0.04 * u); g.fillRect(-0.2 * u, -0.21 * u, 0.4 * u, 0.025 * u);
+  g.strokeStyle = rgba(PINK, 0.8); g.lineWidth = Math.max(1, 1.4 * dpr); g.beginPath(); g.moveTo(-u, -0.6 * u); g.lineTo(-u, -0.12 * u); g.stroke();   // neon on the edges: pink left, cyan right
+  g.strokeStyle = rgba(CYAN, 0.8); g.beginPath(); g.moveTo(u, -0.6 * u); g.lineTo(u, -0.12 * u); g.stroke();
   g.restore(); g.globalAlpha = 1;
   if (hurt < 300) { g.fillStyle = rgba(RED, 0.22 * (1 - hurt / 300)); g.fillRect(0, 0, w, h); }
 
@@ -217,6 +252,6 @@ export function drawDrive(canvas, song, time, duration, { fit, grid = null, ligh
   const since = (now - game.startedAt) / 1000;
   if (since < 6) {                                                                           // how to play, for the first seconds
     g.font = `600 ${Math.round(Math.max(11 * dpr, laneW * 0.13))}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = rgba([255, 255, 255], 0.9 * clamp(6 - since));
-    g.fillText('Drag left and right to steer', vx, h * 0.3); g.fillText('Dodge the blocks, catch the orbs', vx, h * 0.3 + laneW * 0.22);
+    g.fillText('The DeLorean drives itself', vx, h * 0.3); g.fillText('Touch the road to take the wheel', vx, h * 0.3 + laneW * 0.22);
   }
 }

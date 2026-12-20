@@ -22,10 +22,18 @@ for (const diff of Object.keys(DRIVES)) {
   assert.deepEqual(makeDrive(song, diff), { rows, orbs }, 'the same song gives the same road'); ok++;
 }
 assert.ok(makeDrive(song, 'drivehard').rows.length > makeDrive(song, 'drive').rows.length, 'hard has more blocks'); ok++;
+// the autopilot drives the whole road by itself: no crash, every orb; a driver who sits still (the wheel taken and left) crashes
+for (const diff of Object.keys(DRIVES)) {
+  const gm = new DriveGame(); gm.start(diff, 0); const plan = gm.planFor(song);
+  for (let t = 0; t < 60; t += 1 / 60) gm.update(song, t, 1 / 60, t * 1000 + 1e6);
+  assert.equal(gm.crashed, 0, `${diff}: the autopilot never crashes (${gm.crashed})`); assert.equal(gm.cleared, plan.rows.length); assert.equal(gm.taken, plan.orbs.length, `${diff}: the autopilot takes every orb (${gm.taken}/${plan.orbs.length})`); assert.equal(gm.accuracy, 1); ok++;
+}
+// touching the road takes the wheel for 3 s, then the autopilot is back
+{ const gm = new DriveGame(); gm.start('drive', 0); gm.steer(0, 1000); assert.equal(gm.isAuto(1500), false); assert.equal(gm.isAuto(4100), true); ok++; }
 // a driver
 const play = (diff, steer) => {
   const gm = new DriveGame(); gm.start(diff, 0); const plan = gm.planFor(song); const ev = [...plan.rows.map((r) => ({ t: r.t, lane: r.safe })), ...plan.orbs.map((o) => ({ t: o.t, lane: o.lane }))].sort((a, b) => a.t - b.t);
-  for (let t = 0; t < 60; t += 1 / 60) { const next = ev.find((e) => e.t >= t - 0.03); if (steer) gm.steer(next ? next.lane : 1); gm.update(song, t, 1 / 60, t * 1000); }
+  for (let t = 0; t < 60; t += 1 / 60) { const next = ev.find((e) => e.t >= t - 0.03); if (steer) gm.steer(next ? next.lane : 1, t * 1000); else gm.steer(1, t * 1000 + 1e6); gm.update(song, t, 1 / 60, t * 1000); }
   return { gm, plan };
 };
 for (const diff of Object.keys(DRIVES)) {

@@ -2,6 +2,14 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.52.0', date: '2026-12-20', title: 'Drive: a DeLorean on autopilot',
+    items: [
+      'The car in Drive is a DeLorean now: brushed steel, louvred rear deck, the slatted red lights across the back, neon edges. With a clean run it leaves two tracks of fire on the road, longer the higher your combo.',
+      'It drives itself along the route (AUTO shows in the score bar). The route is always fair: the free lane never moves more than one lane from one row to the next, so the autopilot dodges every block and takes every orb.',
+      'Touch the road, or press an arrow key, to take the wheel; three seconds after your last touch the autopilot takes over again.',
+    ],
+  },
+  {
     v: '3.51.0', date: '2026-12-20', title: 'Drive: a neon car game in Hero, and steady notes',
     items: [
       'New game in Hero: Drive (and Drive hard). A synthwave highway with three lanes: blocks come down on the kicks and snares, orbs on the melody. Drag a finger (or use the arrow keys, or A and D) to steer into the free lane, dodge the blocks, catch the orbs.',
