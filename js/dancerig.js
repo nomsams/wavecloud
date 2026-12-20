@@ -8,12 +8,18 @@
 
 const TAU = Math.PI * 2;
 
-/** two bones from a towards t: the middle joint on the side `pick` prefers, and where the end lands */
-export function reach(a, t, l1, l2, pick) {
+/**
+ * two bones from a towards t: the middle joint on the side `pick` prefers, and where the end lands. With `soft` (a band in the units of
+ * `pick`) the joint does not jump when the preferred side changes (a hand swinging past the shoulder): inside the band it slides from one
+ * side to the other through the straight arm.
+ */
+export function reach(a, t, l1, l2, pick, soft = 0) {
   const dx = t.x - a.x, dy = t.y - a.y, d = Math.min(l1 + l2 - 0.01, Math.max(Math.abs(l1 - l2) + 0.01, Math.hypot(dx, dy)));
   const th = Math.atan2(dy, dx), al = Math.acos((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d));
   const j = [1, -1].map((s) => ({ x: a.x + l1 * Math.cos(th + s * al), y: a.y + l1 * Math.sin(th + s * al) }));
-  return { joint: pick(j[0]) >= pick(j[1]) ? j[0] : j[1], end: { x: a.x + d * Math.cos(th), y: a.y + d * Math.sin(th) } };
+  const diff = pick(j[0]) - pick(j[1]), w = soft > 0 ? Math.max(0, Math.min(1, 0.5 + diff / (2 * soft))) : diff >= 0 ? 1 : 0;
+  const w3 = w * w * (3 - 2 * w), joint = soft > 0 ? { x: j[1].x + (j[0].x - j[1].x) * w3, y: j[1].y + (j[0].y - j[1].y) * w3 } : w ? j[0] : j[1];
+  return { joint, end: { x: a.x + d * Math.cos(th), y: a.y + d * Math.sin(th) } };
 }
 
 /** the joints of `body` in pose p; `at(up, side)` gives a point on the leaning torso */
@@ -26,7 +32,7 @@ export function skeleton(p, body) {
   const legs = [-1, 1].map((side) => {
     const left = side < 0, root = { x: hip.x + side * body.hipHalf, y: hip.y + 4 };
     const to = { x: (left ? p.flx : p.frx) * body.footSpread, y: (left ? p.fly : p.fry) - body.ankle };
-    const leg = reach(root, to, body.thigh, body.shin, (j) => (left ? p.kl : p.kr) * j.x);
+    const leg = reach(root, to, body.thigh, body.shin, (j) => (left ? p.kl : p.kr) * j.x, 30);
     return { side, root, knee: leg.joint, foot: leg.end, toe: side * (1 - Math.abs(p.face)) + p.face + (left ? p.ptl : p.ptr), heel: left ? p.tl : p.tr, pivot: left ? p.ptl : p.ptr };
   });
   const arms = [-1, 1].map((side) => {
@@ -36,7 +42,7 @@ export function skeleton(p, body) {
     to.x += (ear.x - to.x) * toEar; to.y += (ear.y - to.y) * toEar;
     const onTop = left ? p.cl : p.cr, [wide, up] = body.crown, crown = { x: head.x + side * wide * Math.cos(tilt) + up * Math.sin(tilt), y: head.y + side * wide * Math.sin(tilt) - up * Math.cos(tilt) };
     to.x += (crown.x - to.x) * onTop; to.y += (crown.y - to.y) * onTop;
-    const arm = reach(shoulder, to, body.upper * long, body.fore * long, (j) => (left ? p.ul : p.ur) * j.x + 0.4 * j.y);
+    const arm = reach(shoulder, to, body.upper * long, body.fore * long, (j) => (left ? p.ul : p.ur) * j.x + 0.4 * j.y, 14);
     return { side, shoulder, elbow: arm.joint, hand: arm.end, open: left ? p.ol : p.or, near: left ? p.zl : p.zr, breeze: left ? p.bl : p.br, piano: p.piano, play: p.play, ears: onTop, flick: p.flick };
   });
   return { hip, neck, head, tilt, at, legs, arms, face: p.face, shrug: [p.sl, p.sr] };   // shrug: for the top of the torso

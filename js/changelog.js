@@ -2,6 +2,15 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.50.0', date: '2026-12-20', title: 'Moves reviewed: seven removed, nine fixed',
+    items: [
+      'Removed moves: Hip shake, Mr. Bean (and the leg strut), Baby shark, Shuffle, Hardstyle stomp and Heart over the head.',
+      'Elbows and knees no longer pop when an arm swings past the shoulder or feet cross (Clap and fling, C-walk, Finger snaps, Side step, small pumps).',
+      'Small fist pumps go straight up and down; Finger snaps swap hands over the shoulders; a shoulder never covers a hand reaching across.',
+      'Shy wiggle: legs no longer cross. Build-up: hands rise flat, palms down, hitting an air drum on each beat.',
+    ],
+  },
+  {
     v: '3.49.0', date: '2026-12-20', title: 'Moving clips in drops, stacked backdrops, the stage without the dancer',
     items: [
       'Fix: clips could show as a still that changes a frame now and then (worst in drops) when their pictures were made by playing the video through on a phone: pictures were copied into several places. They are now exact, and the ready-made sheets also serve with light mode off.',

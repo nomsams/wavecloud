@@ -34,7 +34,7 @@ assert.ok(a.ear > 0.9, 'a hand on the head is a hand on the head'); ok++;
 // ---- the made file is what the tool makes from the traces
 const made = readTraces(join(here, 'traces'));
 assert.equal(render(made), readFileSync(join(here, '..', 'js', 'movedata.js'), 'utf8').replace(/\r\n/g, '\n'), 'js/movedata.js is up to date: run node tools/trace-moves.mjs'); ok++;
-for (const name of ['zerotwo', 'mwa', 'hipsway', 'hipshake', 'shoulderflick']) assert.ok(TRACES[name]?.keys.length >= 8, name + ' is traced'); ok++;
+for (const name of ['zerotwo', 'mwa', 'hipsway', 'shoulderflick']) assert.ok(TRACES[name]?.keys.length >= 8, name + ' is traced'); ok++;
 
 // ---- a trace is torso lengths and degrees, never pixels: the same dance at twice the size is the same numbers
 const base = JSON.parse(readFileSync(join(here, 'traces', 'zerotwo.json'), 'utf8'));
@@ -73,7 +73,7 @@ for (const body of [CHAN.body, CLASSIC.body, longArms, shortArms]) {
 assert.ok(REF.torso > 0 && REF.arm > 0); ok++;
 
 // ---- they are in the moves list, with a level, and Auto can pick them
-for (const name of ['zerotwo', 'mwa', 'hipsway', 'hipshake', 'shoulderflick']) {
+for (const name of ['zerotwo', 'mwa', 'hipsway', 'shoulderflick']) {
   assert.ok(MOVES.some(([v]) => v === name), name + ' is in MOVES');
   assert.ok(INTENSITY[name] >= 2 && INTENSITY[name] <= 4, name + ' has a level');
   assert.ok(Object.values(POOLS).some((l) => l.includes(name)), name + ' is in a pool');

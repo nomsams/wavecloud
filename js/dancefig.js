@@ -93,8 +93,8 @@ function draw(c, rig, p, accent, { ponytail = 0, blink = false, cloth = null } =
     const { shoulder, elbow, hand } = arm;
     const wrist = { x: elbow.x + (hand.x - elbow.x) * 0.82, y: elbow.y + (hand.y - elbow.y) * 0.82 };
     limb(c, [shoulder, elbow, wrist], 15, main);
-    drawHand(c, arm, 8.5, SKIN, INK);
   }
+  for (const arm of rig.arms) drawHand(c, arm, 8.5, SKIN, INK);
 }
 
 export const CLASSIC = {

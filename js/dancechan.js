@@ -190,8 +190,8 @@ function draw(c, rig, p, accent, { ponytail = 0, blink = false, beat = null, clo
     stroke(c, col.main, 3, () => c.arc(puff.x, puff.y, 7, 0.2, Math.PI * 0.9));
     const cuff = { x: elbow.x + (hand.x - elbow.x) * 0.72, y: elbow.y + (hand.y - elbow.y) * 0.72 };
     limb(c, [cuff, { x: cuff.x + (hand.x - cuff.x) * 0.25, y: cuff.y + (hand.y - cuff.y) * 0.25 }], 11, col.main);
-    drawHand(c, arm, 8, SKIN, INK);
   }
+  for (const arm of rig.arms) drawHand(c, arm, 8, SKIN, INK);          // both hands last: an arm reaching across never goes under the other shoulder
 }
 
 export const CHAN = {
