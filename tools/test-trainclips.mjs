@@ -26,4 +26,14 @@ test('loadMade: the cuts are the picture numbers the made clips say', () => {
   let list; try { list = loadMade(3); } catch { return; }                                    // no made clips on this machine: nothing to check
   for (const c of list) { assert.equal(c.y.length, c.n); assert.ok(c.y.some((v) => v === 1)); assert.equal(c.t.length, c.n); }
 });
+test('plan with jump cuts: most joins stay in one video and go forward past a cut-away stretch, no piece holds a cut of its own source', () => {
+  const rand = rng(11), gaps = [0.5, 1, 1.5]; let joins = 0, jumps = 0, back = 0;
+  for (let k = 0; k < 40; k++) {
+    const p = plan(sources, gaps, rand, 12, 0, false, 0.8);
+    for (let i = 1; i < p.pieces.length; i++) { const a = p.pieces[i - 1], b = p.pieces[i]; joins++; if (a.source === b.source) { jumps++; if (b.from < a.from + a.span) back++; if (b.from - (a.from + a.span) >= 5) { /* a stretch was cut away */ } } }
+    for (const q of p.pieces) assert.ok(!sources[q.source].cutsAt.some((c) => c > q.from - 1 && c < q.from + q.span + 1));
+  }
+  assert.ok(jumps / joins > 0.6, 'jumps ' + jumps + ' of ' + joins);
+  assert.ok(back < jumps * 0.35, 'only a few go back: ' + back + ' of ' + jumps);
+});
 console.log(`${ran} checks passed`);

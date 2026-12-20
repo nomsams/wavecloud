@@ -3,6 +3,7 @@
 // picture. They teach the cut fly (train/cutfly.mjs --made) what a hard cut looks like next to every kind of movement; the clips you set by hand stay the test.
 //   node tools/make-trainclips.mjs --synthetic                       footage that ffmpeg makes itself (moving colour fields, fractals, cellular patterns): no licence to ask about
 //   node tools/make-trainclips.mjs --from=<folder of free videos>    any videos (mp4, webm, mkv, mov, avi) in that folder, e.g. public domain films; their own cuts are found and kept out of the pieces
+//   --jump=0.7   that share of the joins are jump cuts: a stretch of the same video (0.2 to 12 s) is cut away and the clip goes on after it, the hardest cut for a fly because the pictures either side are alike
 //   --advanced   every piece may also play backwards (1 in 5), at half or double speed, and may hold a two-picture flash that is not a cut (the fly must not mark it); no video is written for those
 //   options: --out=made (clips/local/made.json; another name keeps another set, e.g. --out=made-street; train/cutfly.mjs --made-file=<name> reads it) --part=first|second (only that half of every source: train on one half and test on the other, so a test never sees footage it learnt from) --near=0.5 (the share of cuts that go to a place within 3 seconds of the one before in the same source: the same shot a moment later, the hard kind of cut, where the picture hardly changes) --clips=120 (made clips) --maxsec=240 (of each source) --seed=1 --video=<folder> (also writes each made clip as a 30 a second mp4 there, to look at in the clip lab)
 // Every source is read once at 30 a second (ffmpeg `fps=30`: the length stays the same, a picture is dropped or doubled where the source has another rate), as the 24 x 24 pictures the lab sees;
@@ -53,7 +54,7 @@ export function realGaps(file = new URL('../clips/clips.full.json', import.meta.
 }
 
 /** one made clip: [{ source, from, len }] pieces (a piece never has a cut of the source inside it) and the picture numbers where a new piece starts */
-export function plan(sources, gaps, rand, seconds, near = 0, adv = false) {
+export function plan(sources, gaps, rand, seconds, near = 0, adv = false, jump = 0) {
   const pieces = []; let n = 0, prev = -1;
   const fits = (s, a, len) => a >= 0 && a + len <= s.frames && !s.cutsAt.some((c) => c > a - 1 && c < a + len + 1);
   while (n < seconds * FPS) {
@@ -62,10 +63,17 @@ export function plan(sources, gaps, rand, seconds, near = 0, adv = false) {
     const speed = adv ? [0.5, 1, 1, 1, 2][Math.floor(rand() * 5)] : 1, rev = adv && rand() < 0.2, flash = adv && len > 8 && rand() < 0.2 ? 2 + Math.floor(rand() * (len - 6)) : -1, span = Math.max(2, Math.ceil(len * speed));
     let done = false;
     for (let tries = 0; tries < 40 && !done; tries++) {
-      const si = prev >= 0 && rand() < 0.5 ? prev : Math.floor(rand() * sources.length), s = sources[si];
+      const si = prev >= 0 && rand() < Math.max(0.5, jump) ? prev : Math.floor(rand() * sources.length), s = sources[si];
       let a = Math.floor(rand() * Math.max(1, s.frames - span));
+      // a jump cut: a stretch of the same video is cut away (0.2 to 12 seconds, mostly short) and the clip goes on after it, so the picture before and after is much alike; in 7 of 10 the cut-away part has no cut of the video's own in it (the same shot)
+      let jumped = false;
+      if (prev >= 0 && si === prev && rand() < jump) {
+        const last = pieces.at(-1), end = last.from + last.span, skip = Math.round((0.2 + rand() * rand() * 11.8) * FPS); a = end + skip; jumped = true;
+        if (rand() < 0.7 && s.cutsAt.some((c) => c >= end - 1 && c <= a + 1)) continue;
+      }
       if (prev >= 0 && si === prev && rand() < near) { const end = pieces.at(-1).from + pieces.at(-1).span; a = end + Math.round((rand() < 0.5 ? -1 : 1) * (6 + rand() * 84)); }   // a moment later (or earlier) in the same shot
-      if (!fits(s, a, span) || (si === prev && pieces.length && Math.abs(a - pieces.at(-1).from - pieces.at(-1).span) < 2 * FPS && si === prev && a < pieces.at(-1).from + pieces.at(-1).span + 1 && a + span > pieces.at(-1).from - 1)) continue;   // not the same stretch again
+      if (jumped) { if (!fits(s, a, span)) continue; }
+      else if (!fits(s, a, span) || (si === prev && pieces.length && Math.abs(a - pieces.at(-1).from - pieces.at(-1).span) < 2 * FPS && si === prev && a < pieces.at(-1).from + pieces.at(-1).span + 1 && a + span > pieces.at(-1).from - 1)) continue;   // not the same stretch again
       pieces.push({ source: si, from: a, len, span, speed, rev, flash }); n += len; prev = si; done = true;
     }
     if (!done) break;
@@ -109,7 +117,7 @@ if (/[\\/]make-trainclips\.mjs$/.test(process.argv[1] || '')) {
   const part = arg('part', null), sources = []; for (const f of files) { let s = readSource(ffmpeg, f, maxsec); if (part) s = halfOf(s, part); console.log(`  ${f.name}: ${s.frames} pictures, ${s.cutsAt.length} cuts of its own`); if (s.frames >= 90) sources.push(s); }
   const gaps = realGaps(), clips = [], vdir = arg('video', null); if (vdir) fs.mkdirSync(vdir, { recursive: true });
   for (let k = 0; k < count; k++) {
-    const p = plan(sources, gaps, rand, 8 + rand() * 12, Number(arg('near', 0)), process.argv.includes('--advanced')); if (p.cuts.length < 3) continue;
+    const p = plan(sources, gaps, rand, 8 + rand() * 12, Number(arg('near', 0)), process.argv.includes('--advanced'), Number(arg('jump', 0))); if (p.cuts.length < 3) continue;
     clips.push({ step: 1000 / FPS, motion: motionOf(sources, p), cuts: p.cuts });
     if (vdir && !process.argv.includes('--advanced')) writeVideo(ffmpeg, files, p, path.join(vdir, `made-${String(k).padStart(3, '0')}.mp4`));
   }
