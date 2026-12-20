@@ -62,6 +62,7 @@
   #mapcv { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 10px; cursor: pointer; }
   #card { position: absolute; right: 10px; top: 10px; width: 250px; max-height: calc(100% - 20px); overflow: auto; background: rgba(20,20,24,.92); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
   #card h3 { margin: 0 0 2px; font-size: 13px; word-break: break-all; } #card table { width: 100%; } #card .row { margin-top: 6px; }
+  .only3d { display: none; } body.map3d .only3d { display: inline-flex; } body.map3d #wLook, body.map3d #wPace, body.map3d #wTempo, body.map3d #wJoin, body.map3d label:has(#wLook), body.map3d label:has(#wPace), body.map3d label:has(#wTempo), body.map3d label:has(#wJoin) { display: none; }
   #maphint { position: absolute; left: 12px; bottom: 8px; color: var(--dim); pointer-events: none; }
   @media (max-width: 760px) { #top { grid-template-columns: 1fr; grid-template-rows: minmax(260px, 1fr) auto; overflow: auto; } #ctl { overflow: visible; } }
 </style>
@@ -126,6 +127,10 @@
   <section id="mapview">
     <div id="mapbar">
       <strong>Closer = more alike</strong>
+      <label>view <select id="mapView"><option value="2d">flat</option><option value="3d">3D</option></select></label>
+      <label class="only3d" title="3D: the floor is how the clips look (alike ones close), up is the pace, the energy or both">up = <select id="mapH"><option value="intensity">intensity</option><option value="pace">pace</option><option value="energy">energy</option></select></label>
+      <button class="only3d" id="walkBtn" title="Walk through a made-up song (calm, build-up, drop) the way the visual DJ picks clips">Walk a song</button>
+      <label class="only3d"><input id="spin" type="checkbox" checked> turn</label>
       <label>look <input id="wLook" type="range" min="0" max="100" value="35"></label>
       <label>pace <input id="wPace" type="range" min="0" max="100" value="20"></label>
       <label>tempo <input id="wTempo" type="range" min="0" max="100" value="15"></label>
@@ -159,6 +164,8 @@ import { shiftStart, stretch, spacing, addTap, wholeLoop, completeRhythm, makeRh
 import { joinScore, loopScore, lumaOf } from '../js/clipstyle.js';
 import { partsFor, onBeatCount, cutModeOf, cutRhythm, cutPhase, findCuts, orderCount, freshFor, NOVELTY_SEC } from '../js/clipcuts.js';
 import { distanceMatrix, layout, fit, tree, nearest, stress, dotColour, bpmOf as clipBpm } from '../js/clipmap.js';
+import { buildNodes, intensity } from '../js/clipwalk.js';
+import { points3d, project, links3d, songWalk } from '../js/clip3d.js';
 
 const $ = (id) => document.getElementById(id), KEY = 'wavecloud.cliplab.v1';
 let files = [], db = { version: 1, clips: {} }, cur = null, taps = [], scanning = false, view = { a: 0, b: 1 }, prev = null;
@@ -836,6 +843,7 @@ function buildMap() {
 }
 const short = (n) => n.replace(/\.\w+$/, '');
 function drawMap() {
+  if ($('mapView').value === '3d') return draw3d();
   const W = (mapcv.width = Math.max(10, mapcv.clientWidth * devicePixelRatio)), H = (mapcv.height = Math.max(10, mapcv.clientHeight * devicePixelRatio)), dp = devicePixelRatio;
   mc.clearRect(0, 0, W, H); if (!M || !M.names.length) { mc.fillStyle = '#999'; mc.font = `${14 * dp}px system-ui`; mc.fillText('Scan the clips first (Scan all).', 20 * dp, 30 * dp); return; }
   const P = fit(M.X, W, H, 46 * dp); M.P = P;
@@ -871,15 +879,70 @@ function card(i) {
   $('cardEdit').onclick = () => { setMode(false); open(M.names[i]); };
 }
 function setMode(on) {
-  document.body.classList.toggle('mapmode', on); if (on) { buildMap(); sel = cur ? M.names.indexOf(cur) : null; if (sel < 0) sel = null; card(sel); requestAnimationFrame(drawMap); } else draw();
+  document.body.classList.toggle('mapmode', on); if (on) { V3.key = null; buildMap(); sel = cur ? M.names.indexOf(cur) : null; if (sel < 0) sel = null; card(sel); requestAnimationFrame(drawMap); if ($('mapView').value === '3d') view3d(true); } else draw();
 }
 $('mapBtn').onclick = () => setMode(!document.body.classList.contains('mapmode')); $('mapBack').onclick = () => setMode(false);
 for (const id of ['wLook', 'wPace', 'wTempo', 'wJoin']) $(id).oninput = () => { buildMap(); card(sel); drawMap(); };
 $('showTree').onchange = $('showNames').onchange = drawMap;
-mapcv.onmousemove = (e) => { const i = pickDot(e); if (i !== hov) { hov = i; mapcv.title = i == null ? '' : short(M.names[i]); drawMap(); } };
-mapcv.onclick = (e) => { const i = pickDot(e); sel = i; card(i); drawMap(); };
+mapcv.onmousemove = (e) => { if (V3.drag) return; const i = pickDot(e); if (i !== hov) { hov = i; mapcv.title = i == null ? '' : short(M.names[i]); drawMap(); } };
+mapcv.onclick = (e) => { if (V3.moved) { V3.moved = false; return; } const i = pickDot(e); sel = i; card(i); drawMap(); };
 mapcv.ondblclick = (e) => { const i = pickDot(e); if (i != null) { setMode(false); open(M.names[i]); } };
 new ResizeObserver(() => { if (document.body.classList.contains('mapmode')) drawMap(); }).observe($('mapbody'));
+
+// ---- the map in 3D: floor = how the clips look, up = pace / energy / both, links = closest in the whole space, "Walk a song" draws the path the visual DJ would take
+const V3 = { yaw: 0.6, pitch: 0.5, zoom: 0.86, drag: null, moved: false, nodes: null, ids: null, pts: null, links: null, path: null, at: 0, raf: 0, last: 0, tWalk: 0 };
+const SECT = { break: ['#59a8ff', 'calm'], build: ['#ffb347', 'build-up'], drop: ['#ff4d5e', 'drop'] };
+function nodes3d() {
+  if (!M) return; const key = M.names.join('|') + $('mapH').value;
+  if (V3.key === key) return; V3.key = key;
+  const items = M.names.map((n, i) => ({ id: n, clip: M.clips[i] }));
+  V3.nodes = buildNodes(items); V3.ids = M.names; V3.pts = points3d(V3.nodes, V3.ids, $('mapH').value); V3.links = links3d(V3.nodes, V3.ids, 3); V3.items = items; V3.path = null;
+}
+function draw3d() {
+  const W = (mapcv.width = Math.max(10, mapcv.clientWidth * devicePixelRatio)), H = (mapcv.height = Math.max(10, mapcv.clientHeight * devicePixelRatio)), dp = devicePixelRatio;
+  mc.clearRect(0, 0, W, H); if (!M || !M.names.length) { mc.fillStyle = '#999'; mc.font = `${14 * dp}px system-ui`; mc.fillText('Scan the clips first (Scan all).', 20 * dp, 30 * dp); return; }
+  nodes3d(); const view = { yaw: V3.yaw, pitch: V3.pitch, zoom: V3.zoom, w: W, h: H }, pr = (p) => project(p, view);
+  // the floor: a square grid and its middle lines, with the axes named
+  mc.lineWidth = dp;
+  for (let k = -4; k <= 4; k++) { const a = k / 4; mc.strokeStyle = k === 0 ? 'rgba(160,175,205,.35)' : 'rgba(150,170,200,.14)'; for (const [p, q] of [[{ x: a, y: -1, z: -1 }, { x: a, y: -1, z: 1 }], [{ x: -1, y: -1, z: a }, { x: 1, y: -1, z: a }]]) { const A = pr(p), B = pr(q); mc.beginPath(); mc.moveTo(A.x, A.y); mc.lineTo(B.x, B.y); mc.stroke(); } }
+  const top = pr({ x: -1, y: 1, z: -1 }), bot = pr({ x: -1, y: -1, z: -1 }); mc.strokeStyle = 'rgba(160,175,205,.35)'; mc.beginPath(); mc.moveTo(bot.x, bot.y); mc.lineTo(top.x, top.y); mc.stroke();
+  mc.fillStyle = 'rgba(200,210,230,.7)'; mc.font = `${11 * dp}px system-ui`; mc.textAlign = 'left'; mc.textBaseline = 'middle'; mc.fillText(`${$('mapH').value} ↑`, top.x + 6 * dp, top.y); mc.fillText('alike clips are close on the floor', bot.x + 6 * dp, bot.y + 12 * dp);
+  const P = V3.pts.map(pr); M.P = P.map((p) => [p.x, p.y]);
+  const dim = V3.path != null;
+  if ($('showTree').checked) for (const [i, j, d] of V3.links) { const hot = sel != null && (i === sel || j === sel); mc.strokeStyle = hot ? 'rgba(255,255,255,.85)' : `rgba(150,170,200,${dim ? 0.1 : 0.2 + 0.25 * (1 - d)})`; mc.lineWidth = (hot ? 2.2 : 1) * dp; mc.beginPath(); mc.moveTo(P[i].x, P[i].y); mc.lineTo(P[j].x, P[j].y); mc.stroke(); }
+  // a line from every point down to the floor, so the height can be read
+  P.forEach((p, i) => { const f = pr({ x: V3.pts[i].x, y: -1, z: V3.pts[i].z }); mc.strokeStyle = 'rgba(150,170,200,.16)'; mc.lineWidth = dp; mc.beginPath(); mc.moveTo(p.x, p.y); mc.lineTo(f.x, f.y); mc.stroke(); mc.fillStyle = 'rgba(150,170,200,.2)'; mc.beginPath(); mc.ellipse(f.x, f.y, 3 * dp * p.s, 1.5 * dp * p.s, 0, 0, 7); mc.fill(); });
+  const order = P.map((_, i) => i).sort((a, b) => P[b].depth - P[a].depth);
+  const walked = V3.path ? new Map(V3.path.slice(0, V3.at + 1).map((s, k) => [s.id, k])) : null;
+  for (const i of order) {
+    const c = M.clips[i], n = V3.nodes.get(M.names[i]), r = (4 + 8 * (n?.energy ?? 0.4)) * dp * P[i].s, { x, y } = P[i], inPath = walked?.has(M.names[i]);
+    mc.globalAlpha = dim && !inPath ? 0.3 : 1; mc.beginPath(); mc.arc(x, y, r, 0, Math.PI * 2); mc.fillStyle = dotColour(c.look); mc.fill();
+    if (c.sound?.music) { mc.lineWidth = 1.6 * dp; mc.strokeStyle = 'rgba(255,255,255,.8)'; mc.stroke(); }
+    if (i === sel || i === hov || M.names[i] === cur) { mc.beginPath(); mc.arc(x, y, r + 4 * dp, 0, Math.PI * 2); mc.lineWidth = 2.2 * dp; mc.strokeStyle = M.names[i] === cur ? '#ff3b3b' : '#fff'; mc.stroke(); }
+    mc.globalAlpha = 1;
+  }
+  if ($('showNames').checked) { mc.font = `${10.5 * dp}px system-ui`; mc.textAlign = 'left'; for (const i of order) { if (dim && !walked.has(M.names[i]) && i !== sel && i !== hov) continue; const { x, y, s } = P[i]; mc.fillStyle = i === sel || i === hov ? '#fff' : 'rgba(220,220,230,.7)'; mc.fillText(short(M.names[i]).slice(0, 14), x + (7 + 8 * (V3.nodes.get(M.names[i])?.energy ?? 0.4)) * dp * s, y); } }
+  if (V3.path) {                                                                                                   // the walk: a line from clip to clip, coloured by the part of the song, the clip it is at now ringed
+    const seq = V3.path.slice(0, V3.at + 1).map((s) => ({ ...s, k: M.names.indexOf(s.id) })).filter((s) => s.k >= 0);
+    for (let q = 1; q < seq.length; q++) { const a = P[seq[q - 1].k], b = P[seq[q].k]; mc.strokeStyle = SECT[seq[q].section][0]; mc.lineWidth = 3 * dp; mc.beginPath(); mc.moveTo(a.x, a.y); mc.lineTo(b.x, b.y); mc.stroke(); const ang = Math.atan2(b.y - a.y, b.x - a.x), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2; mc.fillStyle = SECT[seq[q].section][0]; mc.beginPath(); mc.moveTo(mx + Math.cos(ang) * 6 * dp, my + Math.sin(ang) * 6 * dp); mc.lineTo(mx + Math.cos(ang + 2.5) * 6 * dp, my + Math.sin(ang + 2.5) * 6 * dp); mc.lineTo(mx + Math.cos(ang - 2.5) * 6 * dp, my + Math.sin(ang - 2.5) * 6 * dp); mc.fill(); }
+    const now = seq.at(-1); if (now) { const p = P[now.k]; mc.beginPath(); mc.arc(p.x, p.y, 15 * dp, 0, 7); mc.lineWidth = 3 * dp; mc.strokeStyle = SECT[now.section][0]; mc.stroke(); mc.font = `600 ${13 * dp}px system-ui`; mc.textAlign = 'center'; mc.fillStyle = '#fff'; mc.fillText(`${SECT[now.section][1]} · ${short(now.id).slice(0, 18)} · intensity ${now.i.toFixed(2)}`, W / 2, H - 46 * dp); }
+  }
+}
+function tick3d(t) {
+  V3.raf = 0; if (!document.body.classList.contains('mapmode') || $('mapView').value !== '3d') return;
+  const dt = Math.min(0.1, (t - (V3.last || t)) / 1000); V3.last = t;
+  if ($('spin').checked && !V3.drag) V3.yaw += dt * 0.25;
+  if (V3.path && t - V3.tWalk > 700) { V3.tWalk = t; if (V3.at < V3.path.length - 1) V3.at++; }
+  draw3d(); V3.raf = requestAnimationFrame(tick3d);
+}
+function view3d(on) { document.body.classList.toggle('map3d', on); $('maphint').textContent = on ? 'Drag to turn · wheel to zoom · click a dot to see it · floor = how the clips look · up = ' + $('mapH').value + ' · size = energy · colour = look' : 'Click a dot to see it · double-click to edit it · colour = look of the clip · size = pace · ring = music'; if (on && !V3.raf) { V3.last = 0; V3.raf = requestAnimationFrame(tick3d); } else if (!on) drawMap(); }
+$('mapView').onchange = () => view3d($('mapView').value === '3d');
+$('mapH').onchange = () => { V3.key = null; V3.path = null; view3d(true); drawMap(); };
+$('walkBtn').onclick = () => { nodes3d(); const start = sel != null ? M.names[sel] : cur && M.names.includes(cur) ? cur : null; V3.path = songWalk(V3.items, V3.nodes, 24, start); V3.at = 0; V3.tWalk = performance.now(); if (!V3.raf) V3.raf = requestAnimationFrame(tick3d); };
+mapcv.onmousedown = (e) => { if ($('mapView').value !== '3d') return; V3.drag = { x: e.clientX, y: e.clientY }; V3.moved = false; };
+window.addEventListener('mousemove', (e) => { if (!V3.drag) return; const dx = e.clientX - V3.drag.x, dy = e.clientY - V3.drag.y; if (Math.abs(dx) + Math.abs(dy) > 3) V3.moved = true; V3.yaw += dx * 0.008; V3.pitch = Math.max(-0.2, Math.min(1.4, V3.pitch + dy * 0.006)); V3.drag = { x: e.clientX, y: e.clientY }; if (!V3.raf) draw3d(); });
+window.addEventListener('mouseup', () => { V3.drag = null; });
+mapcv.addEventListener('wheel', (e) => { if ($('mapView').value !== '3d') return; e.preventDefault(); V3.zoom = Math.max(0.4, Math.min(3, V3.zoom * (e.deltaY < 0 ? 1.1 : 0.91))); if (!V3.raf) draw3d(); }, { passive: false });
 
 // ---- start
 const info = await (await fetch('/__clips/list')).json();
