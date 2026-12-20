@@ -148,9 +148,11 @@ if (/[\\/]cutfly\.mjs$/.test(process.argv[1] || '')) {
   if (flag('cv')) {
     const K = 5, levels = [0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85, 0.92, 0.96], held = [];
     const base = { default: { tp: 0, fp: 0, fn: 0 }, global: { tp: 0, fp: 0, fn: 0 } };
+    const ONLY = arg('fold', 0);                                     // --fold=3: only the third fold (run the five at once, one per core, and add the lines up: tools/cv-merge.mjs)
     for (let k = 0; k < K; k++) {
+      if (ONLY && k !== ONLY - 1) continue;
       const tr = clips.filter((_, i) => i % K !== k), te = clips.filter((_, i) => i % K === k);
-      const P = train([...tr, ...loadMade()], rng(SEED * 100 + k)), eye = eyeOf(P);
+      const P = train([...tr, ...loadMade()], rng(SEED * 100 + k), ONLY ? { onEpoch: (e, l) => { if (e % 5 === 0) console.log(`  fold ${k + 1} epoch ${e} loss ${l.toFixed(4)}  ${new Date().toISOString().slice(11, 19)}`); } } : {}), eye = eyeOf(P);
       // the level is chosen on the clips it learnt from, never on the ones it is tested on
       const curves = (set) => set.map((c) => ({ c, p: cutCurve(eye, c.m, c.step, c.x) }));
       const trc = curves(tr); let bl = 0.5, bf = -1;
@@ -159,6 +161,7 @@ if (/[\\/]cutfly\.mjs$/.test(process.argv[1] || '')) {
       for (const c of te) base.default = add(base.default, match(findCuts(c.t, c.m).map((x) => c.t.indexOf(x.t)), idxOf(c.y)));
       console.log(`  fold ${k + 1}/${K}: trained on ${tr.length}, tested on ${te.length}, level ${bl}`);
     }
+    if (ONLY) { const f = (sel) => held.filter(({ c }) => sel(c)).reduce((a, { c, p, level }) => add(a, match(pickPeaks(p, level), idxOf(c.y))), { tp: 0, fp: 0, fn: 0 }); console.log('FOLDRESULT ' + JSON.stringify({ all: f(() => true), tuned: f((c) => c.tuned) })); process.exit(0); }
     // the cut finder with the one threshold that is best over all clips (picked on all of them: kinder to it than to the fly)
     let bestTh = null; for (const th of [8, 10, 12, 14, 16, 18, 22]) { const r = clips.reduce((a, c) => add(a, match(findCuts(c.t, c.m, { threshold: th, iso: 2.5 }).map((x) => c.t.indexOf(x.t)), idxOf(c.y))), { tp: 0, fp: 0, fn: 0 }); if (!bestTh || score(r).f > score(bestTh.r).f) bestTh = { th, r }; }
     base.global = bestTh.r;
