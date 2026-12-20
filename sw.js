@@ -10,7 +10,7 @@
 //    everything else goes straight to the network.
 //  - periodic background sync (installed Chrome on Android): looks for tracks you have not seen yet, puts a number on
 //    the app icon and (if you allowed it) shows a notification. No push server involved.
-const VERSION = 'wavecloud-shell-v102';
+const VERSION = 'wavecloud-shell-v103';
 const AUDIO_CACHE = 'wavecloud-audio-v1';      // keep these two names: a new name would throw away everything that was downloaded
 const MEDIA_CACHE = 'wavecloud-media-v1';
 const MEDIA = /\/(?:songs|gifs)\/.*\.(?:wcdata|art|jpe?g|png|webp|gif|svg)$/i;

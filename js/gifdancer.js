@@ -367,12 +367,12 @@ export class GifDancer {
     const sizeOf = (key) => { let n = 0; for (const v of this.motherOf.values()) if (v === key) n++; return n; };
     if (!segs.length) { const first = use && !use.includes(base) ? use[0] : base; segs.push({ item: first, bar: 0, bars: this.holdBars(first), e: this.energy, mom: same ? stepMother(null, this.motherOf.get(first.id) || first.id, sizeOf(this.motherOf.get(first.id) || first.id), 0) : null }); }
     for (let guard = 0; segs[segs.length - 1].bar + segs[segs.length - 1].bars <= bar && guard < 400; guard++) {
-      const last = segs[segs.length - 1], span = Math.ceil(NOVELTY_SEC / (4 * ((this.songBeatMs || 500) / 1000))), recent = [];         // what was shown in the last 47 seconds is old news
-      for (let i = segs.length - 1; i >= 0 && recent.length < 6 && last.bar - segs[i].bar <= span; i--) if (!recent.includes(segs[i].item.id)) recent.push(segs[i].item.id);
+      const last = segs[segs.length - 1], recent = [], plays = new Map();         // what was shown lately is old news, and how often each clip has played in this song
+      for (let i = segs.length - 1; i >= 0; i--) { const id = segs[i].item.id; plays.set(id, (plays.get(id) || 0) + 1); if (!recent.includes(id) && recent.length < Math.min(10, Math.max(6, (use || items).length - 2))) recent.push(id); }
       const dirNow = clamp((this.energy - (last.e ?? this.energy)) * 5, -1, 1), startBeat = (last.bar + last.bars) * 4, P = this.songBeatMs || 500;
       const section = sectionAt(this.stage.track?.mix, this.player.heardTime + ((startBeat - b) * P) / 1000, { barSec: (4 * P) / 1000, energy: this.energy, trend: dirNow });      // build-up, drop, breakdown or flow
       const mother = same && last.mom ? { ...last.mom, groups: this.motherOf, graph: this.motherNear, dir: clamp((this.energy - (last.e ?? this.energy)) * 5, -1, 1) } : null;                  // the source video of the clips so far: a few clips from it, then another one
-      const next = use ? pickNext(last.item, use, { energy: this.energy, songBeatMs: this.songBeatMs || 500, recent, slow: Prefs.get('gifSlow') || 'marked', mother, section }, segs.length) || last.item
+      const next = use ? pickNext(last.item, use, { energy: this.energy, songBeatMs: this.songBeatMs || 500, recent, plays, slow: Prefs.get('gifSlow') || 'marked', mother, section }, segs.length) || last.item
         : items[(items.indexOf(last.item) + 1) % items.length];
       const nk = same ? this.motherOf.get(next.id) || next.id : null;
       const calm = calmPart(section, this.energy), slow = slowChoice(segs.length * 13 + [...next.id].reduce((a, c) => a + c.charCodeAt(0), 0), next.clip, calm, Prefs.get('gifSlow') || 'marked', section.kind === 'break'), nbars = this.holdBars(next, slow, calm), fresh = !same || !last.mom || last.mom.key !== nk, mom = same ? stepMother(last.mom, nk, sizeOf(nk), segs.length) : null;

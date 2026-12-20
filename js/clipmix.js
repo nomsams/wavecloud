@@ -95,7 +95,7 @@ export function mixScore(from, to, { energy = 0.5, songBeatMs = 500, recent = []
   const look = a?.look && b?.look ? 1 - lookDistance(a.look, b.look) : 0.5;
   const sec = section && section.kind !== 'flow' ? section.kind : null, pace = b ? (sec ? sectionFit(b, sec, energy) : paceFit(b.pace, energy)) : 0.5, wp = sec ? 0.4 : 0.25;      // in a build-up, a drop or a breakdown the pace counts for more
   const rhythm = b ? clipRhythm(b) : null, tempo = rhythm ? tempoFit(rhythm, songBeatMs, slow === 'all' || (slow !== 'off' && b.slow === true)) : 0.5;
-  const seen = recent.indexOf(to.id), fresh = seen < 0 ? 0 : 0.6 - 0.1 * seen;                           // the one that just played is penalised most
+  const seen = recent.indexOf(to.id), fresh = seen < 0 ? 0 : Math.max(0.1, 0.6 - 0.04 * seen);            // the one that just played is penalised most, and the ones of the last ten or so still
   return (0.55 - wp) * join + 0.25 * look + wp * pace + 0.2 * tempo - fresh;
 }
 
@@ -135,8 +135,10 @@ export function motherGraph(items, groups) {
 }
 /** The source video to move to from `key`: one of its nearest neighbours (so the look changes step by step, like moving round the circle of fifths), and which of them
  *  depends on the song: `dir` +1 (the song is building up) towards the faster ones, -1 (it is calming down) towards the calmer ones; the ones seen lately (`hist`, latest first) wait. */
-export function pickMother(key, graph, { dir = 0, hist = [], near = 4 } = {}) {
-  const cands = graph.keys.filter((k) => k !== key).sort((a, b) => graph.dist(key, a) - graph.dist(key, b) || (a < b ? -1 : 1)).slice(0, Math.max(1, near));
+export function pickMother(key, graph, { dir = 0, hist = [], near = 4, count = null } = {}) {
+  let keys = graph.keys.filter((k) => k !== key);
+  if (count) { const low = Math.min(...keys.map(count)); keys = keys.filter((k) => count(k) <= low); }       // every source video is played once before any is played twice
+  const cands = keys.sort((a, b) => graph.dist(key, a) - graph.dist(key, b) || (a < b ? -1 : 1)).slice(0, Math.max(1, near));
   let best = null;
   for (const k of cands) {
     const idx = hist.indexOf(k), stale = idx < 0 ? 0 : 0.4 * (1 - idx / (hist.length || 1));
@@ -166,16 +168,18 @@ export function pickNext(from, items, ctx, slot = 0) {
       const other = pool.filter((it) => keyOf(it) !== m.key);
       if (other.length) {
         pool = other; leaving = true;
-        const target = m.graph ? pickMother(m.key, m.graph, { dir: m.dir || 0, hist: m.hist || [] }) : null, only = target ? other.filter((it) => keyOf(it) === target) : [];
+        const target = m.graph ? pickMother(m.key, m.graph, { dir: m.dir || 0, hist: m.hist || [], count: ctx.plays ? (k) => other.reduce((n, it) => n + (keyOf(it) === k ? ctx.plays.get(it.id) || 0 : 0), 0) / Math.max(1, other.filter((it) => keyOf(it) === k).length) : null }) : null, only = target ? other.filter((it) => keyOf(it) === target) : [];
         if (only.length) pool = only;                                                    // to a neighbouring source video, the way the song is going
       }
     }
   }
+  const plays = ctx?.plays, fewest = plays ? Math.min(...pool.map((it) => plays.get(it.id) || 0)) : 0;
   for (const it of pool) {
     if (it === from) continue;
     const hash = (Math.sin((slot + 1) * 12.9898 + it.id.length * 78.233 + [...it.id].reduce((s, c) => s + c.charCodeAt(0), 0)) * 43758.5453) % 1;
     const idx = leaving ? (m.hist || []).indexOf(m.groups.get(it.id) || it.id) : -1, stale = idx < 0 ? 0 : 0.3 * (1 - idx / ((m.hist || []).length || 1));      // moving on: the source heard longest ago first
-    const s = mixScore(from, it, ctx) + 0.04 * Math.abs(hash) - stale;
+    const tired = plays ? 0.3 * Math.min(3, (plays.get(it.id) || 0) - fewest) : 0;                                   // one that has played more than the least played in this song waits
+    const s = mixScore(from, it, ctx) + 0.04 * Math.abs(hash) - stale - tired;
     if (!best || s > best.s) best = { it, s };
   }
   return best?.it || null;

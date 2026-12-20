@@ -2,6 +2,13 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.54.0', date: '2026-12-20', title: 'Visual DJ: all the clips get played',
+    items: [
+      'Fix: a song kept going round the same 3 to 5 clips. The picker only remembered the last few clips, so the best match for the one before was always the same few. It now counts how often each clip and each source video has played in the song and lets the least played go first.',
+      'Measured on your 38 clips over 61 stretches (about 4 minutes): before, 8 to 11 different clips played (27 with source videos kept together, some 6 times); now all 38 play, none more than twice.',
+    ],
+  },
+  {
     v: '3.53.0', date: '2026-12-20', title: 'Drive: calm synthwave night drive',
     items: [
       'Drive looks like a synthwave night drive now: a dusk sky with stars and a low striped sun, a city skyline with a few lit windows, a faint grid, steady street lamps on the beat, a dark road with thin white lines and a light CRT scanline texture. One violet-and-warm palette, nothing flashes.',
