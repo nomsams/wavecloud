@@ -1,0 +1,14 @@
+{
+  "name": "mwa", "title": "Mwa maid", "cycle": 2, "gain": 1.1, "samples": 8,
+  "note": "both hands on the cheeks, the head rocking from shoulder to shoulder against the hips, eyes squeezed shut with joy; clip 'mwa' (26 pictures, 20 a second)",
+  "measured": { "period_s": 1.2, "hips_px_of_640": 30, "note": "head, chest and skirt all sway at 1.2 s in the same phase (5.3 / 2.1 / 4.7 % of the width)" },
+  "stance": { "head": [352, 205, 72, 0], "neck": [350, 295], "hip": [350, 480],
+    "sho": [[275, 325], [425, 325]], "elb": [[205, 360], [495, 360]], "wri": [[300, 255], [440, 255]] },
+  "waves": [
+    { "ch": "hipx", "mean": 4, "amp": -18.5, "phase": 0 }, { "ch": "neckx", "amp": -4, "phase": 0 },
+    { "ch": "tilt", "mean": -6, "amp": -25, "phase": 0 },
+    { "ch": "hipdy", "amp": 5, "phase": 0, "harm": 2 }
+  ],
+  "knees": "follow",
+  "extra": { "happy": 1, "mouth": 1, "ol": 1, "or": 1 }
+}

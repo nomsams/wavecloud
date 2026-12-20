@@ -25,7 +25,7 @@ const shade = ([r, g, b], f) => `rgb(${Math.round(r * f)},${Math.round(g * f)},$
  * Draws her. `accent` is the colour of the app ([r, g, b]): clothes, headphones, hair streaks and eyes take it, her skin never does.
  * `ponytail` is the angle her hair has swung to, `blink` closes the eyes.
  */
-function draw(c, rig, p, accent, { ponytail = 0, blink = false } = {}) {
+function draw(c, rig, p, accent, { ponytail = 0, blink = false, cloth = null } = {}) {
   const main = shade(accent, 1), dark = shade(accent, 0.62), eye = shade(accent, accent[0] + accent[1] + accent[2] > 600 ? 0.4 : 0.7);
   const { head, tilt: a, at } = rig;
 
@@ -52,7 +52,9 @@ function draw(c, rig, p, accent, { ponytail = 0, blink = false } = {}) {
 
   // skirt and hoodie
   const poly = (colour, pts) => shape(c, colour, () => pts.forEach((q, i) => (i ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y))));
-  poly(SKIRT, [at(12, -22), at(12, 22), at(-24, 38), at(-24, -38)]);
+  // the skirt: its hem is a row of points that swing with the hips (js/dancecloth.js)
+  const hemAt = (u) => { const q = at(-24, 38 * u), o = cloth ? cloth.at(u) : null; return o ? { x: q.x + o.dx, y: q.y + o.dy } : q; };
+  poly(SKIRT, [at(12, -22), at(12, 22), ...[1, 0.5, 0, -0.5, -1].map(hemAt)]);
   c.beginPath(); { const l = at(-16, -33), r = at(-16, 33); c.moveTo(l.x, l.y); c.lineTo(r.x, r.y); } c.lineWidth = 3.5; c.strokeStyle = main; c.stroke();
   const [sl, sr] = rig.shrug;
   poly(main, [at(58 + sl, -22), at(60 + (sl + sr) / 4, 0), at(58 + sr, 22), at(6, 27), at(6, -27)]);
@@ -99,4 +101,5 @@ export const CLASSIC = {
   name: 'Classic',
   body: { stand: 104, torso: 62, head: 44, hipHalf: 13, thigh: 48, shin: 48, ankle: 8, footSpread: 1, shoulderAt: 50, shoulderHalf: 19, upper: 35, fore: 33, reach: 1, ear: [55, 8], crown: [22, 44] },
   draw,
+  skirt: true,
 };

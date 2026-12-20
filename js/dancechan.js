@@ -82,7 +82,7 @@ function behind(c, p, accent, { beat = null } = {}) {
   if (beat != null) charms(c, beat, palette(accent));
 }
 
-function draw(c, rig, p, accent, { ponytail = 0, blink = false, beat = null } = {}) {
+function draw(c, rig, p, accent, { ponytail = 0, blink = false, beat = null, cloth = null } = {}) {
   const col = palette(accent);
   const wink = beat != null && (((beat % 16) + 16) % 16) >= 14;       // a wink at the end of every fourth bar
   const { head, tilt: a, at } = rig;
@@ -113,14 +113,16 @@ function draw(c, rig, p, accent, { ponytail = 0, blink = false, beat = null } = 
   }
 
   // frilly skirt, blouse, big bow
-  const frill = (top, wTop, bottom, wBottom, colour) => shape(c, colour, () => {
+  // the hem swings with the hips (js/dancecloth.js): every point of it is moved by what the cloth says at its place along the hem
+  const hem = (up, side, k) => { const q = at(up, side), o = cloth ? cloth.at(side / 45, k) : null; return o ? { x: q.x + o.dx, y: q.y + o.dy } : q; };
+  const frill = (top, wTop, bottom, wBottom, colour, k = 1) => shape(c, colour, () => {
     const l = at(top, -wTop), r = at(top, wTop); c.moveTo(l.x, l.y); c.lineTo(r.x, r.y);
     const n = 6;
-    const edge = at(bottom, wBottom); c.lineTo(edge.x, edge.y);
-    for (let i = 1; i <= n; i++) { const mid = at(bottom - 9, wBottom - ((i - 0.5) / n) * 2 * wBottom), end = at(bottom, wBottom - (i / n) * 2 * wBottom); c.quadraticCurveTo(mid.x, mid.y, end.x, end.y); }
+    const edge = hem(bottom, wBottom, k); c.lineTo(edge.x, edge.y);
+    for (let i = 1; i <= n; i++) { const mid = hem(bottom - 9, wBottom - ((i - 0.5) / n) * 2 * wBottom, k), end = hem(bottom, wBottom - (i / n) * 2 * wBottom, k); c.quadraticCurveTo(mid.x, mid.y, end.x, end.y); }
   });
   frill(10, 17, -25, 45, WHITE);
-  frill(14, 17, -16, 40, col.main);
+  frill(14, 17, -16, 40, col.main, 0.8);
   { const l = at(-8, -33), r = at(-8, 33), m = at(-11, 0); stroke(c, WHITE, 3, () => { c.moveTo(l.x, l.y); c.quadraticCurveTo(m.x, m.y, r.x, r.y); }); }
   const poly = (colour, pts, line) => shape(c, colour, () => pts.forEach((q, i) => (i ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y))), line);
   const [sl, sr] = rig.shrug;
@@ -195,4 +197,5 @@ export const CHAN = {
   body: { stand: 96, torso: 54, head: 50, hipHalf: 11, thigh: 44, shin: 44, ankle: 9, footSpread: 0.9, shoulderAt: 43, shoulderHalf: 16, upper: 33, fore: 31, reach: 1, ear: [55, 14], crown: [26, 52] },
   behind,
   draw,
+  skirt: true,                                  // wears a skirt that swings (js/dancecloth.js)
 };

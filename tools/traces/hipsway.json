@@ -1,0 +1,13 @@
+{
+  "name": "hipsway", "title": "Hands on hips, slow hip sway", "cycle": 4, "gain": 3.2, "samples": 8,
+  "note": "hands resting on the outer hips with the elbows wide (the wrists are put a little outside what the clip shows: the character is narrower at the shoulders), the chest following the hips a little behind them, the head staying where it is; clip 'oriental dress' (27 pictures, 10 a second)",
+  "measured": { "period_s": 2.22, "hips_px_of_255": 11.7, "chest_px_of_255": 10, "note": "the chest lags the hips by 33 degrees; the head moves 0.3 % of the width" },
+  "stance": { "head": [125, 85, 38, 0], "neck": [125, 130], "hip": [125, 325],
+    "sho": [[60, 150], [190, 150]], "elb": [[18, 245], [235, 245]], "wri": [[40, 310], [210, 305]] },
+  "waves": [
+    { "ch": "hipx", "amp": 11.7, "phase": 0 }, { "ch": "neckx", "amp": 10, "phase": 33 }, { "ch": "headx", "amp": 0.8, "phase": 33 },
+    { "ch": "hipdy", "amp": 4, "phase": 0, "harm": 2 }
+  ],
+  "knees": "follow",
+  "extra": { "happy": 0, "mouth": 0.3 }
+}

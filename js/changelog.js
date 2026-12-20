@@ -2,6 +2,14 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.48.0', date: '2026-12-20', title: 'TikTok dances for the dancer, and a skirt that swings',
+    items: [
+      'Five new dances traced off reference clips: the Zero Two dance (hands behind the head, hips popping from side to side), Mwa (hands on the cheeks, head rocking), Hip sway with the hands on the hips, Hip shake with the hands behind the head, and Shoulder flicks. Pick them in the dancer\'s Move list; Auto uses them in grooves and melodies.',
+      'The skirt now swings: the hem lags behind the hips when they are thrown sideways, flares and settles, and floats when she lands from a jump. It stays still in light mode and with reduced motion.',
+      'The dances are stored as joint angles and distances in torso lengths, not pixels, so any character can play them (tools/trace-moves.mjs).',
+    ],
+  },
+  {
     v: '3.47.0', date: '2026-12-20', title: 'More party stage backdrops, and see-through',
     items: [
       'Seven new backdrops for the dancer\'s party stage next to the Caramell lights: Sakura sunset, Synthwave sun, Kawaii hearts, Rainbow burst, Confetti, Star warp and Disco floor. Mix (default) changes look every 32 beats.',

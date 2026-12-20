@@ -1,0 +1,65 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Dance lab</title>
+<!-- Looks at the dancer's moves without a song: node tools/serve.mjs 8090, then open http://localhost:8090/tools/dance-lab.html
+     Strip: one cycle of the move in 8 snapshots with the skirt warmed up. Play: it dances at the BPM, skirt included. ?move=zerotwo&look=anime -->
+<style>
+  body { background: #1b1722; color: #eee; font: 14px system-ui, sans-serif; margin: 12px; }
+  label { margin-right: 14px; } select, input { font: inherit; }
+  #strip canvas { background: #2a2433; margin: 2px; border-radius: 6px; }
+  #out { margin-top: 8px; color: #9fd; }
+</style>
+<div>
+  <label>Move <select id="move"></select></label>
+  <label>Look <select id="look"><option value="anime">anime</option><option value="classic">classic</option></select></label>
+  <label>BPM <input id="bpm" type="number" value="120" min="60" max="200" style="width:60px"></label>
+  <label><input id="cloth" type="checkbox" checked> skirt swings</label>
+  <button id="play">Play</button>
+</div>
+<div id="strip"></div>
+<canvas id="live" width="360" height="440" style="background:#2a2433;border-radius:6px;margin-top:8px" hidden></canvas>
+<div id="out"></div>
+<script type="module">
+import { MOVES, poseOf } from '../js/dancemoves.js';
+import { drawDancer } from '../js/dancerig.js';
+import { CHAN } from '../js/dancechan.js';
+import { CLASSIC } from '../js/dancefig.js';
+import { Cloth } from '../js/dancecloth.js';
+import { TRACES } from '../js/movedata.js';
+const $ = (id) => document.getElementById(id), q = new URLSearchParams(location.search), CH = { anime: CHAN, classic: CLASSIC };
+$('move').innerHTML = MOVES.map(([v, n]) => `<option value="${v}">${n}</option>`).join('');
+if (q.get('move')) $('move').value = q.get('move'); if (q.get('look')) $('look').value = q.get('look');
+const ACCENT = [225, 29, 72];
+function paint(c, cloth, p, w, h, beat) {
+  c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, w, h);
+  const k = h / 440; c.setTransform(k, 0, 0, k, w / 2, 400 * k);
+  drawDancer(c, CH[$('look').value], p, ACCENT, { ponytail: 0.1, cloth, beat });
+}
+function strip() {
+  const move = $('move').value, cyc = TRACES[move]?.cycle || 4, cloth = new Cloth(), box = $('strip'), n = 8;
+  box.replaceChildren();
+  const dt = 1 / 60, bpm = Number($('bpm').value), spb = 60 / bpm;
+  // run three cycles first so that the skirt is in its rhythm, then take the pictures of the next one
+  const frames = [];
+  for (let t = 0; t < cyc * 4 * 60; t++) { const b = t / 60 / spb, p = poseOf(move, b); cloth.step(dt, p.hx + p.dx, -p.hy + p.lift); if (b >= cyc * 3 && frames.length < n && b - cyc * 3 >= (frames.length * cyc) / n) frames.push({ b, p, cloth: Object.assign(new Cloth(), { x: cloth.x.slice(), v: cloth.v.slice(), rise: cloth.rise, last: [0, 0] }) }); }
+  for (const f of frames) { const cv = document.createElement('canvas'); cv.width = 240; cv.height = 300; box.append(cv); paint(cv.getContext('2d'), $('cloth').checked ? f.cloth : null, f.p, 240, 300, f.b); }
+  $('out').textContent = `${move}: ${cyc} beats a cycle, ${n} snapshots, bpm ${bpm}`;
+}
+let raf = 0;
+function play() {
+  const cv = $('live'), c = cv.getContext('2d'), cloth = new Cloth(); let last = performance.now(), t0 = last, steps = 0, cost = 0;
+  const frame = (now) => {
+    const dt = Math.min(0.1, (now - last) / 1000); last = now;
+    const b = ((now - t0) / 1000) * (Number($('bpm').value) / 60), p = poseOf($('move').value, b);
+    const s = performance.now(); cloth.on = $('cloth').checked; cloth.step(dt, p.hx + p.dx, -p.hy + p.lift); cost += performance.now() - s; steps++;
+    paint(c, cloth.on ? cloth : null, p, 360, 440, b);
+    $('out').textContent = `cloth step ${(cost / steps * 1000).toFixed(1)} µs on average, swing ${cloth.swing.toFixed(1)}`;
+    raf = requestAnimationFrame(frame);
+  };
+  raf = requestAnimationFrame(frame);
+}
+$('play').onclick = () => { if (raf) { cancelAnimationFrame(raf); raf = 0; $('live').hidden = true; $('play').textContent = 'Play'; strip(); } else { $('live').hidden = false; $('strip').replaceChildren(); $('play').textContent = 'Stop'; play(); } };
+for (const id of ['move', 'look', 'bpm', 'cloth']) $(id).onchange = () => { if (!raf) strip(); };
+strip();
+window.lab = { strip, play };
+</script>

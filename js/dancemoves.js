@@ -2,6 +2,9 @@
 // them into joints, and a character is only a drawing over those joints, so characters can be swapped without touching a move.
 // Units: the floor is y = 0 and y grows downwards, the hips rest at -104, hands are measured from the base of the neck.
 
+import { moveOf } from './movefmt.js';
+import { TRACES } from './movedata.js';
+
 const TAU = Math.PI * 2;
 
 const REST = { hx: 0, hy: -104, lean: 0, tilt: 0, flx: -20, fly: 0, frx: 20, fry: 0, alx: -46, aly: 58, arx: 46, ary: 58, sx: 1, lift: 0, mouth: 0, happy: 0,
@@ -24,6 +27,8 @@ const REST = { hx: 0, hy: -104, lean: 0, tilt: 0, flx: -20, fly: 0, frx: 20, fry
   cl: 0, cr: 0,       // the hand sits on top of the head as a bunny ear (1)
   flick: 0 };         // the bunny-ear palms closing (0 open, 1 folded)
 const pose = (p) => ({ ...REST, ...p });
+/** a dance traced off a clip: js/movedata.js (made by tools/trace-moves.mjs), the same angles for any body */
+const traced = (name) => moveOf(TRACES[name], REST);
 
 const hit = (b) => (Math.cos(TAU * b) + 1) / 2;              // 1 on the beat, 0 half-way to the next
 const swing = (b, beats = 2) => Math.sin((TAU * b) / beats); // one full left-right per `beats`
@@ -425,6 +430,12 @@ const hello = (b) => {
 
 // Every move is a function of the beat position (0 = the first beat of a bar).
 const BANK = {
+  // the TikTok ones, traced off reference clips (js/movedata.js): hip sways with hands behind the head, on the cheeks, on the hips
+  zerotwo: traced('zerotwo'),
+  mwa: traced('mwa'),
+  hipsway: traced('hipsway'),
+  hipshake: traced('hipshake'),
+  shoulderflick: traced('shoulderflick'),
   bunnyhop: bunnyHop,
   hearthands: heartHands,
   catpaw: catPaw,
@@ -525,7 +536,7 @@ const BANK = {
   buildup: (b) => { const round = BUILD_BEATS + HIT_BEATS; return buildUp(BUILD_BEATS - wrap(b, round), BUILD_BEATS, b, DROPS[wrap(Math.floor(b / round), DROPS.length)])[1]; },
 };
 
-export const MOVES = [['caramell', 'Caramell dance (all three)'], ['bunny', 'Bunny ears'], ['clapfling', 'Clap and fling'], ['flail', 'Skip and flail'], ['peek', 'Peek'], ['hips', 'Hands on hips'], ['bean', 'Mr. Bean (strut and wings)'], ['beanstrut', 'Mr. Bean: leg strut'], ['beanwings', 'Mr. Bean: wings'], ['ombrinho', 'Ombrinho'], ['ombrinho2', 'Ombrinho double'], ['ombroroll', 'Ombrinho roll'], ['ombrolow', 'Ombrinho low'], ['ombrostep', 'Ombrinho slide'], ['buildup', 'Build-up and drop'], ['passinho', 'Passinho (Brazil phonk)'], ['cwalk', 'C-walk'], ['gangnam', 'Gangnam style'], ['hopak', 'Hopak squat kicks'], ['hopakheel', 'Hopak heel taps'], ['hopakjump', 'Hopak split jump'], ['moonwalk', 'Moonwalk'], ['trump', 'Trump dance'], ['runningman', 'Running man'], ['handsup', 'Hands up'], ['pump', 'Fist pump'], ['pump2', 'Fist pump (two hands)'],
+export const MOVES = [['zerotwo', 'Zero Two dance (hips and hands behind the head)'], ['mwa', 'Mwa (hands on cheeks, head rocking)'], ['hipsway', 'Hip sway, hands on hips'], ['hipshake', 'Hip shake, hands behind the head'], ['shoulderflick', 'Shoulder flicks and hip sway'], ['caramell', 'Caramell dance (all three)'], ['bunny', 'Bunny ears'], ['clapfling', 'Clap and fling'], ['flail', 'Skip and flail'], ['peek', 'Peek'], ['hips', 'Hands on hips'], ['bean', 'Mr. Bean (strut and wings)'], ['beanstrut', 'Mr. Bean: leg strut'], ['beanwings', 'Mr. Bean: wings'], ['ombrinho', 'Ombrinho'], ['ombrinho2', 'Ombrinho double'], ['ombroroll', 'Ombrinho roll'], ['ombrolow', 'Ombrinho low'], ['ombrostep', 'Ombrinho slide'], ['buildup', 'Build-up and drop'], ['passinho', 'Passinho (Brazil phonk)'], ['cwalk', 'C-walk'], ['gangnam', 'Gangnam style'], ['hopak', 'Hopak squat kicks'], ['hopakheel', 'Hopak heel taps'], ['hopakjump', 'Hopak split jump'], ['moonwalk', 'Moonwalk'], ['trump', 'Trump dance'], ['runningman', 'Running man'], ['handsup', 'Hands up'], ['pump', 'Fist pump'], ['pump2', 'Fist pump (two hands)'],
   ['pumpsmall', 'Fist pump, small'], ['pump2small', 'Two-hand pump, small'], ['point', 'Disco point'], ['bounce', 'Bounce'], ['fan', 'Hand fan'], ['piano', 'Air piano'], ['lean', 'Shoulder lean'], ['snap', 'Finger snaps'], ['step', 'Side step'], ['wave', 'Arm wave'], ['sway', 'Sway'],
   ['headnod', 'Head side to side'], ['headphones', 'Headphone vibe'], ['headsway', 'Headphones, slow sway'], ['headone', 'One ear, slow circles'], ['heart', 'Hands on heart'], ['lighters', 'Arms up, slow sway'], ['float', 'Floating arms'], ['twirl', 'Twirl'], ['jump', 'Jump'], ['babyshark', 'Baby shark'],
   ['twist', 'Twist'], ['shuffle', 'Shuffle'], ['stomp', 'Stomp'], ['clapover', 'Clap overhead'], ['robot', 'Robot'], ['sprinkler', 'Sprinkler'], ['wavearms', 'Arms up, rolling wave'], ['hardstyle', 'Hardstyle stomp'],
@@ -542,20 +553,21 @@ export const INTENSITY = {
   step: 3, point: 3, ombrinho: 3, ombroroll: 3, ombrostep: 3, twist: 3, shuffle: 3, robot: 3, sprinkler: 3, moonwalk: 3, pumpsmall: 3, pump2small: 3, bean: 3, beanstrut: 3, beanwings: 3,
   bounce: 3.5, bunny: 3.5, clapfling: 3.5, passinho: 3.5, ombrinho2: 4, ombrolow: 4, pump: 4, pump2: 4, handsup: 4, runningman: 4, twirl: 4, stomp: 4, clapover: 4, trump: 4, cwalk: 4, gangnam: 4.5,
   cheeks: 1.5, hello: 2, catpaw: 2, shywiggle: 2, hearthands: 2.5, tiptoe: 2.5, twinkle: 3, penguin: 3, bunnyhop: 4,
+  zerotwo: 3.5, mwa: 3, hipsway: 2.5, hipshake: 3.5, shoulderflick: 3,
   flail: 5, jump: 5, hardstyle: 5, hopak: 5, hopakheel: 5, hopakjump: 5, babyshark: 3, caramell: 4,
 };
 /** what Auto picks from, by what the music is doing (js/dancemood.js); `highEasy` is for the drops of a laid-back song */
 export const POOLS = {
-  high: ['ombrinho', 'ombrinho2', 'ombrolow', 'ombrostep', 'passinho', 'bunny', 'clapfling', 'flail', 'pump', 'pump2', 'runningman', 'point', 'handsup', 'bounce', 'twirl', 'jump', 'stomp', 'hardstyle', 'clapover', 'twist', 'shuffle', 'bunnyhop', 'penguin', 'twinkle'],
-  highEasy: ['ombrinho', 'ombroroll', 'ombrolow', 'bunny', 'clapfling', 'flail', 'step', 'bounce', 'point', 'snap', 'lean', 'pump', 'handsup', 'hips', 'twist', 'shuffle', 'clapover', 'robot', 'sprinkler', 'stomp', 'bunnyhop', 'penguin', 'twinkle', 'hearthands', 'tiptoe'],
-  groove: ['step', 'lean', 'snap', 'bounce', 'hips', 'ombroroll', 'ombrinho', 'peek', 'wave', 'headnod', 'headphones', 'point', 'twist', 'shuffle', 'robot', 'sprinkler', 'ombrostep', 'pumpsmall', 'pump2small', 'wavearms', 'bunny', 'catpaw', 'shywiggle', 'hearthands', 'tiptoe', 'twinkle', 'penguin', 'hello'],
-  melody: ['headsway', 'headone', 'heart', 'lighters', 'float', 'sway', 'peek', 'wavearms', 'sprinkler', 'hips', 'headnod', 'cheeks', 'catpaw', 'shywiggle', 'hearthands', 'tiptoe', 'hello'],
-  quiet: ['headsway', 'heart', 'float', 'sway', 'cheeks', 'shywiggle'],
+  high: ['ombrinho', 'ombrinho2', 'ombrolow', 'ombrostep', 'passinho', 'bunny', 'clapfling', 'flail', 'pump', 'pump2', 'runningman', 'point', 'handsup', 'bounce', 'twirl', 'jump', 'stomp', 'hardstyle', 'clapover', 'twist', 'shuffle', 'bunnyhop', 'penguin', 'twinkle', 'zerotwo', 'hipshake', 'mwa'],
+  highEasy: ['ombrinho', 'ombroroll', 'ombrolow', 'bunny', 'clapfling', 'flail', 'step', 'bounce', 'point', 'snap', 'lean', 'pump', 'handsup', 'hips', 'twist', 'shuffle', 'clapover', 'robot', 'sprinkler', 'stomp', 'bunnyhop', 'penguin', 'twinkle', 'hearthands', 'tiptoe', 'zerotwo', 'hipshake', 'mwa', 'shoulderflick'],
+  groove: ['step', 'lean', 'snap', 'bounce', 'hips', 'ombroroll', 'ombrinho', 'peek', 'wave', 'headnod', 'headphones', 'point', 'twist', 'shuffle', 'robot', 'sprinkler', 'ombrostep', 'pumpsmall', 'pump2small', 'wavearms', 'bunny', 'catpaw', 'shywiggle', 'hearthands', 'tiptoe', 'twinkle', 'penguin', 'hello', 'zerotwo', 'mwa', 'hipsway', 'shoulderflick', 'hipshake'],
+  melody: ['headsway', 'headone', 'heart', 'lighters', 'float', 'sway', 'peek', 'wavearms', 'sprinkler', 'hips', 'headnod', 'cheeks', 'catpaw', 'shywiggle', 'hearthands', 'tiptoe', 'hello', 'hipsway', 'mwa'],
+  quiet: ['headsway', 'heart', 'float', 'sway', 'cheeks', 'shywiggle', 'hipsway'],
 };
 /** the unhurried moves: in a fast song they go at half time */
 export const SLOW = ['headsway', 'headone', 'heart', 'lighters', 'float', 'sway', 'wavearms'];
 /** showpieces that wear out quickly: Auto brings in two of these kinds per song, once each (one of a group's moves) */
-export const SPECIALS = [['gangnam'], ['cwalk'], ['moonwalk'], ['trump'], ['hopak', 'hopakheel', 'hopakjump']];
+export const SPECIALS = [['zerotwo'], ['gangnam'], ['cwalk'], ['moonwalk'], ['trump'], ['hopak', 'hopakheel', 'hopakjump']];
 
 /** the pose of `move` at beat position b */
 export const poseOf = (move, b) => (BANK[move] || BANK.bounce)(b);

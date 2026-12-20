@@ -1,0 +1,13 @@
+{
+  "name": "zerotwo", "title": "Zero Two dance", "cycle": 2, "gain": 1.5, "samples": 8,
+  "note": "hands behind the head with the elbows up, the hips popped to one side and the shoulders away from them, once a beat; clip 'zero two loop' (63 pictures, 20 a second)",
+  "measured": { "period_s": 0.76, "note": "the cuts of the edit move the picture, so the sway is read off pictures 4 and 12 (the two ends) instead of the band tracks" },
+  "stance": { "head": [238, 73, 40, 0], "neck": [243, 122], "hip": [242, 180],
+    "sho": [[207, 137], [267, 137]], "elb": [[190, 52], [285, 38]], "wri": [[215, 72], [262, 70]] },
+  "waves": [
+    { "ch": "hipx", "amp": 7.5, "phase": 0 }, { "ch": "neckx", "amp": -5, "phase": 0 }, { "ch": "headx", "amp": -5, "phase": 0 },
+    { "ch": "hipdy", "amp": 2.5, "phase": 0, "harm": 2 }
+  ],
+  "knees": "follow",
+  "extra": { "happy": 0, "mouth": 1, "ol": 0, "or": 0 }
+}

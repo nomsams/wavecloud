@@ -8,6 +8,7 @@ import { MOVES, POOLS, SLOW, SPECIALS, INTENSITY, HIT_BEATS, DROPS, buildUp, bou
 import { readMood, fromSections, dropsOf, fallsOf, phrases } from './dancemood.js';
 import { drawDancer } from './dancerig.js';
 import { CHAN } from './dancechan.js';
+import { Cloth } from './dancecloth.js';
 import { CLASSIC } from './dancefig.js';
 import { drawStage, STAGE_STYLES, SEE } from './dancestage.js';
 import { COLS, stored, store, forget, readImage, guessRows, recolour, isOpaque, keyOut, cutPoses } from './dancesheet.js';
@@ -24,7 +25,7 @@ export class Dancer {
   constructor({ stage, player, onChange }) {
     this.stage = stage; this.player = player; this.onChange = onChange;
     this.sheetEl = stage.sheetEl;
-    this.own = null; this.held = null; this.tail = 0; this.lastDraw = 0;
+    this.own = null; this.held = null; this.tail = 0; this.lastDraw = 0; this.cloth = new Cloth();
     this.move = null; this.from = null; this.since = 0; this.lastPose = null; this.party = 0; this.bounce = 0; this.drop = null; this.plan = null; this.asked = 0; this.span = null;
     this.calm = matchMedia('(prefers-reduced-motion: reduce)');
     this.button = document.getElementById('discoDance');
@@ -389,7 +390,11 @@ export class Dancer {
       this.tail += (want - this.tail) * Math.min(1, dt * 9);
       const k = bh / ART_H;
       b.setTransform(k, 0, 0, k, bw / 2, ART_UP * k);
-      drawDancer(b, CHARACTERS[this.look] || CHAN, pose, getAccent(), { ponytail: this.tail, blink: now % 3600 < 120, beat: this.beatNow });
+      const who = CHARACTERS[this.look] || CHAN, cloth = this.cloth;
+      // the skirt swings with the hips; light mode and reduced motion keep it still (and cost nothing)
+      cloth.on = !!who.skirt && Prefs.get('gifLight') === 'off' && !this.calm.matches;
+      cloth.step(dt, pose.hx + pose.dx, -pose.hy + pose.lift);
+      drawDancer(b, who, pose, getAccent(), { ponytail: this.tail, blink: now % 3600 < 120, beat: this.beatNow, cloth: cloth.on && cloth.last ? cloth : null });
     }
     this.lastDraw = now;
 

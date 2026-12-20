@@ -1,0 +1,16 @@
+{
+  "name": "shoulderflick", "title": "Shoulder flicks and hip counter-sway", "cycle": 2, "gain": 2, "samples": 8,
+  "note": "elbows out, the hands flicking up beside the shoulders one after the other, the hips and the chest swaying against each other; clip 'asiachik' (48 pictures, 10 a second)",
+  "measured": { "period_s": 0.83, "hips_px_of_253": 5, "chest_px_of_253": 8.6, "note": "chest and hips move against each other (phases 175 degrees apart); the head hardly moves" },
+  "stance": { "head": [126, 105, 38, 0], "neck": [126, 160], "hip": [126, 255],
+    "sho": [[85, 160], [168, 160]], "elb": [[38, 172], [214, 172]], "wri": [[46, 126], [206, 126]] },
+  "waves": [
+    { "ch": "hipx", "amp": 5, "phase": 0 }, { "ch": "neckx", "amp": -8.6, "phase": 0 }, { "ch": "headx", "amp": -2, "phase": 0 },
+    { "ch": "aLth", "amp": 16, "phase": 0 }, { "ch": "aRth", "amp": 16, "phase": 180 },
+    { "ch": "aLr", "amp": 0.1, "phase": 0 }, { "ch": "aRr", "amp": 0.1, "phase": 180 },
+    { "ch": "shl", "amp": 3, "phase": 0 }, { "ch": "shr", "amp": 3, "phase": 180 },
+    { "ch": "hipdy", "amp": 3, "phase": 0, "harm": 2 }
+  ],
+  "knees": "follow",
+  "extra": { "happy": 1, "mouth": 0.5, "ol": 1, "or": 1 }
+}
