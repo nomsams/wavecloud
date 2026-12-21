@@ -7,6 +7,7 @@
 //   lrpos    the same but weights of 0 or more only (a judge that can only trust or ignore a fly)
 // Two swarms: --mode=div (flies that practised on a random 80 % of the clips, three gaze widths) and --mode=boost (a fly after the first practises on what the swarm so far gets wrong, 2.5 to 4 times
 // as much: the judge then also has the flies that are poor alone and valuable together).
+//   --judge-made=name   the judge practises on clips we made ourselves (clips/local/<name>.json, cuts known exactly, from footage the flies never saw) and the flies keep every real clip: far more for the judge to learn from
 //   node train/cutjudge.mjs --native --made=60 --made-file=made-free2 --mode=div --K=9 --fold=0     trains the flies of one fold, writes clips/local/judge-<mode>-<fold>.json
 //   node train/cutjudge.mjs --native --mode=div --K=9 --report                                       fits the judges on the set-aside clips and scores them on the clips left out
 import fs from 'node:fs';
@@ -17,13 +18,15 @@ const arg = (k, d) => { const a = process.argv.find((x) => x.startsWith('--' + k
 const MODE = arg('mode', 'div'), K = Number(arg('K', 9)), FOLD = arg('fold', null), FOLDS = 5, SEED = Number(arg('seed', 1)), REACH = [12, 6, 24], TAG = arg('tag', 'j');
 const LEVELS = [0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85, 0.92, 0.96];
 const file = (k) => new URL(`../clips/local/judge-${MODE}-${TAG}-${k}.json`, import.meta.url);
+const JM = arg('judge-made', null), JMN = Number(arg('judge-n', 200));
+const madeClips = (name, n) => JSON.parse(fs.readFileSync(new URL(`../clips/local/${name}.json`, import.meta.url), 'utf8')).clips.slice(0, n).map((c, i) => { const m = Float64Array.from(c.motion), y = new Uint8Array(m.length); for (const q of c.cuts) y[q] = 1; return { id: name + '-' + i, step: c.step, m, y, n: m.length, tuned: false }; });
 const lg = (p) => Math.log(Math.max(1e-4, Math.min(1 - 1e-4, p)) / (1 - Math.max(1e-4, Math.min(1 - 1e-4, p)))), sig = (z) => 1 / (1 + Math.exp(-z));
 const meanLogit = (ps) => Float64Array.from(ps[0], (_, i) => sig(ps.reduce((s, p) => s + lg(p[i]), 0) / ps.length));
 const bestLevel = (set, curves) => { let bl = 0.5, bf = -1; for (const L of LEVELS) { const f = score(set.reduce((a, c, i) => add(a, match(pickPeaks(curves[i], L), idxOf(c.y))), { tp: 0, fp: 0, fn: 0 })).f; if (f > bf) { bf = f; bl = L; } } return bl; };
 
 if (FOLD != null) {
   const k = Number(FOLD), clips = loadClips(); clips.forEach((c) => prepare(c));
-  const te = clips.filter((_, i) => i % FOLDS === k), rest = clips.filter((_, i) => i % FOLDS !== k), judge = rest.filter((_, j) => j % 5 === 0), fly = rest.filter((_, j) => j % 5 !== 0);
+  const te = clips.filter((_, i) => i % FOLDS === k), rest = clips.filter((_, i) => i % FOLDS !== k), judge = JM ? JM.split('+').flatMap((nm) => madeClips(nm, JMN)) : rest.filter((_, j) => j % 5 === 0), fly = JM ? rest : rest.filter((_, j) => j % 5 !== 0);
   const made = loadMade().map((c) => prepare(c)), pool = [...fly, ...made], rand = rng(SEED * 100 + k + 7), flies = [], base = pool.map((c) => ({ c, wt0: Float64Array.from(c.wt) }));
   for (let f = 0; f < K; f++) {
     const reach = f === 0 ? 12 : REACH[f % 3];
