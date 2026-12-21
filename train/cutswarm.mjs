@@ -11,6 +11,7 @@ import { cutCurve, pickPeaks, makeEye } from '../fly/eye.js';
 const arg = (k, d) => { const a = process.argv.find((x) => x.startsWith('--' + k + '=')); return a ? a.split('=')[1] : d; };
 const MODE = arg('mode', 'div'), K = Number(arg('K', 9)), FOLD = arg('fold', null), FOLDS = 5, SEED = Number(arg('seed', 1)), REACH = [12, 6, 24];
 const LEVELS = [0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85, 0.92, 0.96];
+const FLY = arg('fly', null), fileFly = (k, f) => new URL(`../clips/local/swarm-${MODE}-${arg('tag', 'a')}-${k}-fly${f}.json`, import.meta.url);      // --fly=f: only fly f of the fold (the flies of a fold can then train on separate cores; --combine puts them together)
 const file = (k) => new URL(`../clips/local/swarm-${MODE}-${arg('tag', 'a')}-${k}.json`, import.meta.url);
 const VOTE = arg('vote', 'mean'), logit = (p) => Math.log(Math.max(1e-4, Math.min(1 - 1e-4, p)) / (1 - Math.max(1e-4, Math.min(1 - 1e-4, p)))), sig = (z) => 1 / (1 + Math.exp(-z));
 // how the flies' curves are put together: mean of the answers, mean of their logits (the margins), the median, or the share of flies above 0.5
@@ -19,10 +20,10 @@ const bestLevel = (set, curves) => { let bl = 0.5, bf = -1; for (const L of LEVE
 
 if (FOLD != null) {
   const clips = loadClips(); clips.forEach((c) => prepare(c));
-  const tr = clips.filter((_, i) => i % FOLDS !== Number(FOLD)), made = loadMade().map((c) => prepare(c)), pool = [...tr, ...made], rand = rng(SEED * 100 + Number(FOLD) + 7);
+  const tr = clips.filter((_, i) => i % FOLDS !== Number(FOLD)), made = loadMade().map((c) => prepare(c)), pool = [...tr, ...made], rand = rng(SEED * 100 + Number(FOLD) + 7 + (FLY != null ? 977 * Number(FLY) : 0));
   const flies = [];                                                                          // every fly: its curve on every clip of the fold (train and test), by clip id
   const base = pool.map((c) => ({ c, wt0: Float64Array.from(c.wt) }));
-  for (let f = 0; f < K; f++) {
+  for (let f = FLY != null ? Number(FLY) : 0; f < (FLY != null ? Number(FLY) + 1 : K); f++) {
     const reach = f === 0 ? 12 : REACH[f % 3];
     let set = pool;
     if (MODE === 'div' && f > 0) set = pool.filter(() => rand() < 0.8);                      // bagging: a random 80 % of what there is to practise on
@@ -40,11 +41,14 @@ if (FOLD != null) {
     if (MODE === 'boost') pool.forEach((c, i) => { c.wt = Float64Array.from(base[i].wt0); });
     console.log(`  fold ${FOLD}: fly ${f + 1}/${K} (reach ${reach}, ${set.length} clips)`);
   }
-  const out = { fold: Number(FOLD), K, mode: MODE, reach: flies.map((f) => f.reach), clips: clips.map((c, i) => ({ id: c.id, train: i % FOLDS !== Number(FOLD), tuned: c.tuned, y: idxOf(c.y), curves: flies.map((f) => Array.from(cutCurve(f.eye, c.m, c.step, c.x), (x) => Math.round(x * 1000) / 1000)) })) };
-  fs.writeFileSync(file(FOLD), JSON.stringify(out)); console.log('wrote ' + file(FOLD).pathname);
+  const out = { fold: Number(FOLD), K: flies.length, mode: MODE, reach: flies.map((f) => f.reach), clips: clips.map((c, i) => ({ id: c.id, train: i % FOLDS !== Number(FOLD), tuned: c.tuned, y: idxOf(c.y), curves: flies.map((f) => Array.from(cutCurve(f.eye, c.m, c.step, c.x), (x) => Math.round(x * 1000) / 1000)) })) };
+  const dest = FLY != null ? fileFly(FOLD, FLY) : file(FOLD); fs.writeFileSync(dest, JSON.stringify(out)); console.log('wrote ' + dest.pathname);
 }
 
 // the final swarm: --final-fly=f trains fly f on all the clips (and the made ones), --final-merge writes fly/cut.json from the flies (the level picked on the clips it learnt from, as in cutfly.mjs --cv)
+if (process.argv.includes('--combine')) {                                                    // --combine --K=3: the fly files of every fold put together as one swarm per fold
+  for (let k = 0; k < FOLDS; k++) { const parts = Array.from({ length: K }, (_, f) => JSON.parse(fs.readFileSync(fileFly(k, f), 'utf8'))), out = { ...parts[0], K, reach: parts.flatMap((p) => p.reach), clips: parts[0].clips.map((c, i) => ({ ...c, curves: parts.flatMap((p) => p.clips[i].curves) })) }; fs.writeFileSync(file(k), JSON.stringify(out)); console.log('combined fold ' + k); }
+}
 const FF = arg('final-fly', null);
 if (FF != null) {
   const clips = loadClips(); clips.forEach((c) => prepare(c)); const made = loadMade().map((c) => prepare(c)), f = Number(FF), rand = rng(SEED * 5000 + f * 131), reach = f === 0 ? 12 : REACH[f % 3];
