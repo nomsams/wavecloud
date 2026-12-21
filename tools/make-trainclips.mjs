@@ -14,6 +14,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { findFfmpeg } from './build-clips.mjs';
 import { measures } from './picfeat.mjs';
+import { eyesOf } from './eyefeat.mjs';
 import { findCuts } from '../js/clipcuts.js';
 import { rng } from '../train/cutfly.mjs';
 
@@ -83,8 +84,8 @@ export function plan(sources, gaps, rand, seconds, near = 0, adv = false, jump =
 }
 
 /** the 24 x 24 pictures of a planned clip and their movement (as the lab measures it) */
-export function motionOf(sources, { pieces, frames }) {
-  const buf = Buffer.concat(pieces.map((p) => {
+export function bufOf(sources, { pieces }) {
+  return Buffer.concat(pieces.map((p) => {
     const src = sources[p.source].buf;
     if (!p.speed || (p.speed === 1 && !p.rev && p.flash == null) || (p.speed === 1 && !p.rev && p.flash < 0)) return src.subarray(p.from * N, (p.from + p.len) * N);
     const out = Buffer.alloc(p.len * N);
@@ -95,6 +96,9 @@ export function motionOf(sources, { pieces, frames }) {
     }
     return out;
   }));
+}
+export function motionOf(sources, plan) {
+  const { frames } = plan, buf = bufOf(sources, plan);
   return Array.from(measures(buf, Array.from({ length: frames }, (_, i) => i)).motion, (x) => Math.round(x * 100) / 100);
 }
 
@@ -118,7 +122,7 @@ if (/[\\/]make-trainclips\.mjs$/.test(process.argv[1] || '')) {
   const gaps = realGaps(), clips = [], vdir = arg('video', null); if (vdir) fs.mkdirSync(vdir, { recursive: true });
   for (let k = 0; k < count; k++) {
     const p = plan(sources, gaps, rand, 8 + rand() * 12, Number(arg('near', 0)), process.argv.includes('--advanced'), Number(arg('jump', 0))); if (p.cuts.length < 3) continue;
-    clips.push({ step: 1000 / FPS, motion: motionOf(sources, p), cuts: p.cuts });
+    clips.push({ step: 1000 / FPS, motion: motionOf(sources, p), cuts: p.cuts, ...(process.argv.includes('--eyes') ? { eye: Buffer.from(eyesOf(bufOf(sources, p), p.frames)).toString('base64') } : {}) });      // --eyes: also the 6 x 6 colour pictures (tools/eyefeat.mjs) for train/cuteyes.mjs
     if (vdir && !process.argv.includes('--advanced')) writeVideo(ffmpeg, files, p, path.join(vdir, `made-${String(k).padStart(3, '0')}.mp4`));
   }
   const out = arg('out', 'made');
