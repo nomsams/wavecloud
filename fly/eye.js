@@ -8,6 +8,25 @@
 export let FEATS = 5; export const setFeats = (n) => { FEATS = n; };
 export const DELAYS = [0, 1, 2, 3], THETA = 0.5, SLOPE = 6;
 export const featsFor = (extra) => 5 + 2 * (extra ? extra.length : 0);
+
+// The dissolve eyes (3.59.0). A dissolve or a wipe is a stretch of slow change, not one jump, so the fly also looks at 4 more series of the clip, which the page makes itself:
+// the movement averaged over 5 and over 11 pictures (wideOf, from the motion), and how much the colour picture differs between 3 and between 6 pictures before and after every picture (longOf, from the
+// 6 x 6 colour grids of the pictures that a scan records as picture.gap3 and picture.gap6). EXTRA_NAMES is their order; a net with 13 inputs wants all four (extraOf).
+export const EXTRA_NAMES = ['mean5', 'mean11', 'gap3', 'gap6'];
+export const wideOf = (m) => [2, 5].map((r) => Float64Array.from(m, (_, i) => { let s = 0, k = 0; for (let q = Math.max(0, i - r); q <= Math.min(m.length - 1, i + r); q++) { s += m[q]; k++; } return s / k; }));
+/** 6 x 6 colour grids (108 numbers per picture: 4 x 4 blocks of a 24 x 24 picture, r g b) -> [gap3, gap6]: the mean difference between picture i - r and i + r */
+export const longOf = (E) => { const n = E.length / 108; return [3, 6].map((r) => Float64Array.from({ length: n }, (_, i) => { const a = Math.max(0, i - r) * 108, b = Math.min(n - 1, i + r) * 108; let s = 0; for (let j = 0; j < 108; j++) s += Math.abs(E[a + j] - E[b + j]); return s / 108; })); };
+/** a 24 x 24 RGBA picture (what a scan grabs) -> its 108 numbers: the same 6 x 6 colour cells as tools/eyefeat.mjs makes from the small copies */
+export function gridOf(rgba, side = 24) {
+  const out = new Uint8Array(108), k = side / 6, n = k * k;
+  for (let cy = 0; cy < 6; cy++) for (let cx = 0; cx < 6; cx++) for (let c = 0; c < 3; c++) {
+    let s = 0; for (let y = 0; y < k; y++) for (let x = 0; x < k; x++) s += rgba[((cy * k + y) * side + cx * k + x) * 4 + c];
+    out[(cy * 6 + cx) * 3 + c] = Math.round(s / n);
+  }
+  return out;
+}
+/** the extra series of a clip for a net with 13 inputs (null: the clip has no colour record yet, scan it again or run tools/backfill-gaps.mjs) */
+export const extraOf = (motion, gap3, gap6) => (gap3?.length === motion.length && gap6?.length === motion.length ? [...wideOf(motion), Float64Array.from(gap3), Float64Array.from(gap6)] : null);
 const sigmoid = (x) => 1 / (1 + Math.exp(-x));
 const median = (a) => { const s = Float64Array.from(a).sort(); return s.length ? s[s.length >> 1] : 0; };
 
@@ -116,7 +135,7 @@ export function pickPeaks(p, level = 0.5, gap = 2) {
 }
 
 /** the cuts of a clip (the fly's own level is info.level; a higher one finds fewer, a lower one more). @returns [{ t (ms), v (the jump), p }] */
-export function flyCuts(eye, times, motion, step, level = 0.5, gap = 2) {
-  const p = cutCurve(eye, motion, step);
+export function flyCuts(eye, times, motion, step, level = 0.5, gap = 2, extra = null) {
+  const p = cutCurve(eye, motion, step, extra);
   return pickPeaks(p, level, gap).map((i) => ({ t: times[i], v: motion[i], p: Math.round(p[i] * 1000) / 1000 }));
 }

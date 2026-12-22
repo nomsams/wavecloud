@@ -158,7 +158,7 @@
 <script type="module">
 import { analyseClip, edgesOf, openVideo, pictureAt } from '../js/clipscan.js';
 import { fitLoop, canSlow } from '../js/clipmix.js';
-import { makeEye, cutCurve, pickPeaks } from '../fly/eye.js';
+import { makeEye, cutCurve, pickPeaks, extraOf } from '../fly/eye.js';
 import { depthOf } from '../fly/dark.js';
 import { clipId } from '../js/clipid.js';
 import { shiftStart, stretch, spacing, addTap, wholeLoop, completeRhythm, makeRhythm, niceBpm, hitTimes, loopBeats, gridFromBeats } from '../js/clipgrid.js';
@@ -279,7 +279,7 @@ function open(file) {
 function previewCuts() {
   const c = rec(); if (!c) return; $('cutXv').textContent = cutX();
   $('cutinfo').textContent = c.picture.motion ? `${findCuts(c.picture.times, c.picture.motion, cutOpts()).length} at this level, ${(c.picture.cuts || []).length} now` : 'no movement data: scan this clip';
-  if (typeof eye !== 'undefined' && eye) { $('flyLevelV').textContent = Math.round(flyLevel() * 100); { const f = c.picture.motion ? flyPicks(c) : null; $('flyInfo').textContent = f ? `${f.length} found by the fly` + (f.length > f.cutN ? ` (${f.length - f.cutN} of them by the black fly)` : (blackEye && $('blackOn').checked && !c.picture.bright?.length ? ' (no brightness record: scan the clip again for the black fly)' : '')) : ''; } }
+  if (typeof eye !== 'undefined' && eye) { $('flyLevelV').textContent = Math.round(flyLevel() * 100); { const f = c.picture.motion ? flyPicks(c) : null; $('flyInfo').textContent = f ? `${f.length} found by the fly` + (f.length > f.cutN ? ` (${f.length - f.cutN} of them by the black fly)` : (blackEye && $('blackOn').checked && !c.picture.bright?.length ? ' (no brightness record: scan the clip again for the black fly)' : (eye.F > 5 && !c.picture.gap3?.length ? ' (no colour record: the old fly looked at it; scan the clip again for the one that sees dissolves)' : ''))) : ''; } }
   if (typeof draw === 'function') draw();
 }
 function show() {
@@ -345,13 +345,18 @@ function ruler(H) {
 }
 const cutX = () => Number($('cutX').value), cutOpts = () => ({ threshold: cutX(), iso: $('cutIso').checked ? 2.5 : 1 });
 // the cut fly: its curve (how sure it is of a cut at each picture) is drawn under the movement, and its peaks above the level are the cuts it finds
-let eye = null, flyBase = 0.5, flyMemo = null;
+let eye = null, eyeOld = null, flyBase = 0.5, flyMemo = null;       // eye: the cut fly with the dissolve eyes (13 inputs); eyeOld: the movement-only one, for a clip that has no colour record yet
 try { const r = await fetch('../fly/cut.json', { cache: 'no-cache' }); if (r.ok) { const j = await r.json(); eye = makeEye(j); flyBase = j.info.level ?? 0.5; $('flyRow').hidden = false; } } catch { /* no fly yet */ }
+try { if (eye && eye.F > 5) { const r = await fetch('../fly/cut-motion.json', { cache: 'no-cache' }); if (r.ok) eyeOld = makeEye(await r.json()); } } catch { /* no old fly */ }
 let blackEye = null, blackLevel = 0.5, blackMemo = null;
 try { const r = await fetch('../fly/black.json', { cache: 'no-cache' }); if (r.ok) { const j = await r.json(); blackEye = makeEye(j); blackLevel = j.info.level ?? 0.5; $('blackRow').hidden = false; $('blackOn').checked = localStorage.getItem('lab.blackfly') !== '0'; } } catch { /* no black fly yet */ }
 const blackPicks = (c) => { if (!blackEye || !$('blackOn').checked || !c.picture.bright?.length || c.picture.bright.length !== c.picture.motion?.length) return []; if (blackMemo?.b !== c.picture.bright) blackMemo = { b: c.picture.bright, i: pickPeaks(cutCurve(blackEye, depthOf(c.picture.bright, c.picture.step), c.picture.step), blackLevel) }; return blackMemo.i; };
 const flyLevel = () => Number($('flyLevel').value) / 100;
-const flyCurve = (c) => { if (!eye || !c.picture.motion?.length) return null; if (flyMemo?.m !== c.picture.motion) flyMemo = { m: c.picture.motion, p: cutCurve(eye, c.picture.motion, c.picture.step) }; return flyMemo.p; };
+const flyCurve = (c) => {
+  if (!eye || !c.picture.motion?.length) return null; const p = c.picture, ex = eye.F > 5 ? extraOf(p.motion, p.gap3, p.gap6) : null, e = eye.F > 5 && !ex ? eyeOld : eye; if (!e) return null;
+  if (flyMemo?.m !== p.motion || flyMemo.e !== e || flyMemo.g !== p.gap3) flyMemo = { m: p.motion, e, g: p.gap3, p: cutCurve(e, p.motion, p.step, e.F > 5 ? ex : null) };
+  return flyMemo.p;
+};
 const flyPicks = (c) => {
   const p = flyCurve(c); if (!p) return [];
   const out = pickPeaks(p, flyLevel()).map((i) => ({ t: c.picture.times[i], v: c.picture.motion[i] })), cutN = out.length;      // + the black fly: a mark of either one counts, two within 150 ms are one

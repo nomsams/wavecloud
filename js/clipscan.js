@@ -2,6 +2,7 @@
 // that the record of the clip: look, pace, black parts, scratching, the beats of its sound, the grid of its picture and the rhythms.
 // The record is what tools/clip-lab.html saves to clips/clips.json (nothing of the video itself) and what the mixer reads.
 import { RATE } from '../fly/features.js';
+import { gridOf, longOf } from '../fly/eye.js';
 import { impactOf } from './giftime.js';
 import { gridFromBeats, gridFromImpacts, makeRhythm } from './clipgrid.js';
 import { findCuts } from './clipcuts.js';
@@ -126,6 +127,8 @@ export async function analyseClip({ src, file = '', size = 0, onStep = () => {} 
     const hits = Array.from(impact, (w, i) => ({ t: times[i], w }));
     const peaks = hits.filter((h, i) => h.w > 0.4 && h.w >= (hits[i - 1]?.w ?? 0) && h.w >= (hits[i + 1]?.w ?? 0)).length;
     const cuts = cutsOf(motion), black = blackRuns(lumas);
+    const grids = new Uint8Array(samples.length * 108); samples.forEach((s, i) => grids.set(gridOf(s.rgba, SIDE), i * 108));      // the 6 x 6 colour grid of every picture, for the dissolve eyes of the cut fly (fly/eye.js)
+    const [gap3, gap6] = longOf(grids);
     const picks = samples.filter((_, i) => i % Math.max(1, Math.floor(samples.length / 24)) === 0).map((s) => s.rgba);
     const look = lookOf(picks);
     const first = signature(samples[0].rgba), last = signature(await pictureAt(video, duration - 60));
@@ -148,7 +151,7 @@ export async function analyseClip({ src, file = '', size = 0, onStep = () => {} 
       look: Object.fromEntries(Object.entries(look).map(([k, v]) => [k, r3(v)])), pace: r3(pace),
       style: { reveal: r3(revealScore(lumas)), scratch: r3(scratchScore(lumas, motion)), cuts: cuts.map((i) => Math.round(times[i])), black: black.runs.map(([a, b]) => [Math.round(times[a]), Math.round(times[Math.min(b, times.length - 1)])]), blackFraction: r3(black.fraction) },
       sound: { has: sound.has, music, rms: r3(sound.rms), beats: sound.beats, grid: audioGrid ? { start: Math.round(audioGrid.start), period: r2(audioGrid.period) } : null },
-      picture: { step: r2(step), t0: Math.round(times[0]), cuts: findCuts(times, motion).map((c) => ({ t: Math.round(c.t), v: r2(c.v) })), times: times.map(Math.round), motion: Array.from(motion, r2), bright: Array.from(lumas, (l) => Math.round(l.reduce((a, b) => a + b, 0) / l.length * 10) / 10), impact: Array.from(impact, r3), grid: visualGrid ? { start: Math.round(visualGrid.start), period: r2(visualGrid.period), strength: r3(visualGrid.strength) } : null, peaks },
+      picture: { step: r2(step), t0: Math.round(times[0]), cuts: findCuts(times, motion).map((c) => ({ t: Math.round(c.t), v: r2(c.v) })), times: times.map(Math.round), motion: Array.from(motion, r2), bright: Array.from(lumas, (l) => Math.round(l.reduce((a, b) => a + b, 0) / l.length * 10) / 10), gap3: Array.from(gap3, r2), gap6: Array.from(gap6, r2), impact: Array.from(impact, r3), grid: visualGrid ? { start: Math.round(visualGrid.start), period: r2(visualGrid.period), strength: r3(visualGrid.strength) } : null, peaks },
       edges: { first, last }, loopEdges,
       rhythms, active: 0,
       content: 'nssfw',                                      // 'sfw' | 'nssfw': set in the lab; the app can show SFW only

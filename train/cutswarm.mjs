@@ -5,8 +5,9 @@
 //   node train/cutswarm.mjs --native --made=60 --made-file=made-free2 --mode=div --K=9 --fold=0       trains the flies of one fold, writes clips/local/swarm-<mode>-<fold>.json (the curves of every clip)
 //   node train/cutswarm.mjs --native --mode=div --report                                              reads the 5 folds and scores one fly, 3, 5, 9 flies on the clips left out (never seen)
 import fs from 'node:fs';
-import { loadClips, loadMade, train, eyeOf, match, score, add, idxOf, prepare, rng, weightsJson } from './cutfly.mjs';
-import { cutCurve, pickPeaks, makeEye } from '../fly/eye.js';
+import { loadClips, loadMade, train, eyeOf, match, score, add, idxOf, prepare, rng, weightsJson, extraNames } from './cutfly.mjs';
+import { cutCurve, pickPeaks, makeEye, setFeats, featsFor } from '../fly/eye.js';
+if (extraNames().length) setFeats(featsFor(extraNames()));                                  // --wide / --long: more inputs than the 5 of the movement
 
 const arg = (k, d) => { const a = process.argv.find((x) => x.startsWith('--' + k + '=')); return a ? a.split('=')[1] : d; };
 const MODE = arg('mode', 'div'), K = Number(arg('K', 9)), FOLD = arg('fold', null), FOLDS = 5, SEED = Number(arg('seed', 1)), REACH = [12, 6, 24];
@@ -59,7 +60,7 @@ if (process.argv.includes('--final-merge')) {
   const nets = Array.from({ length: K }, (_, f) => JSON.parse(fs.readFileSync(new URL(`../clips/local/swarmfinal-${f}.json`, import.meta.url), 'utf8')));
   const clips = loadClips(), eye = makeEye({ nets }), curves = clips.map((c) => cutCurve(eye, c.m, c.step, c.x)), bl = bestLevel(clips, curves);
   const f1 = score(clips.reduce((a, c, i) => add(a, match(pickPeaks(curves[i], bl), idxOf(c.y))), { tp: 0, fp: 0, fn: 0 })).f;
-  fs.writeFileSync(new URL('../fly/cut.json', import.meta.url), JSON.stringify({ info: { net: 'cut-fly-swarm', flies: K, vote: 'logit', level: bl, trainedOn: clips.length, seed: SEED }, nets }) + '\n');
+  fs.writeFileSync(new URL('../fly/cut.json', import.meta.url), JSON.stringify({ info: { net: 'cut-fly-swarm', flies: K, vote: 'logit', level: bl, trainedOn: clips.length, seed: SEED, ...(extraNames().length ? { extra: ['mean5', 'mean11', 'gap3', 'gap6'].slice(0, extraNames().length) } : {}) }, nets }) + '\n');
   console.log(`wrote fly/cut.json: a swarm of ${K}, level ${bl}, F1 on its own clips ${f1.toFixed(3)} (not a test: it learnt from them)`);
 }
 

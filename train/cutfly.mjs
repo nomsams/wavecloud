@@ -14,7 +14,9 @@
 //   options: --epochs=120 --A=20 --W=16 --aug=40 (made-up clips per epoch, spliced from the real ones) --seed=1 --lr=0.004
 // Reads clips/clips.full.json (the clips by id: motion of every picture, the cuts you set). No video, no name.
 import fs from 'node:fs';
-import { FEATS, setFeats, featsFor, features, makeEye, cutCurve, pickPeaks } from '../fly/eye.js';
+import { FEATS, setFeats, featsFor, features, makeEye, cutCurve, pickPeaks, wideOf, longOf } from '../fly/eye.js';
+export { wideOf, longOf };
+export const extraNames = () => XN;
 import { findCuts } from '../js/clipcuts.js';
 import { init, zeros, forward, backward, adam } from './snn.mjs';
 import { soundAt } from '../tools/audiofeat.mjs';
@@ -24,10 +26,7 @@ const flag = (k) => process.argv.includes('--' + k);
 const MADE_FILE = (process.argv.find((x) => x.startsWith('--made-file=')) || '--made-file=made').split('=')[1], MADE = arg('made', 0), NATIVE = flag('native'), XTRA = flag('extra'), SND = flag('sound'), PAIRED = flag('paired'), XN = [...(XTRA ? ['chroma', 'block', 'hist'] : []), ...(SND ? ['low', 'lowmid', 'highmid', 'high', 'rise'] : []), ...(flag('wide') ? ['mean5', 'mean11'] : []), ...(flag('long') ? ['gap3', 'gap6'] : [])];
 const EPOCHS = arg('epochs', 120), A = arg('A', 20), W = arg('W', 16), AUG = arg('aug', 40), SEED = arg('seed', 1), LR = arg('lr', 0.004), POS = arg('pos', 6), DECAY = arg('decay', 1e-4);
 
-/** --wide: the movement averaged over 5 and over 11 pictures (a dissolve or a wipe is a stretch of movement, not one jump): two more series for the fly to look at */
-export const wideOf = (m) => [2, 5].map((r) => Float64Array.from(m, (_, i) => { let s = 0, k = 0; for (let q = Math.max(0, i - r); q <= Math.min(m.length - 1, i + r); q++) { s += m[q]; k++; } return s / k; }));
-/** --long: how much the colour picture (the 6 x 6 colour grids of tools/eyefeat.mjs) differs between 3 and between 6 pictures before and after every picture: a cut or a dissolve shows as a hump of it, ordinary movement much less */
-export const longOf = (E) => { const n = E.length / 108; return [3, 6].map((r) => Float64Array.from({ length: n }, (_, i) => { const a = Math.max(0, i - r) * 108, b = Math.min(n - 1, i + r) * 108; let s = 0; for (let j = 0; j < 108; j++) s += Math.abs(E[a + j] - E[b + j]); return s / 108; })); };
+// --wide and --long: the series of fly/eye.js (wideOf: the movement averaged over 5 and 11 pictures; longOf: how much the 6 x 6 colour grids differ between 3 and 6 pictures before and after)
 export function rng(seed) { let s = seed >>> 0 || 1; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
 
 /** the clips with their labels: y[i] = 1 at the picture where a cut is (the peak of the jump within 2 pictures of the time you set) */

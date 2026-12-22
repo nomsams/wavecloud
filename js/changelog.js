@@ -12,6 +12,13 @@ export const CHANGELOG = [
     ],
   },
   {
+    v: '3.59.0', date: '2026-12-22', title: 'Clip lab: the cut fly sees dissolves and wipes',
+    items: [
+      'The cut fly now also looks at the movement averaged over 5 and 11 pictures and at how much the colour picture differs between 3 and 6 pictures before and after each picture, so a dissolve or a wipe (a slow change with no jump) shows up. On made test clips with dissolves, wipes and dips to white (footage it never saw) it finds 54 % of the cuts (before: 41 %) and marks fewer wrong ones; on hard cuts it is as good as before.',
+      'A scan records that colour change (picture.gap3, picture.gap6); older clips get it from tools/backfill-gaps.mjs. A clip without it is still read by the old movement-only fly (fly/cut-motion.json).',
+    ],
+  },
+  {
     v: '3.58.0', date: '2026-12-22', title: 'Clip lab: a black fly for fades through black',
     items: [
       'A second fly (fly/black.json) looks at how dark the pictures get and marks every fade to black and back at its darkest picture. In the clip lab it is added to the cut fly (a mark of either one counts) and can be switched off for a clip where the black is an effect and not a cut.',

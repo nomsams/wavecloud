@@ -1,7 +1,8 @@
 // node tools/test-cutfly.mjs - the cut fly (fly/eye.js) and its learning (train/snn.mjs, train/cutfly.mjs)
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { FEATS, setFeats, features, makeEye, cutCurve, pickPeaks, flyCuts, soundFeatures, soundCurve, SOUND_FEATS } from '../fly/eye.js';
+import { FEATS, setFeats, features, makeEye, cutCurve, pickPeaks, flyCuts, soundFeatures, soundCurve, SOUND_FEATS, gridOf, longOf, wideOf, extraOf, EXTRA_NAMES } from '../fly/eye.js';
+import { eyesOf } from './eyefeat.mjs';
 import { soundAt } from './audiofeat.mjs';
 import { init, zeros, forward, backward } from '../train/snn.mjs';
 import { rng, loadClips, match, score } from '../train/cutfly.mjs';
@@ -81,22 +82,39 @@ await test('a swarm: nets whose answers are added up as margins; two copies of o
   for (let i = 0; i < m.length; i++) assert.ok(Math.abs(one[i] - two[i]) < 1e-9, 'same at ' + i);
   assert.ok(makeEye({ nets: [net, net, net] }).swarm.length === 3);
 });
+await test('dissolve eyes: gridOf gives the 6 x 6 colour grid of tools/eyefeat.mjs; longOf humps at a cut and at a dissolve, extraOf wants a colour record', () => {
+  const rand = rng(5), rgb = new Uint8Array(3 * 24 * 24 * 3), rgba = new Uint8Array(3 * 24 * 24 * 4);
+  for (let i = 0; i < rgb.length; i++) rgb[i] = Math.floor(rand() * 256);
+  for (let f = 0; f < 3; f++) for (let p = 0; p < 576; p++) for (let c = 0; c < 3; c++) rgba[(f * 576 + p) * 4 + c] = rgb[(f * 576 + p) * 3 + c];
+  const E = eyesOf(rgb, 3); for (let f = 0; f < 3; f++) assert.deepEqual(Array.from(gridOf(rgba.subarray(f * 2304, (f + 1) * 2304))), Array.from(E.subarray(f * 108, (f + 1) * 108)));
+  const n = 60, S = new Uint8Array(n * 108), cutAt = 20, dis0 = 40, dis1 = 48;       // a cut at 20 (dark to light), a dissolve from 40 to 48 (light to dark again)
+  for (let i = 0; i < n; i++) S.fill(i < cutAt ? 30 : i < dis0 ? 200 : i >= dis1 ? 30 : Math.round(200 - (170 * (i - dis0)) / (dis1 - dis0)), i * 108, (i + 1) * 108);
+  const [g3, g6] = longOf(S), hump = (g, a, b) => { let top = 0; for (let i = a; i < b; i++) top = Math.max(top, g[i]); return top; };
+  assert.ok(hump(g3, 17, 24) > 150 && hump(g6, 14, 27) > 150, 'a cut'); assert.ok(hump(g6, 38, 50) > 100, 'a dissolve'); assert.ok(g3[5] < 1 && g6[5] < 1 && g3[30] < 1, 'calm');
+  const m = new Float64Array(n).fill(3); assert.equal(extraOf(m, null, null), null); assert.equal(extraOf(m, [1, 2], [1, 2]), null);
+  const x = extraOf(m, g3, g6); assert.equal(x.length, EXTRA_NAMES.length); assert.equal(x[2].length, n); assert.equal(wideOf(m).length, 2);
+});
 const shipped = new URL('../fly/cut.json', import.meta.url);
 if (fs.existsSync(shipped)) {
   const J = JSON.parse(fs.readFileSync(shipped, 'utf8'));
   await test('the trained fly (fly/cut.json): finds three lone cuts in calm footage and none in calm footage without them', () => {
     const rand = rng(11), n = 400, calm = Float64Array.from({ length: n }, () => 2 + 3 * rand()), cut = Float64Array.from(calm); for (const i of [90, 200, 310]) cut[i] = 45 + 10 * rand();
-    const eye = makeEye(J), times = Array.from(cut, (_, i) => i * 40), found = flyCuts(eye, times, cut, 40, J.info.level).map((c) => c.t / 40);
+    // the colour of the pictures: every cell of the 6 x 6 grid changes by up to 60 at a cut and sits still (a little noise) in the calm footage
+    const colours = (cuts) => { const E = new Uint8Array(n * 108); let base = Float64Array.from({ length: 108 }, () => 100 + rand() * 60); for (let i = 0; i < n; i++) { if (cuts.includes(i)) base = base.map((b) => Math.max(0, Math.min(255, b + (rand() - 0.5) * 120))); for (let j = 0; j < 108; j++) E[i * 108 + j] = Math.round(base[j] + (rand() - 0.5) * 2); } return E; };
+    const eye = makeEye(J), times = Array.from(cut, (_, i) => i * 40), ex = (m, cuts) => { if (eye.F <= 5) return null; const [g3, g6] = longOf(colours(cuts)); return extraOf(m, g3, g6); };
+    const found = flyCuts(eye, times, cut, 40, J.info.level, 2, ex(cut, [90, 200, 310])).map((c) => c.t / 40);
     assert.deepEqual(found.filter((i) => [90, 200, 310].some((c) => Math.abs(c - i) <= 1)).length, 3, 'found ' + found);
-    assert.equal(flyCuts(eye, times, calm, 40, J.info.level).length, 0);
+    assert.equal(flyCuts(eye, times, calm, 40, J.info.level, 2, ex(calm, [])).length, 0);
   });
   await test('the trained fly: on the clips it learnt from it is at least as good as the cut finder as it was', () => {
     const clips = loadClips(); if (!clips.length) return;
+    const raw = JSON.parse(fs.readFileSync(new URL('../clips/clips.full.json', import.meta.url), 'utf8')).clips;
     const { findCuts } = awaitable; let fly = { tp: 0, fp: 0, fn: 0 }, old = { tp: 0, fp: 0, fn: 0 };
     const eye = makeEye(J), add = (a, b) => ({ tp: a.tp + b.tp, fp: a.fp + b.fp, fn: a.fn + b.fn });
     for (const c of clips) {
       const truth = []; for (let i = 0; i < c.n; i++) if (c.y[i]) truth.push(i);
-      fly = add(fly, match(pickPeaks(cutCurve(eye, c.m, c.step), J.info.level), truth)); old = add(old, match(findCuts(c.t, c.m).map((x) => c.t.indexOf(x.t)), truth));
+      const p = raw[c.id]?.picture, ex = eye.F > 5 ? extraOf(c.m, p?.gap3, p?.gap6) : null; if (eye.F > 5 && !ex) continue;      // a 13-input fly needs the colour record of the clip (tools/backfill-gaps.mjs)
+      fly = add(fly, match(pickPeaks(cutCurve(eye, c.m, c.step, ex), J.info.level), truth)); old = add(old, match(findCuts(c.t, c.m).map((x) => c.t.indexOf(x.t)), truth));
     }
     assert.ok(score(fly).f >= score(old).f, `fly ${score(fly).f} < ${score(old).f}`);
   });
