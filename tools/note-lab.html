@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Note fly lab</title>
+<style>
+  :root { color-scheme: dark; --bg:#0d0e14; --card:#171923; --line:#2a2d3d; --fg:#e8e9f1; --dim:#8b8fa6; --acc:#7c5cff; --ok:#3ddc97; --bad:#ff5d73; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.45 system-ui,sans-serif; }
+  main { max-width:1100px; margin:0 auto; padding:16px; }
+  h1 { font-size:20px; margin:4px 0 2px; } p.s { color:var(--dim); margin:0 0 12px; }
+  .bar { display:flex; flex-wrap:wrap; gap:10px 14px; align-items:end; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; margin-bottom:12px; }
+  label { display:flex; flex-direction:column; font-size:12px; color:var(--dim); gap:3px; } select,input,button { background:#0f1018; color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:6px 8px; font:inherit; }
+  button { cursor:pointer; background:var(--acc); border-color:var(--acc); font-weight:600; } button.g { background:#0f1018; border-color:var(--line); font-weight:400; }
+  canvas { width:100%; background:#0a0b10; border:1px solid var(--line); border-radius:12px; display:block; }
+  #out { white-space:pre-wrap; font:12px/1.5 ui-monospace,Consolas,monospace; color:var(--dim); margin-top:10px; }
+  .key { display:flex; gap:16px; font-size:12px; color:var(--dim); margin:8px 0; } .key i { display:inline-block; width:12px; height:8px; margin-right:5px; border-radius:2px; vertical-align:middle; }
+</style>
+<main>
+  <h1>Note fly lab</h1>
+  <p class="s">Make a melody from nothing (any voice, any octaves from 20 Hz up to 20 kHz, any damage) or load a sound file, and see which notes the fly hears and when. Outlines are the right answer when there is one, filled bars are what the fly heard.</p>
+  <div class="bar">
+    <label>Voice <select id="shape"></select></label>
+    <label>Lowest note <select id="lo"></select></label>
+    <label>Highest note <select id="hi"></select></label>
+    <label>Damage <input id="dmg" type="range" min="0" max="1" step="0.05" value="0" style="width:110px"></label>
+    <label>Bass / chords <select id="poly"><option value="0">none</option><option value="1">yes</option></select></label>
+    <label>Listen again after taking the found notes out <select id="again"><option value="0">no</option><option value="1">yes (experiment)</option></select></label>
+    <label>Out of tune (cents) <input id="det" type="number" value="0" min="0" max="50" style="width:70px"></label>
+    <label>Seed <input id="seed" type="number" value="1" style="width:80px"></label>
+    <button id="make">New melody</button>
+    <label>or a sound file <input id="file" type="file" accept="audio/*"></label>
+  </div>
+  <div class="bar">
+    <label>"sounding" level <input id="lon" type="range" min="0.1" max="0.9" step="0.05" style="width:130px"></label>
+    <label>"struck" level <input id="lst" type="range" min="0.1" max="0.9" step="0.05" style="width:130px"></label>
+    <button id="play">Play</button><button class="g" id="stop">Stop</button>
+    <span id="status" style="color:var(--dim)">loading the fly…</span>
+  </div>
+  <canvas id="roll" width="1500" height="560"></canvas>
+  <div class="key"><span><i style="background:var(--ok)"></i>heard, right</span><span><i style="background:var(--bad)"></i>heard, wrong</span><span><i style="border:1px solid #fff"></i>should be</span></div>
+  <div id="out"></div>
+</main>
+<script type="module">
+import { listen, NOTE_LO, NOTE_HI, NOTES, RATE, noteName } from '../fly/notewide.js';
+import { makeNoteNet, noteCurves, decodeNotes } from '../fly/notes.js';
+import { splitNotes } from '../fly/notesplit.js';
+import { clip, SHAPES, HELD_OUT } from '../train/notegen.mjs';
+const $ = (id) => document.getElementById(id);
+for (const s of [...SHAPES, ...HELD_OUT]) $('shape').add(new Option(s + (HELD_OUT.includes(s) ? ' (never trained)' : ''), s));
+for (let m = 24; m <= 132; m++) { $('lo').add(new Option(noteName(m), m)); $('hi').add(new Option(noteName(m), m)); }
+$('lo').value = 60; $('hi').value = 71;
+let net = null, info = null, cur = null, ctx = null, src = null, t0 = 0, raf = 0;
+fetch('../fly/notes-wide.json').then((r) => r.json()).then((j) => { net = makeNoteNet(j); info = j.info; $('lon').value = j.info.level?.on ?? 0.5; $('lst').value = j.info.level?.start ?? 0.5; $('status').textContent = 'fly ready'; make(); })
+  .catch(() => { $('status').textContent = 'fly/notes-wide.json not found: train one with train/notefly.mjs --wide=1'; });
+
+function make() {
+  const lo = Math.min(+$('lo').value, +$('hi').value), hi = Math.max(+$('lo').value, +$('hi').value);
+  const c = clip(+$('seed').value, { seconds: 6, rate: RATE, minMidi: NOTE_LO, maxMidi: NOTE_HI, lo, hi, shapes: [$('shape').value], poly: +$('poly').value, damage: +$('dmg').value > 0 ? +$('dmg').value : null, detune: +$('det').value });
+  cur = { pcm: c.pcm, truth: c.notes }; run();
+}
+async function fromFile(file) {
+  const ab = await file.arrayBuffer(), tmp = new (window.AudioContext || window.webkitAudioContext)(), buf = await tmp.decodeAudioData(ab); tmp.close();
+  const len = Math.min(buf.duration, 20), off = new OfflineAudioContext(1, Math.ceil(len * RATE), RATE), s = off.createBufferSource(); s.buffer = buf; s.connect(off.destination); s.start();
+  const out = await off.startRendering(); cur = { pcm: out.getChannelData(0), truth: null }; run();
+}
+function run() {
+  if (!net || !cur) return;
+  const t = performance.now(), curves = noteCurves(net, listen(cur.pcm)); cur.curves = curves; cur.again = null;
+  if ($('again').value === '1') { const first = decodeNotes(curves, levels()), { rest } = splitNotes(cur.pcm, RATE, first); cur.again = { first, curves: noteCurves(net, listen(rest)) }; }
+  draw(); cur.ms = performance.now() - t; report();
+}
+const levels = () => ({ on: +$('lon').value, start: +$('lst').value, smooth: info?.level?.smooth ?? 5 });
+function heard() {
+  const first = decodeNotes(cur.curves, levels());
+  if (!cur.again) return first;
+  const strict = { ...levels(), on: Math.max(0.7, +$('lon').value), start: Math.max(0.7, +$('lst').value) };                    // the second listening has to be sure
+  const extra = decodeNotes(cur.again.curves, strict).filter((b) => !first.some((x) => x.midi === b.midi && Math.abs(x.on - b.on) < 0.1));
+  return [...first, ...extra].sort((a, b) => a.on - b.on || a.midi - b.midi);
+}
+function draw() {
+  const cv = $('roll'), g = cv.getContext('2d'), W = cv.width, H = cv.height, secs = cur.pcm.length / RATE;
+  const all = [...heard(), ...(cur.truth || [])].map((n) => n.midi), vlo = Math.max(NOTE_LO, Math.min(...all, 60) - 3), vhi = Math.min(NOTE_HI, Math.max(...all, vlo + 23) + 3), rows = vhi - vlo + 1;      // the piano roll shows the stretch of notes in use
+  const rowH = (H - 20) / rows, X = (s) => 40 + (s / secs) * (W - 50), Y = (m) => (vhi - m) * rowH;
+  g.fillStyle = '#0a0b10'; g.fillRect(0, 0, W, H); g.font = '11px sans-serif';
+  for (let m = vlo; m <= vhi; m++) { const black = [1, 3, 6, 8, 10].includes(m % 12); g.fillStyle = black ? '#10121a' : '#0d0f16'; g.fillRect(40, Y(m), W - 50, rowH); if (m % 12 === 0 || m === vlo) { g.fillStyle = '#8b8fa6'; g.fillText(noteName(m), 4, Y(m) + rowH - 2); g.fillStyle = '#2a2d3d'; g.fillRect(40, Y(m) + rowH - 1, W - 50, 1); } }
+  for (let s = 0; s <= secs; s++) { g.fillStyle = '#2a2d3d'; g.fillRect(X(s), 0, 1, H - 20); g.fillStyle = '#8b8fa6'; g.fillText(s + ' s', X(s) + 3, H - 6); }
+  const est = heard(), truth = cur.truth, okOf = (e) => truth && truth.some((r) => r.midi === e.midi && Math.abs(r.on - e.on) <= 0.05);
+  for (const e of est) { g.fillStyle = !truth ? '#7c5cff' : okOf(e) ? '#3ddc97' : '#ff5d73'; g.globalAlpha = 0.85; g.fillRect(X(e.on), Y(e.midi) + 1, Math.max(3, X(e.off) - X(e.on)), rowH - 2); }
+  g.globalAlpha = 1; g.strokeStyle = '#fff'; g.lineWidth = 1.5;
+  if (truth) for (const r of truth) if (r.midi >= vlo && r.midi <= vhi) g.strokeRect(X(r.on), Y(r.midi) + 1, X(r.off) - X(r.on), rowH - 2);
+  cur.est = est; cur.X = X; cur.secs = secs;
+}
+function report() {
+  const est = cur.est, truth = cur.truth; let txt = `${est.length} notes heard in ${(cur.pcm.length / RATE).toFixed(1)} s (the fly took ${Math.round(cur.ms)} ms)`;
+  if (truth) {
+    const ref = truth.filter((r) => r.midi >= NOTE_LO && r.midi <= NOTE_HI), used = new Set(); let hit = 0;
+    for (const r of ref) { const j = est.findIndex((e, i) => !used.has(i) && e.midi === r.midi && Math.abs(e.on - r.on) <= 0.05); if (j >= 0) { used.add(j); hit++; } }
+    const p = est.length ? hit / est.length : 0, rc = ref.length ? hit / ref.length : 0; txt += `\nright answer: ${ref.length} notes in range. found ${hit} (start within 50 ms, right pitch): precision ${(100 * p).toFixed(0)}%, recall ${(100 * rc).toFixed(0)}%, F1 ${(100 * (p + rc ? (2 * p * rc) / (p + rc) : 0)).toFixed(0)}%`;
+  }
+  txt += '\n\n' + est.slice(0, 60).map((e) => `${noteName(e.midi).padEnd(4)} ${e.on.toFixed(2)} - ${e.off.toFixed(2)} s`).join('\n');
+  $('out').textContent = txt;
+}
+function play() {
+  stop(); if (!cur) return; ctx = new (window.AudioContext || window.webkitAudioContext)(); const b = ctx.createBuffer(1, cur.pcm.length, RATE); b.copyToChannel(cur.pcm, 0);
+  src = ctx.createBufferSource(); src.buffer = b; src.connect(ctx.destination); src.start(); t0 = ctx.currentTime;
+  const cv = $('roll'), g = cv.getContext('2d'), tick = () => { if (!ctx) return; draw(); const x = cur.X(ctx.currentTime - t0); g.fillStyle = '#fff'; g.fillRect(x, 0, 2, cv.height - 20); if (ctx.currentTime - t0 < cur.secs) raf = requestAnimationFrame(tick); else stop(); };
+  tick();
+}
+function stop() { cancelAnimationFrame(raf); try { src?.stop(); } catch {} ctx?.close(); ctx = src = null; if (cur?.curves) draw(); }
+$('make').onclick = () => { $('seed').value = +$('seed').value + 1; make(); };
+for (const id of ['shape', 'lo', 'hi', 'dmg', 'poly', 'det', 'seed']) $(id).onchange = make;
+$('again').onchange = run;
+for (const id of ['lon', 'lst']) $(id).oninput = () => { if (cur?.curves) { draw(); report(); } };
+$('file').onchange = (e) => e.target.files[0] && fromFile(e.target.files[0]);
+$('play').onclick = play; $('stop').onclick = stop;
+</script>
+</html>
