@@ -9,10 +9,18 @@
 //              straight down (outwards positive, 180 straight up), reach how far the hand is of what the arm could stretch (0..1), bend +1 if
 //              the elbow is outside the line from shoulder to hand (-1 inside), ear and crown 0..1 how much the hand is on the head
 //   k          which way the knees go (-1 left, 1 right)
-// so any body in js/dancerig.js can play it: its own arm lengths turn theta and reach into where its hand goes.
+//   roll turn  (optional) the hip line tilted, degrees (+ the screen's right side lower), the face turned -1 .. 1
+//   ll rl      (optional) a leg [x, up, knee]: the foot's place from the middle of the stance and its height above the floor, in leg lengths,
+//              and which way the knee goes (+1 outwards)
+// so any body in js/dancerig.js can play it: its own arm and leg lengths turn theta, reach and the feet into where its hand and foot go.
+// A trace may also hold `rig` (the proportions of the traced figure in torso lengths, for the record and to tell bodies apart) and `fx`: data
+// that is not the skeleton, the names of pose fields (skirt and hair kicks, props such as piano, play, keys) with a number or one number per key.
+// Two sources: a trace with landmarks and waves (below; read off a clip by hand) and a trace with keys (format "wavemove", made by
+// tools/trace-skeleton.mjs from the joints a pose model found, every channel fitted with the clip's repeats).
 // A trace gives the pose in landmarks (head [x, y, radius, tilt deg], neck, hip, sho, elb, wri; index 0 is the screen's left) and waves
 // { ch, mean, amp, phase, harm } on top of it: mean + amp * cos(2 pi harm t / cycle - phase) for t in beats; ch is one of
 // hipx neckx headx (pixels), hipdy (pixels, down), lean tilt (degrees), shl shr (pixels, up), aLth aRth (degrees), aLr aRr (reach).
+// `fx` of such a trace is { name: number | list | { mean, amp, harm, phase } } with the wave in the units of the pose field.
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
@@ -51,18 +59,34 @@ export function traceToKeys(tr) {
       sl: r3(g('shl') / T), sr: r3(g('shr') / T), la: arm(arms[0], 'aLth', 'aLr'), ra: arm(arms[1], 'aRth', 'aRr'),
       k: tr.knees === 'follow' ? (Math.abs(hipSide) < 1e-6 ? 0 : hipSide > 0 ? -1 : 1) : 0 });
   }
-  return { title: tr.title, cycle: tr.cycle, gain: tr.gain || 1, extra: tr.extra || {}, keys };
+  return { title: tr.title, cycle: tr.cycle, gain: tr.gain || 1, extra: tr.extra || {}, ...(tr.fx ? { fx: fxKeys(tr.fx, tr.cycle, n) } : {}), keys };
+}
+
+/** the `fx` of a trace as numbers (or one list of numbers per key); a wave { mean, amp, harm, phase } is sampled at the keys */
+function fxKeys(fx, cycle, n) {
+  const out = {};
+  for (const [name, f] of Object.entries(fx)) out[name] = f && typeof f === 'object' && !Array.isArray(f)
+    ? Array.from({ length: n }, (_, i) => r3((f.mean || 0) + f.amp * Math.cos(2 * Math.PI * (f.harm || 1) * (i / n) - (f.phase || 0) * DEG))) : f;
+  return out;
+}
+
+/** a trace made by tools/trace-skeleton.mjs: its keys are the format already, only the numbers are tidied */
+export function fromKeys(tr) {
+  const n = tr.keys.length, arm = (a) => a.map(r3), leg = (a) => a && a.map(r3);
+  const keys = tr.keys.map((k) => ({ t: r3(k.t), x: r3(k.x), y: r3(k.y), lean: r3(k.lean), tilt: r3(k.tilt), sl: r3(k.sl || 0), sr: r3(k.sr || 0),
+    ...(k.roll ? { roll: r3(k.roll) } : {}), ...(k.turn ? { turn: r3(k.turn) } : {}), la: arm(k.la), ra: arm(k.ra), k: k.k || 0, ...(k.ll ? { ll: leg(k.ll), rl: leg(k.rl) } : {}) }));
+  return { title: tr.title, cycle: tr.cycle, gain: tr.gain || 1, extra: tr.extra || {}, ...(tr.rig ? { rig: tr.rig } : {}), ...(tr.fx && Object.keys(tr.fx).length ? { fx: fxKeys(tr.fx, tr.cycle, n) } : {}), keys };
 }
 
 export function readTraces(folder) {
   const out = {};
-  for (const f of readdirSync(folder).filter((n) => n.endsWith('.json')).sort()) { const tr = JSON.parse(readFileSync(join(folder, f), 'utf8')); out[tr.name] = traceToKeys(tr); }
+  for (const f of readdirSync(folder).filter((n) => n.endsWith('.json')).sort()) { const tr = JSON.parse(readFileSync(join(folder, f), 'utf8')); out[tr.name] = tr.format === 'wavemove' ? fromKeys(tr) : traceToKeys(tr); }
   return out;
 }
 
 export function render(data) {
-  const arr = (a) => `[${a.join(', ')}]`;
-  const lines = Object.entries(data).map(([name, d]) => `  ${name}: { title: ${JSON.stringify(d.title)}, cycle: ${d.cycle}, gain: ${d.gain}, extra: ${JSON.stringify(d.extra)}, keys: [\n${d.keys.map((k) => `    { t: ${k.t}, x: ${k.x}, y: ${k.y}, lean: ${k.lean}, tilt: ${k.tilt}, sl: ${k.sl}, sr: ${k.sr}, la: ${arr(k.la)}, ra: ${arr(k.ra)}, k: ${k.k} },`).join('\n')}\n  ] },`);
+  const arr = (a) => `[${a.join(', ')}]`, opt = (k, f) => (k[f] === undefined ? '' : `, ${f}: ${Array.isArray(k[f]) ? arr(k[f]) : k[f]}`);
+  const lines = Object.entries(data).map(([name, d]) => `  ${name}: { title: ${JSON.stringify(d.title)}, cycle: ${d.cycle}, gain: ${d.gain}, extra: ${JSON.stringify(d.extra)}${d.rig ? `, rig: ${JSON.stringify(d.rig)}` : ''}${d.fx ? `, fx: ${JSON.stringify(d.fx)}` : ''}, keys: [\n${d.keys.map((k) => `    { t: ${k.t}, x: ${k.x}, y: ${k.y}, lean: ${k.lean}, tilt: ${k.tilt}, sl: ${k.sl}, sr: ${k.sr}${opt(k, 'roll')}${opt(k, 'turn')}, la: ${arr(k.la)}, ra: ${arr(k.ra)}, k: ${k.k}${opt(k, 'll')}${opt(k, 'rl')} },`).join('\n')}\n  ] },`);
   return `// Generated by \`node tools/trace-moves.mjs\` from tools/traces/*.json: do not edit by hand. Dances traced off reference clips, as angles and
 // distances in torso lengths, not pixels (the format is described in tools/trace-moves.mjs and played by js/movefmt.js).
 export const TRACES = {\n${lines.join('\n')}\n};\n`;

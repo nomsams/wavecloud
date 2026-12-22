@@ -2,6 +2,16 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.60.0', date: '2026-12-22', title: 'Dances: a skeleton trace with legs, hip roll, head turn and optional skirt, hair and prop data',
+    items: [
+      'The dances traced off the clips now come with a skeleton: a pose model (MediaPipe Pose Landmarker, run once on this computer, the model and the clips never go in the repo) found the shoulders, elbows, hands, hips, knees, ankles and ears in every picture, and tools/trace-skeleton.mjs fits each channel (hips, lean, hip roll, head tilt and turn, both arms, both feet) with the repeats of the clip and writes it as torso lengths and degrees, nothing in pixels.',
+      'Any body can play it: the hand lands where its own arm reaches (a long-armed character and a short-armed one reach the same way), a foot is lifted by the same part of its own leg, and a hand that rests on the ear or on the top of the head stays on a head of other proportions. moveOf(trace, rest, body) in js/movefmt.js takes the body, and the trace keeps the traced figure\'s proportions (rig).',
+      'Optional data that is not the skeleton: skirt and hair kicks (the cloth and the hair swing a little more on the beat) and props, as pose fields with one number per key (piano, play, keys, ...). Zero Two and Mwa carry hair and skirt kicks.',
+      'Hip sway and Shoulder flicks were traced again from the joints (they now step and roll their hips); the pose model could not read the two anime clips (Zero Two: a pose in 33 of 63 pictures, Mwa: 4 of 26, the skeleton off the body), so those two stay traced by hand. The pose model puts the hips inside the dress, where they move much less than the figure does, so the size of the hip sway is the one measured on the outline and the shape is the model\'s (--amp).',
+      'tools/test-skeleton.mjs checks the fit, the joints of a known figure read back, twice the size giving the same numbers, long-limbed and small-headed bodies, hip roll, the optional data and that every shipped trace is complete and its loop closes.',
+    ],
+  },
+  {
     v: '3.58.0', date: '2026-12-22', title: 'Clip lab: a black fly for fades through black',
     items: [
       'A second fly (fly/black.json) looks at how dark the pictures get and marks every fade to black and back at its darkest picture. In the clip lab it is added to the cut fly (a mark of either one counts) and can be switched off for a clip where the black is an effect and not a cut.',

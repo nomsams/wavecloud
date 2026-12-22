@@ -398,14 +398,14 @@ export class Dancer {
       b.drawImage(img, col * fw, row * fh, fw, fh, 0, 0, bw, bh);
     } else {
       const dt = clamp((now - this.lastDraw) / 1000, 0, 0.1);
-      const want = clamp(-pose.tilt * 1.6 - pose.hx * 0.012 + (pose.hy + 104) * 0.018 + pose.lift * 0.008, -0.6, 0.7);   // her hair follows late
+      const want = clamp(-pose.tilt * 1.6 - pose.hx * 0.012 + (pose.hy + 104) * 0.018 + pose.lift * 0.008 + (pose.hair || 0), -0.6, 0.7);   // her hair follows late
       this.tail += (want - this.tail) * Math.min(1, dt * 9);
       const k = bh / ART_H;
       b.setTransform(k, 0, 0, k, bw / 2, ART_UP * k);
       const who = CHARACTERS[this.look] || CHAN, cloth = this.cloth;
       // the skirt swings with the hips; light mode and reduced motion keep it still (and cost nothing)
       cloth.on = !!who.skirt && Prefs.get('gifLight') === 'off' && !this.calm.matches;
-      cloth.step(dt, pose.hx + pose.dx, -pose.hy + pose.lift);
+      cloth.step(dt, pose.hx + pose.dx, -pose.hy + pose.lift + (pose.skirt || 0));
       drawDancer(b, who, pose, getAccent(), { ponytail: this.tail, blink: now % 3600 < 120, beat: this.beatNow, cloth: cloth.on && cloth.last ? cloth : null });
     }
     this.lastDraw = now;

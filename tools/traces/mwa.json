@@ -10,5 +10,6 @@
     { "ch": "hipdy", "amp": 5, "phase": 0, "harm": 2 }
   ],
   "knees": "follow",
+  "fx": { "hair": { "amp": 0.12, "harm": 1, "phase": 90 }, "skirt": { "amp": 2, "harm": 2, "phase": 0 } },
   "extra": { "happy": 1, "mouth": 1, "ol": 1, "or": 1 }
 }

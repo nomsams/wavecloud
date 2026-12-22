@@ -26,7 +26,9 @@ const REST = { hx: 0, hy: -104, lean: 0, tilt: 0, flx: -20, fly: 0, frx: 20, fry
   burst: 0,           // confetti as the drop lands
   rope: 0, spin: 0,   // a lasso swung over the raised right hand (spin: how far round it is, in turns)
   cl: 0, cr: 0,       // the hand sits on top of the head as a bunny ear (1)
-  flick: 0 };         // the bunny-ear palms closing (0 open, 1 folded)
+  flick: 0,           // the bunny-ear palms closing (0 open, 1 folded)
+  roll: 0,            // the hip line tilted (radians, positive: the right side lower)
+  skirt: 0, hair: 0 };// extra kicks for the secondary motion: the skirt's cloth sees the hips this much higher (pixels), the hair swings this far (radians)
 const pose = (p) => ({ ...REST, ...p });
 /** a dance traced off a clip: js/movedata.js (made by tools/trace-moves.mjs), the same angles for any body */
 const traced = (name) => moveOf(TRACES[name], REST);

@@ -30,7 +30,7 @@ export function skeleton(p, body) {
   const neck = at(body.torso, 0);
   const tilt = p.lean + p.tilt, head = { x: neck.x + body.head * Math.sin(tilt), y: neck.y - body.head * Math.cos(tilt) };
   const legs = [-1, 1].map((side) => {
-    const left = side < 0, root = { x: hip.x + side * body.hipHalf, y: hip.y + 4 };
+    const left = side < 0, root = { x: hip.x + side * body.hipHalf, y: hip.y + 4 + Math.sin(p.roll || 0) * side * body.hipHalf };
     const to = { x: (left ? p.flx : p.frx) * body.footSpread, y: (left ? p.fly : p.fry) - body.ankle };
     const leg = reach(root, to, body.thigh, body.shin, (j) => (left ? p.kl : p.kr) * j.x, 30);
     return { side, root, knee: leg.joint, foot: leg.end, toe: side * (1 - Math.abs(p.face)) + p.face + (left ? p.ptl : p.ptr), heel: left ? p.tl : p.tr, pivot: left ? p.ptl : p.ptr };
