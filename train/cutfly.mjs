@@ -41,6 +41,7 @@ export function loadClips(file = new URL('../clips/clips.full.json', import.meta
       y[pk] = 1;
     }
     let x = null;
+    if (NATIVE && (SND || PAIRED)) { const a = soundfeat()[id]; if (!a) continue; if (SND && !PAIRED) x = soundAt(a, t); }      // --native --sound: what the clip's own sound does at every picture (the clips that have sound; --paired: the same clips without it)
     if (NATIVE) { out.push({ id, step, t, m, x, y, n, tuned: !!((p.cuts || []).some((k) => k.hand) || p.cutX != null) }); continue; }
     if (XTRA || SND || PAIRED) {                                                           // --paired: the same clips as --extra / --sound, without the extra inputs (to compare the two fairly)
       x = [];
@@ -89,7 +90,7 @@ function splice(pool, rand) {
     for (const i of [...cuts, c.n]) { if (i - 2 - from >= 3) segs.push({ v: c.m.subarray(from, i - 1), x: c.x && c.x.map((a) => a.subarray(from, i - 1)), step: c.step }); if (i < c.n) { jumps.push({ m: c.m[i], x: c.x && c.x.map((a) => a[i]) }); from = i + 2; } }
   }
   if (segs.length < 4 || !jumps.length) return null;
-  const target = 150 + Math.floor(rand() * 250), scale = Math.exp((rand() - 0.5) * 1.2), step = segs[Math.floor(rand() * segs.length)].step, v = [], y = [], xs = XTRA ? XN.map(() => []) : null;
+  const target = 150 + Math.floor(rand() * 250), scale = Math.exp((rand() - 0.5) * 1.2), step = segs[Math.floor(rand() * segs.length)].step, v = [], y = [], xs = XN.length && !PAIRED ? XN.map(() => []) : null;
   while (v.length < target) {
     const s = segs[Math.floor(rand() * segs.length)];
     for (let k = 0; k < s.v.length; k++) { v.push(s.v[k] * scale); y.push(0); if (xs) xs.forEach((a, e) => a.push(s.x[e][k] * scale)); }

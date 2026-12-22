@@ -4,6 +4,7 @@
 //   node tools/make-trainclips.mjs --synthetic                       footage that ffmpeg makes itself (moving colour fields, fractals, cellular patterns): no licence to ask about
 //   node tools/make-trainclips.mjs --from=<folder of free videos>    any videos (mp4, webm, mkv, mov, avi) in that folder, e.g. public domain films; their own cuts are found and kept out of the pieces
 //   --jump=0.7   that share of the joins are jump cuts: a stretch of the same video (0.2 to 12 s) is cut away and the clip goes on after it, the hardest cut for a fly because the pictures either side are alike
+//   --beat=0.6   that share of the made clips is cut to a steady beat (the spacing is the same all through the clip, now and then twice as long)
 //   --advanced   every piece may also play backwards (1 in 5), at half or double speed, and may hold a two-picture flash that is not a cut (the fly must not mark it); no video is written for those
 //   options: --out=made (clips/local/made.json; another name keeps another set, e.g. --out=made-street; train/cutfly.mjs --made-file=<name> reads it) --part=first|second (only that half of every source: train on one half and test on the other, so a test never sees footage it learnt from) --near=0.5 (the share of cuts that go to a place within 3 seconds of the one before in the same source: the same shot a moment later, the hard kind of cut, where the picture hardly changes) --clips=120 (made clips) --maxsec=240 (of each source) --seed=1 --video=<folder> (also writes each made clip as a 30 a second mp4 there, to look at in the clip lab)
 // Every source is read once at 30 a second (ffmpeg `fps=30`: the length stays the same, a picture is dropped or doubled where the source has another rate), as the 24 x 24 pictures the lab sees;
@@ -121,7 +122,8 @@ if (/[\\/]make-trainclips\.mjs$/.test(process.argv[1] || '')) {
   const part = arg('part', null), sources = []; for (const f of files) { let s = readSource(ffmpeg, f, maxsec); if (part) s = halfOf(s, part); console.log(`  ${f.name}: ${s.frames} pictures, ${s.cutsAt.length} cuts of its own`); if (s.frames >= 90) sources.push(s); }
   const gaps = realGaps(), clips = [], vdir = arg('video', null); if (vdir) fs.mkdirSync(vdir, { recursive: true });
   for (let k = 0; k < count; k++) {
-    const p = plan(sources, gaps, rand, 8 + rand() * 12, Number(arg('near', 0)), process.argv.includes('--advanced'), Number(arg('jump', 0))); if (p.cuts.length < 3) continue;
+    const g = rand() < Number(arg('beat', 0)) ? (() => { const per = 0.25 + rand() * 1.05; return [per, per, per, per, 2 * per]; })() : gaps;      // --beat=0.6: that share of the made clips is cut on a steady beat (one spacing 0.25 to 1.3 s, now and then a double), as edits on the music are
+    const p = plan(sources, g, rand, 8 + rand() * 12, Number(arg('near', 0)), process.argv.includes('--advanced'), Number(arg('jump', 0))); if (p.cuts.length < 3) continue;
     clips.push({ step: 1000 / FPS, motion: motionOf(sources, p), cuts: p.cuts, ...(process.argv.includes('--eyes') ? { eye: Buffer.from(eyesOf(bufOf(sources, p), p.frames)).toString('base64') } : {}) });      // --eyes: also the 6 x 6 colour pictures (tools/eyefeat.mjs) for train/cuteyes.mjs
     if (vdir && !process.argv.includes('--advanced')) writeVideo(ffmpeg, files, p, path.join(vdir, `made-${String(k).padStart(3, '0')}.mp4`));
   }
