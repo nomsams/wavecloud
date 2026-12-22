@@ -11,7 +11,7 @@ export async function pseudonymize(db) {
   const clips = {}; for (const [id, c] of pairs) clips[id] = { ...c, file: id };
   return { version: db.version, clips };
 }
-export const leanOf = (db) => { const lean = { version: db.version, clips: {} }; for (const [f, c] of Object.entries(db.clips)) { const p = { ...c.picture }; delete p.times; delete p.motion; delete p.impact; lean.clips[f] = { ...c, picture: p, sound: { ...c.sound, beats: undefined } }; } return lean; };
+export const leanOf = (db) => { const lean = { version: db.version, clips: {} }; for (const [f, c] of Object.entries(db.clips)) { const p = { ...c.picture }; delete p.times; delete p.motion; delete p.impact; delete p.bright; lean.clips[f] = { ...c, picture: p, sound: { ...c.sound, beats: undefined } }; } return lean; };
 export function editsOf(db) {
   const edits = { version: 1, note: 'Set by hand in tools/clip-lab.html (clips by id, see js/clipid.js). Import it in the lab to put it back.', clips: {} };
   for (const [f, c] of Object.entries(db.clips)) {

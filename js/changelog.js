@@ -2,6 +2,13 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.58.0', date: '2026-12-22', title: 'Clip lab: a black fly for fades through black',
+    items: [
+      'A second fly (fly/black.json) looks at how dark the pictures get and marks every fade to black and back at its darkest picture. In the clip lab it is added to the cut fly (a mark of either one counts) and can be switched off for a clip where the black is an effect and not a cut.',
+      'A scan now records the brightness of every picture; older clips get it from tools/backfill-bright.mjs.',
+    ],
+  },
+  {
     v: '3.57.0', date: '2026-12-20', title: 'Dancer: legs of the C-walk and shy wiggle, small pumps, finger snaps',
     items: [
       'C-walk: the toes-in step no longer crosses the shins like an X, and a foot stepped behind the other leg is drawn behind it.',
