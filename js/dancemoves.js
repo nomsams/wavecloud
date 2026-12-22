@@ -40,7 +40,7 @@ const wrap = (v, m) => ((v % m) + m) % m;
 const ease = (u) => { const v = Math.max(0, Math.min(1, u)); return v * v * (3 - 2 * v); };
 export const mix = (a, b, u) => { const o = {}; for (const k in a) o[k] = a[k] + (b[k] - a[k]) * u; return o; };
 /** the same pose, left and right swapped */
-const mirror = (p) => ({ ...p, hx: -p.hx, lean: -p.lean, tilt: -p.tilt, flx: -p.frx, fly: p.fry, frx: -p.flx, fry: p.fly, alx: -p.arx, aly: p.ary, arx: -p.alx, ary: p.aly, kl: -p.kr, kr: -p.kl, ul: -p.ur, ur: -p.ul, tl: p.tr, tr: p.tl,
+export const mirror = (p) => ({ ...p, hx: -p.hx, lean: -p.lean, tilt: -p.tilt, roll: -p.roll, hair: -p.hair, flx: -p.frx, fly: p.fry, frx: -p.flx, fry: p.fly, alx: -p.arx, aly: p.ary, arx: -p.alx, ary: p.aly, kl: -p.kr, kr: -p.kl, ul: -p.ur, ur: -p.ul, tl: p.tr, tr: p.tl,
   face: -p.face, dx: -p.dx, el: p.er, er: p.el, ol: p.or, or: p.ol, zl: p.zr, zr: p.zl, bl: p.br, br: p.bl, sl: p.sr, sr: p.sl, ptl: -p.ptr, ptr: -p.ptl, cl: p.cr, cr: p.cl });
 /** held poses, one every `len` beats: the body snaps into each so that it arrives exactly on its time */
 const keys = (frames, len, b, snap = 0.65) => { const t = b / len, i = Math.floor(t); return mix(frames[wrap(i, frames.length)], frames[wrap(i + 1, frames.length)], ease((frac(t) - (1 - snap)) / snap)); };

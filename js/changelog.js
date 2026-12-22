@@ -2,6 +2,14 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.60.1', date: '2026-12-22', title: 'Dances: smoother knees, feet on the floor, hands on the hips',
+    items: [
+      'Checked every frame of the four traced dances on both looks and fixed what popped: the knees of Shoulder flicks no longer flip their bend between pictures (the knee side is continuous: outwards at rest, inwards only when the trace says so), the lowest foot of a traced dance stands on the floor instead of a few pixels above it, and a foot\'s sideways travel is not scaled up with the hips any more (it made the legs overstretch and lift off).',
+      'Hip sway: the hands rest on the hips with the elbows out (tools/trace-skeleton.mjs --hands-out moves hands that rest on a wide hip of the clip\'s figure onto the narrower character\'s hip; before they met at the belly).',
+      'A mirrored pose also mirrors the hip roll and the hair swing. tools/test-skeleton.mjs now also checks, for every shipped trace on both looks, that no knee or elbow jumps by more than 8 units in a sixtieth of a beat and that the lowest foot is on the floor (2669 checks).',
+    ],
+  },
+  {
     v: '3.60.0', date: '2026-12-22', title: 'Dances: a skeleton trace with legs, hip roll, head turn and optional skirt, hair and prop data',
     items: [
       'The dances traced off the clips now come with a skeleton: a pose model (MediaPipe Pose Landmarker, run once on this computer, the model and the clips never go in the repo) found the shoulders, elbows, hands, hips, knees, ankles and ears in every picture, and tools/trace-skeleton.mjs fits each channel (hips, lean, hip roll, head tilt and turn, both arms, both feet) with the repeats of the clip and writes it as torso lengths and degrees, nothing in pixels.',

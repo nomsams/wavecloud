@@ -26,7 +26,7 @@ export function compile(trace) {
   const fxNames = Object.keys(trace.fx || {}), n = trace.keys.length;
   const fxAt = (name, i) => { const f = trace.fx[name]; return Array.isArray(f) ? f[i % f.length] : f; };
   const rows = trace.keys.map((k, i) => [...FIELDS.map((f) => k[f] || 0), ...k.la, ...k.ra, k.k || 0, ...(k.ll || [0, 0, 0]), ...(k.rl || [0, 0, 0]), ...fxNames.map((f) => fxAt(f, i))]);
-  return { ...trace, rows, n, fxNames, legs: trace.keys.some((k) => k.ll || k.rl), times: trace.keys.map((k) => k.t) };
+  return { ...trace, rows, n, fxNames, legs: trace.keys.some((k) => k.ll || k.rl), knees: trace.keys.some((k) => k.k), times: trace.keys.map((k) => k.t) };
 }
 
 /** the pose of a compiled trace at beat position b; `rest` is the standing pose that everything not in the trace is taken from, `body` the proportions to play it on */
@@ -55,10 +55,11 @@ export function rowPose(v, c, rest, body) {
     const len = body ? body.thigh + body.shin : REF.leg, spread = body ? body.footSpread || 1 : 1;
     [['l', 'fl', L0], ['r', 'fr', L0 + LEG]].forEach(([s, f, at]) => {
       const [fx, up, kn] = v.slice(at, at + LEG);
-      p[f + 'x'] = rest[f + 'x'] + (fx * len * g) / spread; p[f + 'y'] = rest[f + 'y'] - Math.max(0, up) * len;
-      if (Math.abs(kn) > 0.15) p['k' + s] = (s === 'l' ? -1 : 1) * Math.sign(kn);
+      p[f + 'x'] = rest[f + 'x'] + (fx * len) / spread; p[f + 'y'] = rest[f + 'y'] - Math.max(0, up) * len;
+      p['k' + s] = rest['k' + s] * (kn >= 0 ? 1 : Math.max(-1, 1 + kn / 0.075));   // outwards at 0, inwards from -0.15: no jump between, the leg passes through straight
     });
-  } else p.kl = p.kr = knee || 1;                                    // which way both knees bend, with the hip that is thrown
+  } else if (c.knees) p.kl = p.kr = knee || 1;                        // which way both knees bend, with the hip that is thrown
+  // (a trace with neither legs nor knees leaves the legs of the rest pose)
   c.fxNames.forEach((name, i) => { p[name] = v[L0 + 2 * LEG + i]; });
   return p;
 }

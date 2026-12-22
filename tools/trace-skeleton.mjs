@@ -2,6 +2,8 @@
 //   node tools/trace-skeleton.mjs <joints.json> --name hipsway --title "..." --fps 10 --cycle 4 --wave 2.22:4 [--wave 6.9:1] [--out file]
 //     --wave seconds:h   a repeat found in the clip (its length in seconds) that goes round h times in one cycle of the dance's beats; the
 //                        channels are fitted with it and its harmonics (--harm 2 by default), so a clip that is not a clean loop still gives a loop
+//     --hands-out 0.1    move both hands outwards by this much (torso lengths) before the arms are worked out: a hand that rests on a wide hip
+//                        of the figure in the clip lands on the body of a narrower character, so on it, not in front of its belly
 //     --amp x=0.06,tilt=12   set the largest swing of a channel (torso lengths or degrees): a pose model puts the hips inside the dress, where
 //                        they move far less than the figure's outline, so the shape of the channel is the model's and its size can be the one
 //                        measured on the outline (node tools/trace-sway.mjs ... --spectrum)
@@ -19,7 +21,7 @@
 //                positive, 180 straight up), how far it is of what the arm can stretch (0..1), which side the elbow bends to (+1 outwards),
 //                and how much the hand rests on the ear / on the top of the head (0..1: it stays there on a head of other proportions)
 //   ll rl        a leg [x, up, knee]: the foot's place from the middle of the stance and how far it is off the floor, in leg lengths, and
-//                which way the knee goes (+1 outwards, -1 inwards)
+//                which way the knee goes (+1 outwards, -1 inwards; 0 is the rest pose's)
 // `rig` keeps the proportions of the traced figure in torso lengths (the traced figure is only a reference: a body that plays the
 // trace uses its own bone lengths), `fx` is for the data that is not the skeleton (see js/movefmt.js): `skirt` and `hair` kicks and the props.
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -137,7 +139,7 @@ export function buildTrace(input, opts) {
     const c = Object.fromEntries(ARM_CH.map((k) => [k, get(s + k)])), full = (rig.upper || 0.5) + (rig.fore || 0.45);
     if (ARM_CH.some((k) => !c[k])) return [0, 0.5, side, 0, 0];
     const ph = i / n, ear = get(s + 'ear'), crown = get(s + 'crown');
-    return armOf([c.ex.at(ph), c.ey.at(ph)], [c.wx.at(ph), c.wy.at(ph)], side, full, ear ? ear.at(ph) : 0, crown ? crown.at(ph) : 0);
+    return armOf([c.ex.at(ph) + side * (opts.handsOut || 0) * 0.5, c.ey.at(ph)], [c.wx.at(ph) + side * (opts.handsOut || 0), c.wy.at(ph)], side, full, ear ? ear.at(ph) : 0, crown ? crown.at(ph) : 0);
   };
   const keys = [], X = get('x'), Y = get('y');
   const legs = ['l', 'r'].every((s) => LEG_CH.every((k) => get(s + k)));
@@ -146,6 +148,10 @@ export function buildTrace(input, opts) {
     const ph = i / n, at = (k, d = 0) => (get(k) ? get(k).at(ph) : d), key = { t: r3(ph * opts.cycle), x: r3(at('x') - X.mean), y: r3(at('y') - Y.mean), roll: r3(at('roll')), lean: r3(at('lean')), tilt: r3(at('tilt')), turn: r3(at('turn')), sl: r3(at('sl')), sr: r3(-at('sl')), la: arm('l', -1, i), ra: arm('r', 1, i) };
     if (legs) for (const [s, f] of [['l', 'll'], ['r', 'rl']]) key[f] = [r3(at(s + 'fx') - fx0), r3(at(s + 'up')), r3(at(s + 'kn'))];
     keys.push(key);
+  }
+  if (legs) {                                                                                       // the lowest foot of the dance is on the floor
+    const low = Math.min(...keys.flatMap((k) => [k.ll[1], k.rl[1]]));
+    for (const k of keys) { k.ll[1] = r3(k.ll[1] - low); k.rl[1] = r3(k.rl[1] - low); }
   }
   for (const [ch, peak] of Object.entries(opts.amp || {})) {
     const mean = keys.reduce((a, k) => a + k[ch], 0) / keys.length, big = Math.max(...keys.map((k) => Math.abs(k[ch] - mean)));
@@ -163,7 +169,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const a = process.argv.slice(2), flag = (k, d) => { const i = a.indexOf('--' + k); return i < 0 ? d : a[i + 1]; };
   const waves = a.flatMap((x, i) => (x === '--wave' ? [a[i + 1]] : [])).map((s) => { const [p, h] = s.split(':'); return { period: Number(p), h: Number(h) }; });
   const input = JSON.parse(readFileSync(a[0], 'utf8'));
-  const trace = buildTrace(input, { name: flag('name', 'dance'), title: flag('title', 'Dance'), fps: Number(flag('fps', 10)), cycle: Number(flag('cycle', 4)), waves, harm: Number(flag('harm', 2)), gain: Number(flag('gain', 1)), amp: Object.fromEntries((flag('amp', '') || '').split(',').filter(Boolean).map((p) => p.split('=')).map(([k, v]) => [k, Number(v)])), samples: flag('samples', null) ? Number(flag('samples')) : null });
+  const trace = buildTrace(input, { name: flag('name', 'dance'), title: flag('title', 'Dance'), fps: Number(flag('fps', 10)), cycle: Number(flag('cycle', 4)), waves, harm: Number(flag('harm', 2)), gain: Number(flag('gain', 1)), handsOut: Number(flag('hands-out', 0)), amp: Object.fromEntries((flag('amp', '') || '').split(',').filter(Boolean).map((p) => p.split('=')).map(([k, v]) => [k, Number(v)])), samples: flag('samples', null) ? Number(flag('samples')) : null });
   console.error('rig', JSON.stringify(trace.rig), 'legs', trace.legs, '\nfit residual (torso lengths or degrees):', JSON.stringify(trace.fitted));
   const out = flag('out', null); if (out) writeFileSync(out, JSON.stringify(trace)); else console.log(JSON.stringify(trace));
 }

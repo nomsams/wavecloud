@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { armOf, buildTrace, fit, fromMediaPipe, measure } from './trace-skeleton.mjs';
 import { compile, playTrace, moveOf, REF } from '../js/movefmt.js';
 import { TRACES } from '../js/movedata.js';
-import { idlePose, MOVES } from '../js/dancemoves.js';
+import { idlePose, MOVES, mirror } from '../js/dancemoves.js';
 import { skeleton } from '../js/dancerig.js';
 import { CHAN } from '../js/dancechan.js';
 import { CLASSIC } from '../js/dancefig.js';
@@ -112,6 +112,20 @@ const bodies = { chan: CHAN.body, classic: CLASSIC.body,
   near(pose.roll, 5 * DEG, 1e-9, 'roll is played in degrees'); near(pose.face, -0.5, 1e-9, 'and the head turns');
 }
 
+// ---- a mirrored pose swaps the sides: the hip roll and the hair swing turn round too, the skirt's kick does not
+{
+  const p = { ...rest, roll: 0.1, hair: 0.2, skirt: 3, hx: 5 }, m = mirror(p);
+  near(m.roll, -0.1, 1e-12, 'the hip roll'); near(m.hair, -0.2, 1e-12, 'the hair swing'); near(m.skirt, 3, 1e-12, 'a kick in the skirt is the same on both sides'); near(m.hx, -5, 1e-12, 'and the hips');
+}
+
+// ---- hands that rest on a wide hip land on the hip of this body (--hands-out moves them out)
+{
+  const mk = (out) => buildTrace({ fps, frames }, { name: 's', title: 'x', cycle: 2, waves: [{ period: 1.0, h: 2 }], harm: 2, samples: 16, handsOut: out });
+  const a = mk(0), b = mk(0.15);
+  assert.ok(a.keys.every((k, i) => b.keys[i].la[0] > k.la[0] - 0.01), 'the left hand (outwards is positive) moves out'); ok++;
+  assert.ok(b.keys[0].la[0] > a.keys[0].la[0] + 3, 'by a few degrees at least'); ok++;
+}
+
 // ---- the optional channels: skirt and hair kicks, props
 {
   const keys = [0, 1, 2, 3].map((i) => ({ t: i / 2, x: 0, y: 0, lean: 0, tilt: 0, sl: 0, sr: 0, la: [0, 1, 1, 0, 0], ra: [0, 1, 1, 0, 0], k: 0 }));
@@ -141,6 +155,18 @@ for (const [name, t] of Object.entries(TRACES)) {
   ok++;
   const first = playTrace(c, 0, { ...rest }), again = playTrace(c, t.cycle, { ...rest });
   for (const f of ['hx', 'hy', 'lean', 'alx', 'aly', 'arx', 'ary', 'flx', 'frx']) near(first[f], again[f], 1e-9, name + ': a loop closes (' + f + ')');
+}
+
+// ---- nothing pops: a knee never jumps between pictures (60 a beat), and the lowest foot of a dance is on the floor
+for (const [name, t] of Object.entries(TRACES)) for (const body of [CHAN.body, CLASSIC.body]) {
+  const c = compile(t); let prev = null, low = Infinity;
+  for (let i = 0; i <= 120 * t.cycle; i++) {
+    const rig = skeleton(playTrace(c, i / 60, { ...rest }, body), body), pts = [rig.legs[0].knee, rig.legs[1].knee, rig.arms[0].elbow, rig.arms[1].elbow];
+    if (prev) pts.forEach((p, k) => assert.ok(Math.hypot(p.x - prev[k].x, p.y - prev[k].y) < 8, name + ': a knee or an elbow jumped ' + Math.hypot(p.x - prev[k].x, p.y - prev[k].y).toFixed(1) + ' at beat ' + (i / 60).toFixed(2)));
+    prev = pts; low = Math.min(low, rig.legs[0].foot.y, rig.legs[1].foot.y);
+    ok++;
+  }
+  if (c.legs) near(Math.max(...[0, 1].map(() => 0), -low), body.ankle, 2.5, name + ': the lowest foot stands on the floor (it is ' + (-low - body.ankle).toFixed(1) + ' off)');
 }
 
 // ---- they are dances of the app
