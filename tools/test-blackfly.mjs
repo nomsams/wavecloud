@@ -23,4 +23,9 @@ await test('it marks a steady beat of them, and nothing in a plain, a slowly dim
   assert.equal(marks(flat(300).map((v, i) => v * (1 - 0.65 * Math.sin(Math.PI * Math.min(1, Math.max(0, (i - 100) / 60)))))).length, 0);
   assert.equal(marks(flat(300).map((v, i) => (i >= 150 && i < 154 ? v * 1.6 : v))).length, 0);
 });
+await test('it marks the fade-in at the start of a clip and the fade-out at its end, where the picture is about 60 % there, and not a clip that simply starts dark and stays dark', () => {
+  const start = flat(200).map((v, i) => (i < 20 ? 0 : i < 28 ? v * (i - 20) / 8 : v)), m = marks(start); assert.ok(m.some((i) => i >= 24 && i <= 28), 'start: ' + m);
+  const end = flat(200).map((v, i) => (i >= 180 ? 0 : i >= 172 ? v * (180 - i) / 8 : v)), e = marks(end); assert.ok(e.some((i) => i >= 175 && i <= 179), 'end: ' + e);
+  assert.equal(marks(flat(200, 6)).length, 0);
+});
 console.log(`${ran} checks passed`);

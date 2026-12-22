@@ -29,20 +29,24 @@ function made(rand, k) {
   const c = back[Math.floor(rand() * back.length)], len = Math.min(c.b.length, 200 + Math.floor(rand() * 300)), from = Math.floor(rand() * (c.b.length - len + 1)), scale = 0.6 + rand() * 0.7;
   const b0 = Float64Array.from(c.b.subarray(from, from + len), (x) => x * scale), g = new Float64Array(len).fill(1), y = new Uint8Array(len), ms = (t) => Math.max(1, Math.round(t / c.step));
   const spots = [], free = (i, gap) => spots.every((s) => Math.abs(s - i) > gap);
+  // the edges of a clip: it starts in black and fades in, or fades out into black at its end (the label sits where the picture is about 60 % there, as in c81020: next to the picture, not in the black)
+  let lo = 0, hi = len;
+  if (rand() < 0.3) { const hold = Math.floor(rand() * ms(2000)), up = ms(80 + rand() * 320); for (let j = 0; j < hold + up && j < len; j++) g[j] = j < hold ? 0 : (j - hold) / up; let k = hold; while (k < len && g[k] < 0.6) k++; if (k + 1 < len) y[k + 1] = 1; lo = hold + up + ms(150); }
+  if (rand() < 0.3) { const hold = Math.floor(rand() * ms(2000)), down = ms(80 + rand() * 320); for (let j = 0; j < hold + down && j < len; j++) g[len - 1 - j] = Math.min(g[len - 1 - j], j < hold ? 0 : (j - hold) / down); let k = len - 1 - hold - down; while (k < len && g[k] >= 0.6) k++; if (k < len) y[k] = 1; hi = len - hold - down - ms(150); }
   const beat = rand() < 0.3 ? ms(450 + rand() * 700) : 0, count = beat ? Math.floor(len / beat) - 1 : Math.floor(rand() * 8);
   let at = ms(300) + Math.floor(rand() * ms(600));
   for (let q = 0; q < count; q++) {
     const down = ms(60 + rand() * 260), hold = rand() < 0.5 ? 0 : Math.floor(rand() * ms(160)), up = ms(60 + rand() * 260), i = beat ? at + Math.round((rand() - 0.5) * 2) : ms(250) + Math.floor(rand() * Math.max(1, len - ms(500)));
-    if (i - down < 1 || i + hold + up >= len - 1 || !free(i, down + up + hold + 3)) { if (beat) at += beat; continue; }
+    if (i - down < Math.max(1, lo) || i + hold + up >= Math.min(len - 1, hi) || !free(i, down + up + hold + 3)) { if (beat) at += beat; continue; }
     const depth = rand() < 0.8 ? 0 : 0.05 + rand() * 0.15, ease = rand() < 0.5;      // not always fully black
     for (let j = -down; j <= hold + up; j++) { const t = j < 0 ? -j / down : j > hold ? (j - hold) / up : 0, s = ease ? t * t * (3 - 2 * t) : t, v = depth + (1 - depth) * s; if (i + j >= 0 && i + j < len) g[i + j] = Math.min(g[i + j], v); }
     y[i + Math.floor(hold / 2)] = 1; spots.push(i); if (beat) at += beat;
   }
-  for (let q = Math.floor(rand() * 4); q > 0; q--) {                                  // look-alikes: nothing to mark
+  for (let q = Math.floor(rand() * 6); q > 0; q--) {                                  // look-alikes: nothing to mark
     const i = Math.floor(rand() * len), kind = Math.floor(rand() * 3);
     if (!free(i, 40)) continue;
     if (kind === 0) for (let j = 0; j < ms(120); j++) if (i + j < len) b0[i + j] = Math.min(255, b0[i + j] * 1.6);                           // a flash of light
-    else if (kind === 1) { const l = ms(1200 + rand() * 1500), lo = 0.3 + rand() * 0.3; for (let j = 0; j < l && i + j < len; j++) g[i + j] = Math.min(g[i + j], 1 - (1 - lo) * Math.sin(Math.PI * j / l)); }   // a slow dimming
+    else if (kind === 1) { const l = ms(600 + rand() * 2200), lo = 0.2 + rand() * 0.45; for (let j = 0; j < l && i + j < len; j++) g[i + j] = Math.min(g[i + j], 1 - (1 - lo) * Math.sin(Math.PI * j / l)); }   // a slow dimming
     else { const l = ms(1500 + rand() * 2000); for (let j = 0; j < l && i + j < len; j++) g[i + j] = Math.min(g[i + j], 0.03); }                                                                                    // a long dark stretch
   }
   const b = Float64Array.from(b0, (x, i) => Math.max(0, Math.min(255, x * g[i] + (rand() - 0.5) * 3)));
