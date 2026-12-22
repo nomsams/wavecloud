@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// A list of the places where the cut fly and your labels disagree, to go through in tools/label-review.html (the fly's marks where you have no label; your labels where the fly
+// The clips with the labels and the fly's marks on one timeline (node tools/label-review.mjs makes it for tools/label-review.html), and a list of the places where the cut fly and your labels disagree, to go through in tools/label-review.html (the fly's marks where you have no label; your labels where the fly
 // found nothing), per clip, the clips with most disagreements first. Reads the curves node train/cutswarm.mjs --mode=div --fold=k wrote (clips/local/swarm-div-a-k.json: every clip as the
 // swarm saw it when it was left out of its training). Writes clips/local/label-review.json (real file names: stays on this computer, not in git).
 //   node tools/label-review.mjs
@@ -29,7 +29,9 @@ for (let k = 0; k < 5; k++) {
       items.push({ kind: 'missed', t: +(l * r.step / 1000).toFixed(3), cutT: best.t, hand: !!best.hand, jump: ratio(l) });
     }
     items.sort((a, b) => a.t - b.t);
-    if (items.length) out.push({ id: c.id, file: fileOf[c.id], fms: +r.step.toFixed(3), secs: +(r.m.length * r.step / 1000).toFixed(1), labels: c.y.length, extra: items.filter((i) => i.kind === 'extra').length, missed: items.filter((i) => i.kind === 'missed').length, items });
+    const near1 = (xs, i) => xs.some((x) => Math.abs(x - i) <= 1), lab = [];                                                                // for the timeline: every label and every mark, with whether the other side has one there
+    for (const l of c.y) { let best = null; for (const q of cuts) if (!best || Math.abs(q.t - l * r.step) < Math.abs(best.t - l * r.step)) best = q; lab.push({ t: +(best.t / 1000).toFixed(3), cutT: best.t, hand: !!best.hand, ok: near1(found, l) }); }
+    out.push({ timeline: { labels: lab, fly: found.map((d) => ({ t: +(d * r.step / 1000).toFixed(3), ok: near1(c.y, d) })), jump: Array.from(m, (_, i) => ratio(i)) }, id: c.id, file: fileOf[c.id], fms: +r.step.toFixed(3), secs: +(r.m.length * r.step / 1000).toFixed(1), labels: c.y.length, extra: items.filter((i) => i.kind === 'extra').length, missed: items.filter((i) => i.kind === 'missed').length, items });
   }
 }
 out.sort((a, b) => b.items.length - a.items.length);
