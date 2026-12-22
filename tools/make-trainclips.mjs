@@ -4,6 +4,7 @@
 //   node tools/make-trainclips.mjs --synthetic                       footage that ffmpeg makes itself (moving colour fields, fractals, cellular patterns): no licence to ask about
 //   node tools/make-trainclips.mjs --from=<folder of free videos>    any videos (mp4, webm, mkv, mov, avi) in that folder, e.g. public domain films; their own cuts are found and kept out of the pieces
 //   --jump=0.7   that share of the joins are jump cuts: a stretch of the same video (0.2 to 12 s) is cut away and the clip goes on after it, the hardest cut for a fly because the pictures either side are alike
+//   --trans=0.5  that share of the joins is a transition and not a hard cut: a dissolve, a wipe from the left or a dip to white over 4 to 14 pictures (the cut is marked in its middle), as in ordinary edited video
 //   --beat=0.6   that share of the made clips is cut to a steady beat (the spacing is the same all through the clip, now and then twice as long)
 //   --advanced   every piece may also play backwards (1 in 5), at half or double speed, and may hold a two-picture flash that is not a cut (the fly must not mark it); no video is written for those
 //   options: --out=made (clips/local/made.json; another name keeps another set, e.g. --out=made-street; train/cutfly.mjs --made-file=<name> reads it) --part=first|second (only that half of every source: train on one half and test on the other, so a test never sees footage it learnt from) --near=0.5 (the share of cuts that go to a place within 3 seconds of the one before in the same source: the same shot a moment later, the hard kind of cut, where the picture hardly changes) --clips=120 (made clips) --maxsec=240 (of each source) --seed=1 --video=<folder> (also writes each made clip as a 30 a second mp4 there, to look at in the clip lab)
@@ -56,7 +57,7 @@ export function realGaps(file = new URL('../clips/clips.full.json', import.meta.
 }
 
 /** one made clip: [{ source, from, len }] pieces (a piece never has a cut of the source inside it) and the picture numbers where a new piece starts */
-export function plan(sources, gaps, rand, seconds, near = 0, adv = false, jump = 0) {
+export function plan(sources, gaps, rand, seconds, near = 0, adv = false, jump = 0, trans = 0) {
   const pieces = []; let n = 0, prev = -1;
   const fits = (s, a, len) => a >= 0 && a + len <= s.frames && !s.cutsAt.some((c) => c > a - 1 && c < a + len + 1);
   while (n < seconds * FPS) {
@@ -76,17 +77,34 @@ export function plan(sources, gaps, rand, seconds, near = 0, adv = false, jump =
       if (prev >= 0 && si === prev && rand() < near) { const end = pieces.at(-1).from + pieces.at(-1).span; a = end + Math.round((rand() < 0.5 ? -1 : 1) * (6 + rand() * 84)); }   // a moment later (or earlier) in the same shot
       if (jumped) { if (!fits(s, a, span)) continue; }
       else if (!fits(s, a, span) || (si === prev && pieces.length && Math.abs(a - pieces.at(-1).from - pieces.at(-1).span) < 2 * FPS && si === prev && a < pieces.at(-1).from + pieces.at(-1).span + 1 && a + span > pieces.at(-1).from - 1)) continue;   // not the same stretch again
-      pieces.push({ source: si, from: a, len, span, speed, rev, flash }); n += len; prev = si; done = true;
+      const tr = trans && pieces.length && len >= 9 && rand() < trans ? { kind: ['dissolve', 'dissolve', 'slide', 'white'][Math.floor(rand() * 4)], k: 4 + Math.floor(rand() * Math.min(11, len - 7)) } : null;
+      pieces.push({ source: si, from: a, len, span, speed, rev, flash, tr }); n += len; prev = si; done = true;
     }
     if (!done) break;
   }
-  const cuts = []; let at = 0; for (const p of pieces) { if (at) cuts.push(at); at += p.len; }
+  const cuts = []; let at = 0; for (const p of pieces) { if (at) cuts.push(at + (p.tr ? Math.floor(p.tr.k / 2) : 0)); at += p.len; }      // a transition (a dissolve, a wipe, a dip to white over k pictures) is marked in its middle
   return { pieces, cuts, frames: at };
 }
 
 /** the 24 x 24 pictures of a planned clip and their movement (as the lab measures it) */
 export function bufOf(sources, { pieces }) {
-  return Buffer.concat(pieces.map((p) => {
+  return Buffer.concat(pieces.map((p, pi) => {
+    if (!p.tr) return pieceBuf(sources, p);
+    const out = Buffer.from(pieceBuf(sources, p));      // a copy: the source must stay as it is
+    // a transition: the first k pictures are the old shot (it plays on past its end) mixed with the new one: a dissolve, a wipe from the left, or a dip to white and back
+    const q = pieces[pi - 1], old = sources[q.source].buf, last = q.from + q.span - 1, k = p.tr.k;
+    for (let j = 0; j < k; j++) {
+      const at = Math.min(sources[q.source].frames - 1, last + 1 + j), al = (j + 1) / (k + 1);
+      for (let y = 0; y < 24; y++) for (let x = 0; x < 24; x++) for (let c = 0; c < 3; c++) {
+        const i = j * N + (y * 24 + x) * 3 + c, a = old[at * N + (y * 24 + x) * 3 + c], b = out[i];
+        out[i] = p.tr.kind === 'slide' ? (x < al * 24 ? b : a) : p.tr.kind === 'white' ? (al < 0.5 ? a + (255 - a) * al * 2 : 255 + (b - 255) * (al - 0.5) * 2) : a + (b - a) * al;
+      }
+    }
+    return out;
+  }));
+}
+function pieceBuf(sources, p) {
+  return [p].map(() => {
     const src = sources[p.source].buf;
     if (!p.speed || (p.speed === 1 && !p.rev && p.flash == null) || (p.speed === 1 && !p.rev && p.flash < 0)) return src.subarray(p.from * N, (p.from + p.len) * N);
     const out = Buffer.alloc(p.len * N);
@@ -96,7 +114,7 @@ export function bufOf(sources, { pieces }) {
       if (p.flash >= 0 && (k === p.flash || k === p.flash + 1)) for (let q = 0; q < N; q++) out[k * N + q] = Math.min(255, out[k * N + q] + 70);          // a flash: every picture of it brighter, then back
     }
     return out;
-  }));
+  })[0];
 }
 export function motionOf(sources, plan) {
   const { frames } = plan, buf = bufOf(sources, plan);
@@ -123,7 +141,7 @@ if (/[\\/]make-trainclips\.mjs$/.test(process.argv[1] || '')) {
   const gaps = realGaps(), clips = [], vdir = arg('video', null); if (vdir) fs.mkdirSync(vdir, { recursive: true });
   for (let k = 0; k < count; k++) {
     const g = rand() < Number(arg('beat', 0)) ? (() => { const per = 0.25 + rand() * 1.05; return [per, per, per, per, 2 * per]; })() : gaps;      // --beat=0.6: that share of the made clips is cut on a steady beat (one spacing 0.25 to 1.3 s, now and then a double), as edits on the music are
-    const p = plan(sources, g, rand, 8 + rand() * 12, Number(arg('near', 0)), process.argv.includes('--advanced'), Number(arg('jump', 0))); if (p.cuts.length < 3) continue;
+    const p = plan(sources, g, rand, 8 + rand() * 12, Number(arg('near', 0)), process.argv.includes('--advanced'), Number(arg('jump', 0)), Number(arg('trans', 0))); if (p.cuts.length < 3) continue;
     clips.push({ step: 1000 / FPS, motion: motionOf(sources, p), cuts: p.cuts, ...(process.argv.includes('--eyes') ? { eye: Buffer.from(eyesOf(bufOf(sources, p), p.frames)).toString('base64') } : {}) });      // --eyes: also the 6 x 6 colour pictures (tools/eyefeat.mjs) for train/cuteyes.mjs
     if (vdir && !process.argv.includes('--advanced')) writeVideo(ffmpeg, files, p, path.join(vdir, `made-${String(k).padStart(3, '0')}.mp4`));
   }

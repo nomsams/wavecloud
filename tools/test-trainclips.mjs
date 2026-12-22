@@ -1,6 +1,6 @@
 // node tools/test-trainclips.mjs - tools/make-trainclips.mjs: the plan of a made clip (where the pieces meet is where the cuts are, no piece has a cut of its own source inside) and its movement
 import assert from 'node:assert/strict';
-import { plan, motionOf } from './make-trainclips.mjs';
+import { plan, motionOf, bufOf } from './make-trainclips.mjs';
 import { rng, loadMade } from '../train/cutfly.mjs';
 let ran = 0;
 const test = (name, fn) => { fn(); ran++; console.log('ok  ', name); };
@@ -35,5 +35,14 @@ test('plan with jump cuts: most joins stay in one video and go forward past a cu
   }
   assert.ok(jumps / joins > 0.6, 'jumps ' + jumps + ' of ' + joins);
   assert.ok(back < jumps * 0.35, 'only a few go back: ' + back + ' of ' + jumps);
+});
+test('plan with transitions: marked in their middle, the picture changes over k pictures and not in one, the source stays as it was', () => {
+  const rand = rng(5), keep = sources.map((s) => Buffer.from(s.buf)); let trs = 0;
+  for (let k = 0; k < 20; k++) {
+    const p = plan(sources, [0.6, 1, 1.5], rand, 12, 0, false, 0, 0.6), m = motionOf(sources, p); let at = 0, j = 0;
+    for (const q of p.pieces) { if (at && q.tr) { trs++; assert.equal(p.cuts[j], at + Math.floor(q.tr.k / 2)); assert.ok(Math.max(...m.slice(at, at + q.tr.k)) < 120, 'a smooth change over k pictures, not one jump: ' + m.slice(at, at + q.tr.k)); } if (at) j++; at += q.len; }
+    assert.equal(p.cuts.length, p.pieces.length - 1);
+  }
+  assert.ok(trs > 30, 'transitions made: ' + trs); sources.forEach((s, i) => assert.ok(s.buf.equals(keep[i]), 'the source was changed'));
 });
 console.log(`${ran} checks passed`);

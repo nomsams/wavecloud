@@ -9,6 +9,7 @@
 //                      where the jump peaks. Uses the clips that --paired uses, so the two compare.
 //   --made-file=name   which set: clips/local/<name>.json (default made)
 //   --made=N           also learns from N clips made by tools/make-trainclips.mjs (free footage cut by ffmpeg, every cut known; clips/local/made.json). They are only for learning: the cuts set by hand stay the test.
+//   --no-real          (with --cv) learn from the made clips only, none of the clips you labelled: how far footage with known cuts alone gets on yours
 //   --paired           the same clips as --extra (or --sound) but with the grey movement only (the fair baseline for it)
 //   options: --epochs=120 --A=20 --W=16 --aug=40 (made-up clips per epoch, spliced from the real ones) --seed=1 --lr=0.004
 // Reads clips/clips.full.json (the clips by id: motion of every picture, the cuts you set). No video, no name.
@@ -20,9 +21,13 @@ import { soundAt } from '../tools/audiofeat.mjs';
 
 const arg = (k, d) => { const a = process.argv.find((x) => x.startsWith('--' + k + '=')); return a ? Number(a.split('=')[1]) : d; };
 const flag = (k) => process.argv.includes('--' + k);
-const MADE_FILE = (process.argv.find((x) => x.startsWith('--made-file=')) || '--made-file=made').split('=')[1], MADE = arg('made', 0), NATIVE = flag('native'), XTRA = flag('extra'), SND = flag('sound'), PAIRED = flag('paired'), XN = [...(XTRA ? ['chroma', 'block', 'hist'] : []), ...(SND ? ['low', 'lowmid', 'highmid', 'high', 'rise'] : [])];
+const MADE_FILE = (process.argv.find((x) => x.startsWith('--made-file=')) || '--made-file=made').split('=')[1], MADE = arg('made', 0), NATIVE = flag('native'), XTRA = flag('extra'), SND = flag('sound'), PAIRED = flag('paired'), XN = [...(XTRA ? ['chroma', 'block', 'hist'] : []), ...(SND ? ['low', 'lowmid', 'highmid', 'high', 'rise'] : []), ...(flag('wide') ? ['mean5', 'mean11'] : []), ...(flag('long') ? ['gap3', 'gap6'] : [])];
 const EPOCHS = arg('epochs', 120), A = arg('A', 20), W = arg('W', 16), AUG = arg('aug', 40), SEED = arg('seed', 1), LR = arg('lr', 0.004), POS = arg('pos', 6), DECAY = arg('decay', 1e-4);
 
+/** --wide: the movement averaged over 5 and over 11 pictures (a dissolve or a wipe is a stretch of movement, not one jump): two more series for the fly to look at */
+export const wideOf = (m) => [2, 5].map((r) => Float64Array.from(m, (_, i) => { let s = 0, k = 0; for (let q = Math.max(0, i - r); q <= Math.min(m.length - 1, i + r); q++) { s += m[q]; k++; } return s / k; }));
+/** --long: how much the colour picture (the 6 x 6 colour grids of tools/eyefeat.mjs) differs between 3 and between 6 pictures before and after every picture: a cut or a dissolve shows as a hump of it, ordinary movement much less */
+export const longOf = (E) => { const n = E.length / 108; return [3, 6].map((r) => Float64Array.from({ length: n }, (_, i) => { const a = Math.max(0, i - r) * 108, b = Math.min(n - 1, i + r) * 108; let s = 0; for (let j = 0; j < 108; j++) s += Math.abs(E[a + j] - E[b + j]); return s / 108; })); };
 export function rng(seed) { let s = seed >>> 0 || 1; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
 
 /** the clips with their labels: y[i] = 1 at the picture where a cut is (the peak of the jump within 2 pictures of the time you set) */
@@ -42,6 +47,8 @@ export function loadClips(file = new URL('../clips/clips.full.json', import.meta
     }
     let x = null;
     if (NATIVE && (SND || PAIRED)) { const a = soundfeat()[id]; if (!a) continue; if (SND && !PAIRED) x = soundAt(a, t); }      // --native --sound: what the clip's own sound does at every picture (the clips that have sound; --paired: the same clips without it)
+    if (NATIVE && flag('wide')) x = wideOf(m);
+    if (NATIVE && flag('long')) { const f = new URL(`../clips/local/eye/${id}.bin`, import.meta.url); if (!fs.existsSync(f)) continue; const E = fs.readFileSync(f); if (E.length / 108 !== n) continue; x = [...(x || []), ...longOf(E)]; }
     if (NATIVE) { out.push({ id, step, t, m, x, y, n, tuned: !!((p.cuts || []).some((k) => k.hand) || p.cutX != null) }); continue; }
     if (XTRA || SND || PAIRED) {                                                           // --paired: the same clips as --extra / --sound, without the extra inputs (to compare the two fairly)
       x = [];
@@ -61,12 +68,12 @@ export function loadClips(file = new URL('../clips/clips.full.json', import.meta
 }
 let sf = null; const soundfeat = () => (sf ||= JSON.parse(fs.readFileSync(new URL('../clips/local/audiofeat.json', import.meta.url), 'utf8')));
 /** the made clips (tools/make-trainclips.mjs): picture-exact cuts, the movement of every picture; at most `MADE` of them */
-export function loadMade(count = MADE) {
+export function loadMade(count = MADE, name = MADE_FILE) {
   if (!count) return [];
-  const file = new URL(`../clips/local/${MADE_FILE}.json`, import.meta.url); if (!fs.existsSync(file)) throw new Error(`no clips/local/${MADE_FILE}.json: node tools/make-trainclips.mjs first`);
+  const file = new URL(`../clips/local/${name}.json`, import.meta.url); if (!fs.existsSync(file)) throw new Error(`no clips/local/${name}.json: node tools/make-trainclips.mjs first`);
   return JSON.parse(fs.readFileSync(file, 'utf8')).clips.slice(0, count).map((c, k) => {
     const m = Float64Array.from(c.motion), y = new Uint8Array(m.length); for (const i of c.cuts) y[i] = 1;
-    return { id: 'made-' + k, step: c.step, t: Array.from(m, (_, i) => i * c.step), m, x: null, y, n: m.length, tuned: true };
+    return { id: 'made-' + k, step: c.step, t: Array.from(m, (_, i) => i * c.step), m, x: flag('long') ? [...(flag('wide') ? wideOf(m) : []), ...longOf(Buffer.from(c.eye, 'base64'))] : flag('wide') ? wideOf(m) : null, y, n: m.length, tuned: true };
   });
 }
 let nfs = null; const nativefeat = () => (nfs ||= JSON.parse(fs.readFileSync(new URL('../clips/local/nativefeat.json', import.meta.url), 'utf8')));
@@ -149,20 +156,22 @@ if (/[\\/]cutfly\.mjs$/.test(process.argv[1] || '')) {
   if (flag('cv')) {
     const K = 5, levels = [0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85, 0.92, 0.96], held = [];
     const base = { default: { tp: 0, fp: 0, fn: 0 }, global: { tp: 0, fp: 0, fn: 0 } };
+    const EVAL = (process.argv.find((x) => x.startsWith('--eval-made=')) || '').slice(12).split('+').filter(Boolean), TOLS = [1, 4, 9], evalMade = Object.fromEntries(EVAL.flatMap((n) => TOLS.map((tl) => [n + '@' + tl, { tp: 0, fp: 0, fn: 0 }])));      // --eval-made=a+b: also how the fold's fly does on those made sets (footage and cuts it never saw), the level picked as for the real clips
     const ONLY = arg('fold', 0);                                     // --fold=3: only the third fold (run the five at once, one per core, and add the lines up: tools/cv-merge.mjs)
     for (let k = 0; k < K; k++) {
       if (ONLY && k !== ONLY - 1) continue;
       const tr = clips.filter((_, i) => i % K !== k), te = clips.filter((_, i) => i % K === k);
-      const P = train([...tr, ...loadMade()], rng(SEED * 100 + k), ONLY ? { onEpoch: (e, l) => { if (e % 5 === 0) console.log(`  fold ${k + 1} epoch ${e} loss ${l.toFixed(4)}  ${new Date().toISOString().slice(11, 19)}`); } } : {}), eye = eyeOf(P);
+      const P = train([...(flag('no-real') ? [] : tr), ...loadMade()], rng(SEED * 100 + k), ONLY ? { onEpoch: (e, l) => { if (e % 5 === 0) console.log(`  fold ${k + 1} epoch ${e} loss ${l.toFixed(4)}  ${new Date().toISOString().slice(11, 19)}`); } } : {}), eye = eyeOf(P);
       // the level is chosen on the clips it learnt from, never on the ones it is tested on
       const curves = (set) => set.map((c) => ({ c, p: cutCurve(eye, c.m, c.step, c.x) }));
       const trc = curves(tr); let bl = 0.5, bf = -1;
       for (const L of levels) { const r = trc.reduce((a, { c, p }) => add(a, match(pickPeaks(p, L), idxOf(c.y))), { tp: 0, fp: 0, fn: 0 }); const f = score(r).f; if (f > bf) { bf = f; bl = L; } }
       for (const { c, p } of curves(te)) held.push({ c, p, level: bl });
+      for (const n of EVAL) for (const c of loadMade(1e9, n)) { prepare(c); const found = pickPeaks(cutCurve(eye, c.m, c.step, c.x), bl); for (const tl of TOLS) evalMade[n + '@' + tl] = add(evalMade[n + '@' + tl], match(found, idxOf(c.y), tl)); }      // within 1, 4 and 9 pictures: a dissolve has no exact picture
       for (const c of te) base.default = add(base.default, match(findCuts(c.t, c.m).map((x) => c.t.indexOf(x.t)), idxOf(c.y)));
       console.log(`  fold ${k + 1}/${K}: trained on ${tr.length}, tested on ${te.length}, level ${bl}`);
     }
-    if (ONLY) { const f = (sel) => held.filter(({ c }) => sel(c)).reduce((a, { c, p, level }) => add(a, match(pickPeaks(p, level), idxOf(c.y))), { tp: 0, fp: 0, fn: 0 }); console.log('FOLDRESULT ' + JSON.stringify({ all: f(() => true), tuned: f((c) => c.tuned) })); process.exit(0); }
+    if (ONLY) { const f = (sel) => held.filter(({ c }) => sel(c)).reduce((a, { c, p, level }) => add(a, match(pickPeaks(p, level), idxOf(c.y))), { tp: 0, fp: 0, fn: 0 }); console.log('FOLDRESULT ' + JSON.stringify({ all: f(() => true), tuned: f((c) => c.tuned), made: evalMade })); process.exit(0); }
     // the cut finder with the one threshold that is best over all clips (picked on all of them: kinder to it than to the fly)
     let bestTh = null; for (const th of [8, 10, 12, 14, 16, 18, 22]) { const r = clips.reduce((a, c) => add(a, match(findCuts(c.t, c.m, { threshold: th, iso: 2.5 }).map((x) => c.t.indexOf(x.t)), idxOf(c.y))), { tp: 0, fp: 0, fn: 0 }); if (!bestTh || score(r).f > score(bestTh.r).f) bestTh = { th, r }; }
     base.global = bestTh.r;
