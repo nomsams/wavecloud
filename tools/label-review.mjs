@@ -21,7 +21,7 @@ for (let k = 0; k < 5; k++) {
   const fd = JSON.parse(fs.readFileSync(new URL(`swarm-div-a-${k}.json`, dir), 'utf8')), tr = fd.clips.filter((c) => c.train);
   let bl = 0.5, bf = -1; for (const L of LEVELS) { const f = score(tr.reduce((a, c) => add(a, match(pickPeaks(mix(c, 5), L), c.y)), { tp: 0, fp: 0, fn: 0 })).f; if (f > bf) { bf = f; bl = L; } }
   for (const c of fd.clips.filter((c) => !c.train).map((c0) => ({ ...c0, y: Array.from(byId[c0.id].y, (q, i) => (q ? i : -1)).filter((i) => i >= 0) }))) {      // the labels as they are now (after a review), the curves as the swarm drew them
-    const r = byId[c.id], m = r.m, found = pickPeaks(mix(c, 5), bl), cuts = pub[c.id].picture.cuts, near = (a, b) => [-1, 0, 1].some((d) => a.includes(b + d));
+    const r = byId[c.id], m = r.m, found = pickPeaks(mix(c, 5), bl), cuts = pub[c.id].picture.cuts, TOL = Math.max(2, Math.round(150 / r.step)), near = (a, b) => a.some((x) => Math.abs(x - b) <= TOL);
     const ratio = (i) => +(m[i] / (med(m.slice(Math.max(0, i - 12), i + 13)) + 0.5)).toFixed(1), items = [];
     for (const d of found) if (!near(c.y, d)) items.push({ kind: 'extra', t: +(d * r.step / 1000).toFixed(3), jump: ratio(d) });
     for (const l of c.y) if (!near(found, l)) {
@@ -29,7 +29,7 @@ for (let k = 0; k < 5; k++) {
       items.push({ kind: 'missed', t: +(l * r.step / 1000).toFixed(3), cutT: best.t, hand: !!best.hand, jump: ratio(l) });
     }
     items.sort((a, b) => a.t - b.t);
-    const near1 = (xs, i) => xs.some((x) => Math.abs(x - i) <= 1), lab = [];                                                                // for the timeline: every label and every mark, with whether the other side has one there
+    const near1 = (xs, i) => xs.some((x) => Math.abs(x - i) <= TOL), lab = [];                                                                // for the timeline: every label and every mark, with whether the other side has one there
     for (const l of c.y) { let best = null; for (const q of cuts) if (!best || Math.abs(q.t - l * r.step) < Math.abs(best.t - l * r.step)) best = q; lab.push({ t: +(best.t / 1000).toFixed(3), cutT: best.t, hand: !!best.hand, ok: near1(found, l) }); }
     out.push({ timeline: { labels: lab, fly: found.map((d) => ({ t: +(d * r.step / 1000).toFixed(3), ok: near1(c.y, d) })), jump: Array.from(m, (_, i) => ratio(i)) }, id: c.id, file: fileOf[c.id], fms: +r.step.toFixed(3), secs: +(r.m.length * r.step / 1000).toFixed(1), labels: c.y.length, extra: items.filter((i) => i.kind === 'extra').length, missed: items.filter((i) => i.kind === 'missed').length, items });
   }

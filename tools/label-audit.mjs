@@ -17,13 +17,13 @@ for (let k = 0; k < 5; k++) {
   const fd = JSON.parse(fs.readFileSync(new URL(`swarm-div-a-${k}.json`, dir), 'utf8')), tr = fd.clips.filter((c) => c.train);
   let bl = 0.5, bf = -1; for (const L of LEVELS) { const f = score(tr.reduce((a, c) => add(a, match(pickPeaks(mix(c, 5), L), c.y)), { tp: 0, fp: 0, fn: 0 })).f; if (f > bf) { bf = f; bl = L; } }
   for (const c of fd.clips.filter((c) => !c.train).map((c0) => ({ ...c0, y: Array.from(byId[c0.id].y, (q, i) => (q ? i : -1)).filter((i) => i >= 0) }))) {      // the labels as they are now (after a review), the curves as the swarm drew them
-    const r = byId[c.id], m = r.m, n = m.length, fps = 1000 / r.step, found = pickPeaks(mix(c, 5), bl), res = match(found, c.y), truth = new Set(c.y);
+    const r = byId[c.id], m = r.m, n = m.length, fps = 1000 / r.step, found = pickPeaks(mix(c, 5), bl), TOL = Math.max(2, Math.round(150 / r.step)), res = match(found, c.y, TOL), truth = new Set(c.y);
     const strong = []; for (let i = 1; i < n - 1; i++) if (m[i] >= m[i - 1] && m[i] > m[i + 1] && m[i] / (med(m.slice(Math.max(0, i - 12), i + 13)) + 0.5) > 5) strong.push(i);
     let burst = 0; for (let a = 0; a < strong.length; a++) { let b = a; while (b < strong.length && strong[b] - strong[a] <= fps) b++; burst = Math.max(burst, b - a); }
     const eyeFile = new URL(`eye/${c.id}.bin`, dir), E = fs.existsSync(eyeFile) ? fs.readFileSync(eyeFile) : null; let run = 0, longest = 0;
     if (E) for (let i = 0; i < n; i++) { let s = 0; for (let j = 0; j < 108; j++) s += E[i * 108 + j]; if (s / 108 < 14) { run++; longest = Math.max(longest, run); } else run = 0; }
     rows.push({ id: c.id.slice(0, 6), secs: Math.round(n / fps), labels: c.y.length, tuned: c.tuned ? 'T' : '', strong: strong.length, burst, blackRun: +(longest / fps).toFixed(1), tp: res.tp, fp: res.fp, fn: res.fn,
-      unlabelled: found.filter((d) => ![d - 1, d, d + 1].some((q) => truth.has(q))).map((d) => +(d / fps).toFixed(1)) });
+      unlabelled: found.filter((d) => !c.y.some((q) => Math.abs(q - d) <= TOL)).map((d) => +(d / fps).toFixed(1)) });
   }
 }
 rows.sort((a, b) => b.fp + b.fn - (a.fp + a.fn));
