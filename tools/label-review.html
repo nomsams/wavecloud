@@ -1,0 +1,63 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Label review</title>
+<!-- Go through the places where the cut fly and your labels disagree (node tools/label-review.mjs makes the list). Open it from the lab server
+     (node tools/serve.mjs 8089, then http://localhost:8089/tools/label-review.html); the videos are the ones of your clips folder, played on this computer.
+     For each place the video plays 1.5 s before to 1.5 s after. "The fly marks a cut here, you have no label": y = yes it is a cut (add the label), n = no.
+     "You labelled a cut here, the fly found nothing": y = the label is right, n = take the label away. s = not sure. Keys: y n s, left/right = other place, space = again,
+     , and . = one picture back/forward. What you decide is kept in this browser and "Save" downloads label-verdicts.json; node tools/label-apply.mjs <that file> puts it into the labels. -->
+<style>
+  body { background: #17141d; color: #eee; font: 14px system-ui, sans-serif; margin: 0; padding: 10px; max-width: 980px; margin-inline: auto; }
+  video { width: 100%; max-height: 54vh; background: #000; border-radius: 6px; }
+  button, select { font: inherit; padding: 5px 12px; border-radius: 6px; border: 1px solid #5a5070; background: #2d2738; color: #eee; cursor: pointer; }
+  button.y { background: #2f5e49; border-color: #5fb18a; } button.n { background: #5a2f3a; border-color: #b05a6d; } button.sel { outline: 2px solid #fff; }
+  .bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; } h2 { font-size: 16px; margin: 6px 0; } small { color: #9a93aa; }
+  .row { display: flex; gap: 10px; padding: 3px 6px; border-bottom: 1px solid #2c2736; cursor: pointer; } .row.cur { background: #2a2540; }
+  #list { max-height: 30vh; overflow: auto; border: 1px solid #2c2736; border-radius: 6px; } .v-y { color: #7ee0a0; } .v-n { color: #ff8da1; } .v-s { color: #c9a; }
+</style>
+<h2 id="what">Loading…</h2>
+<video id="v" muted playsinline></video>
+<div class="bar"><button class="y" id="by">y &nbsp;<span id="ty">yes</span></button><button class="n" id="bn">n &nbsp;<span id="tn">no</span></button><button id="bs">s &nbsp;not sure</button>
+  <button id="prev">◀</button><button id="next">▶</button><button id="again">again (space)</button><button id="fb">, picture back</button><button id="ff">. picture forward</button>
+  <label>speed <select id="sp"><option value="1">1×</option><option value="0.5" selected>½×</option><option value="0.25">¼×</option></select></label><button id="save">Save</button><span id="sum"></span></div>
+<small id="hint"></small>
+<div id="list"></div>
+<script type="module">
+const $ = (id) => document.getElementById(id), v = $('v'), KEY = 'label-review-verdicts';
+let data, items = [], cur = 0, verdicts = JSON.parse(localStorage.getItem(KEY) || '{}'), t0 = 0, t1 = 0, shown = '';
+const keyOf = (it) => it.id + ':' + it.kind + ':' + it.t;
+const say = { extra: ['The fly marks a cut here, you have no label.', 'yes, it is a cut (add the label)', 'no, not a cut'], missed: ['You labelled a cut here, the fly found nothing.', 'the label is right', 'take the label away'] };
+const res = await fetch('../clips/local/label-review.json', { cache: 'no-cache' }).catch(() => null);
+if (!res || !res.ok) { $('what').textContent = 'No list yet: run node tools/label-review.mjs first.'; throw new Error('no list'); }
+data = await res.json();
+for (const c of data.clips) for (const it of c.items) items.push({ ...it, id: c.id, file: c.file, fms: c.fms, labels: c.labels });
+function show(play = true) {
+  const it = items[cur]; if (!it) return;
+  $('what').textContent = `${cur + 1} / ${items.length}  ·  clip ${it.id.slice(0, 6)}  ·  ${it.t.toFixed(2)} s  ·  ${say[it.kind][0]}`;
+  $('ty').textContent = say[it.kind][1]; $('tn').textContent = say[it.kind][2];
+  $('hint').textContent = it.kind === 'extra' ? `The picture jumps ${it.jump}× its usual pace there.` : `The picture jumps ${it.jump}× its usual pace there${it.hand ? ' (a label you set by hand)' : ' (an automatic label)'}.`;
+  if (shown !== it.file) { v.src = '/__clips/file/' + encodeURIComponent(it.file); shown = it.file; }
+  const go = () => { t0 = Math.max(0, it.t - 1.5); t1 = it.t + 1.5; v.currentTime = t0; v.playbackRate = Number($('sp').value); if (play) v.play(); };
+  if (v.readyState > 0) go(); else v.onloadedmetadata = go;
+  list();
+}
+v.ontimeupdate = () => { if (t1 && v.currentTime >= t1) { v.currentTime = t0; } };
+function list() {
+  $('list').replaceChildren(...items.map((it, i) => { const r = document.createElement('div'), d = verdicts[keyOf(it)]; r.className = 'row' + (i === cur ? ' cur' : '');
+    r.innerHTML = `<b>${it.id.slice(0, 6)}</b><span>${it.t.toFixed(2)} s</span><span>${it.kind === 'extra' ? 'fly only' : 'label only'}</span><span class="v-${d || ''}">${d ? { y: 'yes', n: 'no', s: '?' }[d] : ''}</span>`;
+    r.onclick = () => { cur = i; show(); }; return r; }));
+  $('list').children[cur]?.scrollIntoView({ block: 'nearest' });
+  const n = Object.keys(verdicts).length; $('sum').textContent = `${n} of ${items.length} decided`;
+}
+function decide(d) { const it = items[cur]; verdicts[keyOf(it)] = d; localStorage.setItem(KEY, JSON.stringify(verdicts)); if (cur < items.length - 1) cur++; show(); }
+const move = (d) => { cur = (cur + d + items.length) % items.length; show(); };
+$('by').onclick = () => decide('y'); $('bn').onclick = () => decide('n'); $('bs').onclick = () => decide('s'); $('prev').onclick = () => move(-1); $('next').onclick = () => move(1); $('again').onclick = () => show();
+const step = (d) => { v.pause(); t1 = 0; v.currentTime = Math.max(0, v.currentTime + d * (items[cur].fms / 1000)); };
+$('fb').onclick = () => step(-1); $('ff').onclick = () => step(1); $('sp').onchange = () => { v.playbackRate = Number($('sp').value); };
+$('save').onclick = () => { const out = items.filter((it) => verdicts[keyOf(it)]).map((it) => ({ id: it.id, kind: it.kind, t: it.t, cutT: it.cutT, hand: it.hand, verdict: verdicts[keyOf(it)] })), a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify({ version: 1, verdicts: out }, null, 1)], { type: 'application/json' })); a.download = 'label-verdicts.json'; a.click(); };
+addEventListener('keydown', (e) => { if (e.target.tagName === 'SELECT') return; const k = e.key;
+  if (k === 'y' || k === 'n' || k === 's') decide(k); else if (k === 'ArrowRight') move(1); else if (k === 'ArrowLeft') move(-1); else if (k === ' ') { e.preventDefault(); show(); } else if (k === ',') step(-1); else if (k === '.') step(1); });
+show(false);
+</script>
