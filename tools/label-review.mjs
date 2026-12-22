@@ -20,7 +20,7 @@ const out = [];
 for (let k = 0; k < 5; k++) {
   const fd = JSON.parse(fs.readFileSync(new URL(`swarm-div-a-${k}.json`, dir), 'utf8')), tr = fd.clips.filter((c) => c.train);
   let bl = 0.5, bf = -1; for (const L of LEVELS) { const f = score(tr.reduce((a, c) => add(a, match(pickPeaks(mix(c, 5), L), c.y)), { tp: 0, fp: 0, fn: 0 })).f; if (f > bf) { bf = f; bl = L; } }
-  for (const c of fd.clips.filter((c) => !c.train)) {
+  for (const c of fd.clips.filter((c) => !c.train).map((c0) => ({ ...c0, y: Array.from(byId[c0.id].y, (q, i) => (q ? i : -1)).filter((i) => i >= 0) }))) {      // the labels as they are now (after a review), the curves as the swarm drew them
     const r = byId[c.id], m = r.m, found = pickPeaks(mix(c, 5), bl), cuts = pub[c.id].picture.cuts, near = (a, b) => [-1, 0, 1].some((d) => a.includes(b + d));
     const ratio = (i) => +(m[i] / (med(m.slice(Math.max(0, i - 12), i + 13)) + 0.5)).toFixed(1), items = [];
     for (const d of found) if (!near(c.y, d)) items.push({ kind: 'extra', t: +(d * r.step / 1000).toFixed(3), jump: ratio(d) });
