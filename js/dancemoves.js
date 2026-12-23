@@ -301,6 +301,19 @@ export function buildUp(left, length, b, pick, hush = 0) {
 // The slow ones, for melodic parts: two beats to one side, two beats to the other.
 const drift = (b) => Math.tanh(1.5 * Math.sin((Math.PI * b) / 2));
 const breathe = (b) => (Math.cos(Math.PI * b) + 1) / 2;
+/**
+ * Just chilling: both feet flat on the ground, the knees giving a little on every beat, the hips rolling over from side to side and the
+ * hands hanging loose. Eight beats with the hands drifting along with the hips, eight with one and then the other coming up.
+ */
+const chill = (b) => {
+  const s = swing(b, 4), down = hit(b), q = wrap(b, 16), was = q < 8 ? 1 - ease(q) : ease(q - 8);      // was: how far into the second eight
+  const lag = swing(b - 0.5, 4), up = swing(b, 2), lift = (v) => Math.max(0, v) ** 1.5;
+  const hands = (drifting, pumping) => mix({ v: drifting }, { v: pumping }, was).v;
+  return pose({ hx: 9 * s, hy: -103 + 6 * down, lean: -0.05 * s, roll: -0.09 * s, tilt: 0.09 * lag + 0.03 * down, flx: -19, frx: 19,
+    alx: hands(-55 + 15 * lag, -50), aly: hands(63 - 4 * down - 9 * Math.abs(lag), 63 - 4 * down - 36 * lift(up)),
+    arx: hands(55 + 15 * lag, 50), ary: hands(63 - 4 * down - 9 * Math.abs(lag), 63 - 4 * down - 36 * lift(-up)),      // low and wide, so that the arms hang: any nearer it reads as hands on hips
+    sl: 3 * lift(up), sr: 3 * lift(-up), hair: 0.07 * lag, mouth: 0.15, happy: q >= 12 ? 1 : 0 });
+};
 /** both hands on the headphones, eyes closed, the head going over slowly */
 const headsway = (b) => { const s = drift(b); return pose({ hx: 9 * s, hy: -105 + 3 * breathe(b), lean: -0.05 * s, tilt: 0.27 * s, el: 1, er: 1, happy: 1 }); };
 /** one hand on the headphones, the other draws slow circles in the air */
@@ -499,6 +512,7 @@ const BANK = {
   robot,
   sprinkler,
   wavearms: waveArms,
+  chill,
   headsway,
   headone,
   heart,
@@ -582,7 +596,7 @@ const BANK = {
   buildup: (b) => { const round = BUILD_BEATS + HIT_BEATS; return buildUp(BUILD_BEATS - wrap(b, round), BUILD_BEATS, b, DROPS[wrap(Math.floor(b / round), DROPS.length)])[1]; },
 };
 
-export const MOVES = [['zerotwo', 'Zero Two dance (hips and hands behind the head)'], ['mwa', 'Mwa (hands on cheeks, head rocking)'], ['hipsway', 'Hip sway, hands on hips'], ['shoulderflick', 'Shoulder flicks and hip sway'], ['jumpstyle', 'Jumpstyle'], ['hakken', 'Hakken'], ['tstep', 'T-step shuffle'], ['fistsky', 'Hardstyle fists to the sky'], ['glowsticks', 'Glow sticks'], ['bigfish', 'Big fish, little fish, cardboard box'], ['warehouse', 'Warehouse stomp (techno)'], ['caramell', 'Caramell dance (all three)'], ['bunny', 'Bunny ears'], ['clapfling', 'Clap and fling'], ['flail', 'Skip and flail'], ['peek', 'Peek'], ['hips', 'Hands on hips'], ['beanwings', 'Mr. Bean: wings'], ['ombrinho', 'Ombrinho'], ['ombrinho2', 'Ombrinho double'], ['ombroroll', 'Ombrinho roll'], ['ombrolow', 'Ombrinho low'], ['ombrostep', 'Ombrinho slide'], ['buildup', 'Build-up and drop'], ['passinho', 'Passinho (Brazil phonk)'], ['cwalk', 'C-walk'], ['gangnam', 'Gangnam style'], ['hopak', 'Hopak squat kicks'], ['hopakheel', 'Hopak heel taps'], ['hopakjump', 'Hopak split jump'], ['moonwalk', 'Moonwalk'], ['trump', 'Trump dance'], ['runningman', 'Running man'], ['handsup', 'Hands up'], ['pump', 'Fist pump'], ['pump2', 'Fist pump (two hands)'],
+export const MOVES = [['zerotwo', 'Zero Two dance (hips and hands behind the head)'], ['mwa', 'Mwa (hands on cheeks, head rocking)'], ['hipsway', 'Hip sway, hands on hips'], ['shoulderflick', 'Shoulder flicks and hip sway'], ['chill', 'Chill groove, feet planted'], ['jumpstyle', 'Jumpstyle'], ['hakken', 'Hakken'], ['tstep', 'T-step shuffle'], ['fistsky', 'Hardstyle fists to the sky'], ['glowsticks', 'Glow sticks'], ['bigfish', 'Big fish, little fish, cardboard box'], ['warehouse', 'Warehouse stomp (techno)'], ['caramell', 'Caramell dance (all three)'], ['bunny', 'Bunny ears'], ['clapfling', 'Clap and fling'], ['flail', 'Skip and flail'], ['peek', 'Peek'], ['hips', 'Hands on hips'], ['beanwings', 'Mr. Bean: wings'], ['ombrinho', 'Ombrinho'], ['ombrinho2', 'Ombrinho double'], ['ombroroll', 'Ombrinho roll'], ['ombrolow', 'Ombrinho low'], ['ombrostep', 'Ombrinho slide'], ['buildup', 'Build-up and drop'], ['passinho', 'Passinho (Brazil phonk)'], ['cwalk', 'C-walk'], ['gangnam', 'Gangnam style'], ['hopak', 'Hopak squat kicks'], ['hopakheel', 'Hopak heel taps'], ['hopakjump', 'Hopak split jump'], ['moonwalk', 'Moonwalk'], ['trump', 'Trump dance'], ['runningman', 'Running man'], ['handsup', 'Hands up'], ['pump', 'Fist pump'], ['pump2', 'Fist pump (two hands)'],
   ['pumpsmall', 'Fist pump, small'], ['pump2small', 'Two-hand pump, small'], ['point', 'Disco point'], ['bounce', 'Bounce'], ['fan', 'Hand fan'], ['piano', 'Air piano'], ['lean', 'Shoulder lean'], ['snap', 'Finger snaps'], ['step', 'Side step'], ['wave', 'Arm wave'], ['sway', 'Sway'],
   ['headnod', 'Head side to side'], ['headphones', 'Headphone vibe'], ['headsway', 'Headphones, slow sway'], ['headone', 'One ear, slow circles'], ['heart', 'Hands on heart'], ['lighters', 'Arms up, slow sway'], ['float', 'Floating arms'], ['twirl', 'Twirl'], ['jump', 'Jump'], 
   ['twist', 'Twist'], ['stomp', 'Stomp'], ['clapover', 'Clap overhead'], ['robot', 'Robot'], ['sprinkler', 'Sprinkler'], ['wavearms', 'Arms up, rolling wave'], 
@@ -594,7 +608,7 @@ export const MOVES = [['zerotwo', 'Zero Two dance (hips and hands behind the hea
  *   4 energetic: big arms, bounces, stomps 5 all out: jumps, flails, squat kicks
  */
 export const INTENSITY = {
-  headsway: 1, headone: 1, heart: 1, headnod: 1, headphones: 1.5,
+  chill: 2, headsway: 1, headone: 1, heart: 1, headnod: 1, headphones: 1.5,
   lighters: 2, float: 2, sway: 2, peek: 2, hips: 2, lean: 2, wave: 2, wavearms: 2, snap: 2, fan: 2, piano: 2,
   step: 3, point: 3, ombrinho: 3, ombroroll: 3, ombrostep: 3, twist: 3, robot: 3, sprinkler: 3, moonwalk: 3, pumpsmall: 3, pump2small: 3, beanwings: 3,
   bounce: 3.5, bunny: 3.5, clapfling: 3.5, passinho: 3.5, ombrinho2: 4, ombrolow: 4, pump: 4, pump2: 4, handsup: 4, runningman: 4, twirl: 4, stomp: 4, clapover: 4, trump: 4, cwalk: 4, gangnam: 4.5,
@@ -609,12 +623,12 @@ export const POOLS = {
   hard: ['jumpstyle', 'hakken', 'tstep', 'fistsky', 'glowsticks', 'jump', 'flail', 'handsup', 'pump2', 'runningman', 'stomp', 'clapover'],
   high: ['jumpstyle', 'hakken', 'tstep', 'fistsky', 'glowsticks', 'ombrinho', 'ombrinho2', 'ombrolow', 'ombrostep', 'passinho', 'bunny', 'clapfling', 'flail', 'pump', 'pump2', 'runningman', 'point', 'handsup', 'bounce', 'twirl', 'jump', 'stomp', 'clapover', 'twist', 'bunnyhop', 'penguin', 'twinkle', 'zerotwo', 'mwa'],
   highEasy: ['glowsticks', 'bigfish', 'warehouse', 'ombrinho', 'ombroroll', 'ombrolow', 'bunny', 'clapfling', 'flail', 'step', 'bounce', 'point', 'snap', 'lean', 'pump', 'handsup', 'hips', 'twist', 'clapover', 'robot', 'sprinkler', 'stomp', 'bunnyhop', 'penguin', 'twinkle', 'tiptoe', 'zerotwo', 'mwa', 'shoulderflick'],
-  groove: ['warehouse', 'tstep', 'bigfish', 'glowsticks', 'step', 'lean', 'snap', 'bounce', 'hips', 'ombroroll', 'ombrinho', 'peek', 'wave', 'headnod', 'headphones', 'point', 'twist', 'robot', 'sprinkler', 'ombrostep', 'pumpsmall', 'pump2small', 'wavearms', 'bunny', 'catpaw', 'shywiggle', 'tiptoe', 'twinkle', 'penguin', 'hello', 'zerotwo', 'mwa', 'hipsway', 'shoulderflick'],
-  melody: ['headsway', 'headone', 'heart', 'lighters', 'float', 'sway', 'peek', 'wavearms', 'sprinkler', 'hips', 'headnod', 'cheeks', 'catpaw', 'shywiggle', 'tiptoe', 'hello', 'hipsway', 'mwa'],
-  quiet: ['headsway', 'heart', 'float', 'sway', 'cheeks', 'shywiggle', 'hipsway'],
+  groove: ['chill', 'warehouse', 'tstep', 'bigfish', 'glowsticks', 'step', 'lean', 'snap', 'bounce', 'hips', 'ombroroll', 'ombrinho', 'peek', 'wave', 'headnod', 'headphones', 'point', 'twist', 'robot', 'sprinkler', 'ombrostep', 'pumpsmall', 'pump2small', 'wavearms', 'bunny', 'catpaw', 'shywiggle', 'tiptoe', 'twinkle', 'penguin', 'hello', 'zerotwo', 'mwa', 'hipsway', 'shoulderflick'],
+  melody: ['chill', 'headsway', 'headone', 'heart', 'lighters', 'float', 'sway', 'peek', 'wavearms', 'sprinkler', 'hips', 'headnod', 'cheeks', 'catpaw', 'shywiggle', 'tiptoe', 'hello', 'hipsway', 'mwa'],
+  quiet: ['chill', 'headsway', 'heart', 'float', 'sway', 'cheeks', 'shywiggle', 'hipsway'],
 };
 /** the unhurried moves: in a fast song they go at half time */
-export const SLOW = ['headsway', 'headone', 'heart', 'lighters', 'float', 'sway', 'wavearms'];
+export const SLOW = ['chill', 'headsway', 'headone', 'heart', 'lighters', 'float', 'sway', 'wavearms'];
 /** showpieces that wear out quickly: Auto brings in two of these kinds per song, once each (one of a group's moves) */
 export const SPECIALS = [['zerotwo'], ['gangnam'], ['cwalk'], ['moonwalk'], ['trump'], ['hopak', 'hopakheel', 'hopakjump']];
 

@@ -32,4 +32,15 @@ for (const ch of [CHAN, CLASSIC]) for (const name of RAVE) {
   }
   ok++;
 }
+// the chill groove never takes a foot off the ground or moves it, and the knees do bend
+for (const ch of [CHAN, CLASSIC]) {
+  const feet = new Set(), hips = [];
+  for (let b = 0; b < 16; b += 0.05) {
+    const rig = skeleton(poseOf('chill', b, ch.body), ch.body);
+    for (const leg of rig.legs) feet.add(`${leg.side} ${leg.foot.x.toFixed(2)} ${leg.foot.y.toFixed(2)}`);
+    hips.push(rig.hip.y);
+  }
+  assert.equal(feet.size, 2, 'the chill groove keeps both feet planted on ' + ch.name);
+  assert.ok(Math.max(...hips) - Math.min(...hips) > 4, 'the knees bend'); ok++;
+}
 console.log(ok + ' checks passed');

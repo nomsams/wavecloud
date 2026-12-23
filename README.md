@@ -171,8 +171,8 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
   mood, jumps in level, how hard and how often the drums hit). A move is held for 2 to 4 bars. Every move has a level from 1 to 5 (`INTENSITY` in `js/dancemoves.js`) and a phrase takes
   the moves whose level is close to the energy of its bars (`wantedLevel` in `js/dancemood.js`). Drops get ombrinho, passinho, the Caramell
   moves, fist pumps, stomps and other club moves (easier ones in a laid-back song), grooves get steps, snaps, twists and the cute ones
-  (cat paw, penguin, bunny hops), melodic and quiet parts get slow
-  sways with the hands on the headphones; the showpieces (Gangnam style, C-walk, moonwalk, Trump dance, hopak) come
+  (cat paw, penguin, bunny hops), melodic and quiet parts get a chill
+  groove with both feet planted and slow sways with the hands on the headphones; the showpieces (Gangnam style, C-walk, moonwalk, Trump dance, hopak) come
   twice a song at most. A drop at 140 beats a minute or faster gets the rave dances (jumpstyle, hakken, the T-step shuffle, hardstyle fists, glow sticks) with the other hard
   moves (the `hard` pool; `node tools/test-rave.mjs`). She also knows what is coming, because the whole song is read beat by beat: a drop is where bass and level return after
   a break, she builds up for it (hand fan, air piano, then hands rising and swaying, then shaking high with the knees knocking), crouches like a spring if the music goes silent right

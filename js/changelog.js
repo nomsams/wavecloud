@@ -2,6 +2,13 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.62.0', date: '2026-12-23', title: 'Dancer: a chill groove with both feet on the ground',
+    items: [
+      'A new easy move, "Chill groove, feet planted": both feet stay flat where they are, the knees give a little on every beat, the hips roll gently from side to side and the arms hang loose. For eight beats the hands drift with the hips, for the next eight one hand and then the other comes up a little.',
+      'It is danced in the calmer parts of a song (grooves, melodic and quiet parts), and you can pick it from the dance list.',
+    ],
+  },
+  {
     v: '3.61.0', date: '2026-12-23', title: 'Dancer: hardstyle and techno rave dances',
     items: [
       'Seven new moves: Jumpstyle (a hop a beat with the legs thrown out and flicked up), Hakken (hardcore footwork, two steps a beat), the T-step of the Melbourne shuffle (gliding sideways and back), Hardstyle fists to the sky, Glow sticks (a glowing stick in each hand, windmills and then both overhead), Big fish, little fish, cardboard box, and a heavy warehouse stomp for techno.',
