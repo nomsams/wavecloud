@@ -3,6 +3,7 @@
 //   node train/notegrow.mjs in.json out.json --A=128 --W=128 [--seed=1]
 // (The growing is also what a bigger fly needs to be affordable: it starts from what the small one learned instead of from nothing.)
 import fs from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import { rng } from './notegen.mjs';
 import * as snn from './notesnn.mjs';
 
@@ -22,7 +23,7 @@ export function grow(j, A1, W1, seed = 1) {
   const weights = {}; for (const k of Object.keys(P)) weights[k] = { shape: [P[k].length], data: Array.from(P[k]) };
   return { info: { ...old, A: A1, W: W1, grownFrom: `${A0}+${W0}` }, weights };
 }
-if (import.meta.url === `file:///${process.argv[1].replace(/\\/g, '/')}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const arg = (k, d) => { const a = process.argv.find((x) => x.startsWith(`--${k}=`)); return a ? +a.slice(k.length + 3) : d; };
   const [inFile, outFile] = process.argv.slice(2).filter((x) => !x.startsWith('--')), j = JSON.parse(fs.readFileSync(inFile, 'utf8'));
   fs.writeFileSync(outFile, JSON.stringify(grow(j, arg('A', j.info.A * 4), arg('W', j.info.W * 4), arg('seed', 1)), (k, v) => (typeof v === 'number' ? Math.round(v * 1e5) / 1e5 : v)));
