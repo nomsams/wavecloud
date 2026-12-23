@@ -283,6 +283,8 @@ export class Dancer {
     } else d.left = left;
     return this.drop.pick;
   }
+  /** the proportions of the character that dances: the traced moves reach with its own arms and legs */
+  bodyNow() { return (CHARACTERS[this.look] || CHAN).body; }
   figurePose(now) {
     this.beatNow = null;
     if (this.held) return heldPose();
@@ -290,10 +292,10 @@ export class Dancer {
     if (!at) return idlePose(now / 1000);
     this.beatNow = at.b;
     const speed = Prefs.get('dancerSpeed') || 1, b = at.b * speed, pick = Prefs.get('dancerMove');
-    if (pick && pick !== 'auto' && MOVES.some(([v]) => v === pick)) { this.move = pick; return poseOf(pick, b); }
+    if (pick && pick !== 'auto' && MOVES.some(([v]) => v === pick)) { this.move = pick; return poseOf(pick, b, this.bodyNow()); }
     const build = this.buildAt(at), auto = build ? null : this.autoOf(at);
     const calm = SLOW.includes(auto) && at.P < 0.4 ? b / 2 : b;                     // unhurried moves take two of a fast song's beats for one
-    const [name, here] = build ? buildUp(build.left, build.length, at.b, this.landingFor(build), build.hush) : [auto, poseOf(auto, calm)];
+    const [name, here] = build ? buildUp(build.left, build.length, at.b, this.landingFor(build), build.hush) : [auto, poseOf(auto, calm, this.bodyNow())];
     if (name !== this.move) { this.from = this.lastPose; this.move = name; this.since = at.b; }
     const u = (at.b - this.since) / (SLOW.includes(name) ? 1.6 : 0.6);   // slide from where she was into the new move (the hit lands at once)
     this.lastPose = this.from && name !== 'hit' && u >= 0 && u < 1 ? mix(this.from, here, u) : here;

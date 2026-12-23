@@ -2,6 +2,14 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.60.2', date: '2026-12-23', title: 'Dances: the traced moves reach with the dancing character\'s own arms and legs',
+    items: [
+      'The app now gives the body of the character that dances to the traced moves (poseOf(move, b, body), Dancer.bodyNow()): the hand lands where that character\'s own arm reaches and a foot is lifted by a part of its own leg, instead of the hand-made figure\'s proportions for every character. A character with other proportions (longer arms and legs, a smaller head) only has to be added to CHARACTERS.',
+      'tools/dance-lab.html has a Body selector (normal, long arms and legs, short arms and legs, small head; ?body=long) to see the same dance on other proportions, with a hand on the head staying on a smaller head.',
+      'Needs no more than the existing moves: the hand-made moves ignore the body. tools/test-skeleton.mjs checks that the traced moves reach as far of their own arm on a long-limbed body as on the standard one (2710 checks).',
+    ],
+  },
+  {
     v: '3.60.1', date: '2026-12-22', title: 'Dances: smoother knees, feet on the floor, hands on the hips',
     items: [
       'Checked every frame of the four traced dances on both looks and fixed what popped: the knees of Shoulder flicks no longer flip their bend between pictures (the knee side is continuous: outwards at rest, inwards only when the trace says so), the lowest foot of a traced dance stands on the floor instead of a few pixels above it, and a foot\'s sideways travel is not scaled up with the hips any more (it made the legs overstretch and lift off).',

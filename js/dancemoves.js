@@ -2,7 +2,7 @@
 // them into joints, and a character is only a drawing over those joints, so characters can be swapped without touching a move.
 // Units: the floor is y = 0 and y grows downwards, the hips rest at -104, hands are measured from the base of the neck.
 
-import { moveOf } from './movefmt.js';
+import { compile, playTrace } from './movefmt.js';
 import { TRACES } from './movedata.js';
 
 const TAU = Math.PI * 2;
@@ -31,7 +31,8 @@ const REST = { hx: 0, hy: -104, lean: 0, tilt: 0, flx: -20, fly: 0, frx: 20, fry
   skirt: 0, hair: 0 };// extra kicks for the secondary motion: the skirt's cloth sees the hips this much higher (pixels), the hair swings this far (radians)
 const pose = (p) => ({ ...REST, ...p });
 /** a dance traced off a clip: js/movedata.js (made by tools/trace-moves.mjs), the same angles for any body */
-const traced = (name) => moveOf(TRACES[name], REST);
+/** (the move gets the body that plays it, as `poseOf(move, b, body)`, and puts its hands and feet where that body's own arms and legs reach) */
+const traced = (name) => { const c = compile(TRACES[name]); return (b, body) => playTrace(c, b, REST, body); };
 
 const hit = (b) => (Math.cos(TAU * b) + 1) / 2;              // 1 on the beat, 0 half-way to the next
 const swing = (b, beats = 2) => Math.sin((TAU * b) / beats); // one full left-right per `beats`
@@ -535,7 +536,7 @@ export const SLOW = ['headsway', 'headone', 'heart', 'lighters', 'float', 'sway'
 export const SPECIALS = [['zerotwo'], ['gangnam'], ['cwalk'], ['moonwalk'], ['trump'], ['hopak', 'hopakheel', 'hopakjump']];
 
 /** the pose of `move` at beat position b */
-export const poseOf = (move, b) => (BANK[move] || BANK.bounce)(b);
+export const poseOf = (move, b, body) => (BANK[move] || BANK.bounce)(b, body);   // `body` (js/dancerig.js) is only used by the traced moves
 /** standing still, breathing slowly (nothing plays) */
 export const idlePose = (sec) => pose({ hy: -105 + 1.5 * Math.sin(sec * 2), tilt: 0.04 * Math.sin(sec * 0.7) });
 /** dangling while you drag the dancer somewhere else */

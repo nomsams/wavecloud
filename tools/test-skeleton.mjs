@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { armOf, buildTrace, fit, fromMediaPipe, measure } from './trace-skeleton.mjs';
 import { compile, playTrace, moveOf, REF } from '../js/movefmt.js';
 import { TRACES } from '../js/movedata.js';
-import { idlePose, MOVES, mirror } from '../js/dancemoves.js';
+import { idlePose, MOVES, mirror, poseOf } from '../js/dancemoves.js';
 import { skeleton } from '../js/dancerig.js';
 import { CHAN } from '../js/dancechan.js';
 import { CLASSIC } from '../js/dancefig.js';
@@ -168,6 +168,16 @@ for (const [name, t] of Object.entries(TRACES)) for (const body of [CHAN.body, C
   }
   if (c.legs) near(Math.max(...[0, 1].map(() => 0), -low), body.ankle, 2.5, name + ': the lowest foot stands on the floor (it is ' + (-low - body.ankle).toFixed(1) + ' off)');
 }
+
+// ---- the app plays the traced moves on the dancing character's own body: poseOf(move, b, body)
+for (const name of ['zerotwo', 'mwa', 'hipsway', 'shoulderflick']) {
+  const reachOf = (body, b) => { const rig = skeleton(poseOf(name, b, body), body); return rig.arms.map((a) => Math.hypot(a.hand.x - a.shoulder.x, a.hand.y - a.shoulder.y) / (body.upper + body.fore)); };
+  if (name === 'hipsway' || name === 'shoulderflick') for (let b = 0; b < 2; b += 0.25) { const r = reachOf(bodies.chan, b), l = reachOf(bodies.long, b); near(r[0], l[0], 0.03, name + ': the long body reaches as far, of its own arm'); near(r[1], l[1], 0.03, name + ': (right arm)'); }
+  const plain = poseOf(name, 0.3), explicit = poseOf(name, 0.3, undefined);
+  for (const k in plain) assert.equal(plain[k], explicit[k], name + ': without a body it is the hand-made figure\'s'); ok++;
+  assert.ok(poseOf(name, 0.3, bodies.long).flx !== undefined && Number.isFinite(poseOf(name, 0.3, bodies.long).hx), name + ': a body gives numbers'); ok++;
+}
+assert.deepEqual(poseOf('bounce', 0.3, bodies.long), poseOf('bounce', 0.3), 'the hand-made moves ignore the body'); ok++;
 
 // ---- they are dances of the app
 for (const name of ['zerotwo', 'mwa', 'hipsway', 'shoulderflick']) assert.ok(MOVES.some((m) => m[0] === name), name + ' is a move'); ok++;
