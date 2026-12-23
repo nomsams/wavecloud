@@ -29,7 +29,14 @@ const REST = { hx: 0, hy: -104, lean: 0, tilt: 0, flx: -20, fly: 0, frx: 20, fry
   flick: 0,           // the bunny-ear palms closing (0 open, 1 folded)
   roll: 0,            // the hip line tilted (radians, positive: the right side lower)
   skirt: 0, hair: 0,
-  glow: 0 };          // a glow stick in each hand (spin: how far round they have turned)
+  glow: 0,            // a glow stick in each hand (spin: how far round they have turned)
+  go: 0,              // running off the screen: -1 just past the left edge, 1 just past the right
+  dash: 0,            // speed lines behind her
+  gun: 0, aim: 1,     // the portal blaster, in the hand on the side `aim` points (-1 left, 1 right)
+  bolt: 0,            // its shot on the way, 0 to 1
+  gl: 0, gr: 0,       // the left and right portal, 0 shut to 1 open
+  melt: 0,            // the portals crumbling away
+  lap: 0 };           // between the portals, in trips from one to the other
 //// extra kicks for the secondary motion: the skirt's cloth sees the hips this much higher (pixels), the hair swings this far (radians)
 const pose = (p) => ({ ...REST, ...p });
 /** a dance traced off a clip: js/movedata.js (made by tools/trace-moves.mjs), the same angles for any body */
@@ -44,7 +51,7 @@ const ease = (u) => { const v = Math.max(0, Math.min(1, u)); return v * v * (3 -
 export const mix = (a, b, u) => { const o = {}; for (const k in a) o[k] = a[k] + (b[k] - a[k]) * u; return o; };
 /** the same pose, left and right swapped */
 export const mirror = (p) => ({ ...p, hx: -p.hx, lean: -p.lean, tilt: -p.tilt, roll: -p.roll, hair: -p.hair, flx: -p.frx, fly: p.fry, frx: -p.flx, fry: p.fly, alx: -p.arx, aly: p.ary, arx: -p.alx, ary: p.aly, kl: -p.kr, kr: -p.kl, ul: -p.ur, ur: -p.ul, tl: p.tr, tr: p.tl,
-  face: -p.face, dx: -p.dx, el: p.er, er: p.el, ol: p.or, or: p.ol, zl: p.zr, zr: p.zl, bl: p.br, br: p.bl, sl: p.sr, sr: p.sl, ptl: -p.ptr, ptr: -p.ptl, cl: p.cr, cr: p.cl });
+  face: -p.face, dx: -p.dx, go: -p.go, lap: -p.lap, aim: -p.aim, gl: p.gr, gr: p.gl, el: p.er, er: p.el, ol: p.or, or: p.ol, zl: p.zr, zr: p.zl, bl: p.br, br: p.bl, sl: p.sr, sr: p.sl, ptl: -p.ptr, ptr: -p.ptl, cl: p.cr, cr: p.cl });
 /** held poses, one every `len` beats: the body snaps into each so that it arrives exactly on its time */
 const keys = (frames, len, b, snap = 0.65) => { const t = b / len, i = Math.floor(t); return mix(frames[wrap(i, frames.length)], frames[wrap(i + 1, frames.length)], ease((frac(t) - (1 - snap)) / snap)); };
 
@@ -485,12 +492,97 @@ const warehouse = (b) => {
     alx: -36 - 10 * s, aly: 40 - 18 * s, arx: 36 - 10 * s, ary: 40 + 18 * s, sl: 7 * Math.max(0, s), sr: 7 * Math.max(0, -s), hair: 0.12 * s, happy: 1 });
 };
 
+// ---------- the stunts ----------
+// Routines with a story, so they are played from their own beginning: t beats into a stretch L beats long (js/dancer.js gives them the
+// phrase they have; picked by hand they go round and round). They leave her where they found her. `go` takes her off the screen
+// (1: just past the right edge), `lap` moves her between the portals (1: all the way round), js/dancefx.js draws the portals.
+
+// The ninja run: a hand sign, then off to the right bent low with both arms trailing behind, and back in from the left; next time the
+// other way round. Eight beats a round.
+const SIGN = pose({ flx: -28, frx: 28, alx: -5, aly: 24, arx: 5, ary: 24, hy: -96, zl: 0.5, zr: 0.5, happy: 1, mouth: 0.2 });
+const sprint = (t) => {
+  const s = Math.sin(TAU * t), c = Math.cos(TAU * t);
+  return pose({ hx: 6, hy: -90 + 6 * Math.abs(c), lean: 0.28, tilt: -0.14, face: 0.85, flx: -20 + 12 * s, fly: -22 * Math.max(0, c), tl: Math.max(0, c), frx: 20 + 12 * s, fry: -22 * Math.max(0, -c), tr: Math.max(0, -c),
+    alx: -76, aly: 22 + 5 * s, arx: -34, ary: 50 - 5 * s, ol: 1, or: 1, long: 0.25, hair: 0.45, skirt: 3 * Math.abs(c), dash: 1, mouth: 0.6 });
+};
+const ninjaRun = (t, L) => {
+  const round = Math.floor(t / 8), u = t - 8 * round, way = round % 2 ? -1 : 1;
+  const sign = (k) => ({ ...SIGN, hy: -96 + 3 * hit(k), happy: wrap(k, 8) < 4 ? 1 : 0 });
+  if ((round + 1) * 8 > L + 0.01) return sign(t);                                 // no room for another round: she stays
+  const run = way > 0 ? sprint(2 * u) : mirror(sprint(2 * u));
+  if (u < 2) return mix(sign(u), { ...run, dash: 0 }, ease((u - 1.4) / 0.6));
+  if (u < 5) return { ...run, go: way * ((u - 2) / 3) ** 1.6 };                    // faster and faster, and gone
+  if (u < 7.4) return { ...run, go: -way * (1 - (u - 5) / 2.4) ** 1.6 };           // in from the other side, slowing
+  return mix({ ...run, dash: 0 }, sign(u), ease((u - 7.4) / 0.6));                 // and a skid to a stop
+};
+
+// The portals: she pulls out her blaster, shoots one portal at each side of the screen, then dances in and out between them, and they
+// crumble away before the next move.
+const READY = pose({ flx: -22, frx: 22, alx: -26, aly: 34, arx: 30, ary: -30, gun: 1, aim: 1, happy: 1, mouth: 1 });
+const AIM_LEFT = pose({ hx: 6, hy: -100, lean: 0.07, tilt: -0.05, face: -0.75, flx: -34, frx: 24, alx: -82, aly: 8, arx: -34, ary: 22, long: 0.15, gun: 1, aim: -1, mouth: 0.2 });
+const AIM_RIGHT = mirror(AIM_LEFT);
+/** one shot from an aiming pose, `since` beats after the trigger: the kick of it, and the bolt on its way */
+const shot = (aimed, since) => {
+  const kick = since >= 0 && since < 0.6 ? Math.min(1, since / 0.14) * (1 - since / 0.6) : 0, side = aimed.aim;
+  return { ...aimed, hx: aimed.hx - side * 8 * kick, lean: aimed.lean - side * 0.1 * kick, aly: aimed.aly - (side < 0 ? 16 * kick : 0), ary: aimed.ary - (side > 0 ? 16 * kick : 0), bolt: since > 0 && since < 0.55 ? since / 0.55 : 0 };
+};
+// the ways through, each a whole number of laps, so that she is home again after it
+const still = (p) => ({ ...p, dx: 0 });
+const spinHop = (u) => {                                                                     // a hop a beat, turning
+  const up = Math.sin(Math.PI * frac(u));
+  return pose({ hy: -102 + 7 * hit(u), lift: 26 * up, sx: Math.cos(Math.PI * u), flx: -16, frx: 16, fly: -14 * up, fry: -14 * up, tl: up, tr: up, alx: -68, aly: -8 - 16 * up, arx: 68, ary: -8 - 16 * up, ol: 1, or: 1, happy: 1, mouth: 1 });
+};
+const WAYS = [
+  { beats: 4, laps: 1, pose: (u) => ({ ...still(BANK.runningman(u)), face: 0.6 }) },                        // running man to the right
+  { beats: 2, laps: 0, pose: (u) => BANK.bounce(u) },
+  { beats: 4, laps: 2, pose: (u) => ({ ...sprint(2 * u), dash: 1 }) },                                       // twice round, flat out
+  { beats: 2, laps: 0, pose: (u) => BANK.clapover(u) },
+  { beats: 4, laps: -1, pose: (u) => still(BANK.moonwalk(2 + u)) },                                          // moonwalking backwards into the left one
+  { beats: 4, laps: 1, pose: (u) => spinHop(u) },                                                              // spinning leaps
+];
+const travel = (t, room) => {
+  let start = 0, i = 0;
+  for (;;) {
+    const way = WAYS[i % WAYS.length];
+    if (start + way.beats > room + 0.01) break;
+    if (t < start + way.beats) {
+      const u = t - start, v = u / way.beats, p = way.pose(u), home = BANK.bounce(u);
+      const blend = mix(home, p, ease(Math.min(u, way.beats - u) / 0.5));
+      return { ...blend, sx: p.sx, lap: way.laps * (v * v * (3 - 2 * v)) };
+    }
+    start += way.beats; i++;
+  }
+  return BANK.bounce(t);
+};
+const portalShow = (t, L) => {
+  const end = L - 4, open = (from) => Math.min(1, Math.max(0, (t - from) / 0.8));
+  const gates = { gl: open(2.95), gr: open(5.2), melt: t < end ? 0 : Math.min(1, (t - end) / 2.5) };
+  if (t >= end + 2.5) gates.gl = gates.gr = gates.melt = 0;                          // gone
+  let p;
+  if (t < 1) p = mix(pose({}), READY, ease(t));                                      // out comes the blaster
+  else if (t < 2.4) p = mix(READY, AIM_LEFT, ease((t - 1.6) / 0.6));
+  else if (t < 3.6) p = shot(AIM_LEFT, t - 2.5);
+  else if (t < 4.7) p = mix(AIM_LEFT, AIM_RIGHT, ease((t - 3.8) / 0.7));
+  else if (t < 6) p = shot(AIM_RIGHT, t - 4.75);
+  else if (t < 7) p = mix(mix(AIM_RIGHT, READY, ease((t - 6) / 0.4)), BANK.bounce(t - 7), ease((t - 6.45) / 0.55));       // and the blaster is put away
+  else if (t < end) p = travel(t - 7, end - 7);
+  else {                                                                             // waving them goodbye, then ready for whatever comes next
+    const wave = BANK.hello(t), rest = BANK.bounce(t);
+    p = mix(mix(travel(end - 7, end - 7), wave, ease((t - end) / 0.6)), rest, ease((t - end - 2.6) / 0.9));
+  }
+  return { ...p, ...gates, lap: p.lap - Math.round(p.lap) };                          // whole laps are home: nothing is left to unwind
+};
+/** the stunts: how long one is picked by hand, and the shortest stretch Auto may give it */
+export const STUNTS = { ninjarun: { beats: 16, min: 8, play: ninjaRun }, portals: { beats: 32, min: 16, play: portalShow } };
+
 const BANK = {
   // the TikTok ones, traced off reference clips (js/movedata.js): hip sways with hands behind the head, on the cheeks, on the hips
   zerotwo: traced('zerotwo'),
   mwa: traced('mwa'),
   hipsway: traced('hipsway'),
   shoulderflick: traced('shoulderflick'),
+  ninjarun: (b) => ninjaRun(wrap(b, 16), 16),
+  portals: (b) => portalShow(wrap(b, 32), 32),
   jumpstyle,
   hakken,
   tstep: tStep,
@@ -596,7 +688,7 @@ const BANK = {
   buildup: (b) => { const round = BUILD_BEATS + HIT_BEATS; return buildUp(BUILD_BEATS - wrap(b, round), BUILD_BEATS, b, DROPS[wrap(Math.floor(b / round), DROPS.length)])[1]; },
 };
 
-export const MOVES = [['zerotwo', 'Zero Two dance (hips and hands behind the head)'], ['mwa', 'Mwa (hands on cheeks, head rocking)'], ['hipsway', 'Hip sway, hands on hips'], ['shoulderflick', 'Shoulder flicks and hip sway'], ['chill', 'Chill groove, feet planted'], ['jumpstyle', 'Jumpstyle'], ['hakken', 'Hakken'], ['tstep', 'T-step shuffle'], ['fistsky', 'Hardstyle fists to the sky'], ['glowsticks', 'Glow sticks'], ['bigfish', 'Big fish, little fish, cardboard box'], ['warehouse', 'Warehouse stomp (techno)'], ['caramell', 'Caramell dance (all three)'], ['bunny', 'Bunny ears'], ['clapfling', 'Clap and fling'], ['flail', 'Skip and flail'], ['peek', 'Peek'], ['hips', 'Hands on hips'], ['beanwings', 'Mr. Bean: wings'], ['ombrinho', 'Ombrinho'], ['ombrinho2', 'Ombrinho double'], ['ombroroll', 'Ombrinho roll'], ['ombrolow', 'Ombrinho low'], ['ombrostep', 'Ombrinho slide'], ['buildup', 'Build-up and drop'], ['passinho', 'Passinho (Brazil phonk)'], ['cwalk', 'C-walk'], ['gangnam', 'Gangnam style'], ['hopak', 'Hopak squat kicks'], ['hopakheel', 'Hopak heel taps'], ['hopakjump', 'Hopak split jump'], ['moonwalk', 'Moonwalk'], ['trump', 'Trump dance'], ['runningman', 'Running man'], ['handsup', 'Hands up'], ['pump', 'Fist pump'], ['pump2', 'Fist pump (two hands)'],
+export const MOVES = [['zerotwo', 'Zero Two dance (hips and hands behind the head)'], ['mwa', 'Mwa (hands on cheeks, head rocking)'], ['hipsway', 'Hip sway, hands on hips'], ['shoulderflick', 'Shoulder flicks and hip sway'], ['chill', 'Chill groove, feet planted'], ['ninjarun', 'Ninja run off the screen and back'], ['portals', 'Portal blaster'], ['jumpstyle', 'Jumpstyle'], ['hakken', 'Hakken'], ['tstep', 'T-step shuffle'], ['fistsky', 'Hardstyle fists to the sky'], ['glowsticks', 'Glow sticks'], ['bigfish', 'Big fish, little fish, cardboard box'], ['warehouse', 'Warehouse stomp (techno)'], ['caramell', 'Caramell dance (all three)'], ['bunny', 'Bunny ears'], ['clapfling', 'Clap and fling'], ['flail', 'Skip and flail'], ['peek', 'Peek'], ['hips', 'Hands on hips'], ['beanwings', 'Mr. Bean: wings'], ['ombrinho', 'Ombrinho'], ['ombrinho2', 'Ombrinho double'], ['ombroroll', 'Ombrinho roll'], ['ombrolow', 'Ombrinho low'], ['ombrostep', 'Ombrinho slide'], ['buildup', 'Build-up and drop'], ['passinho', 'Passinho (Brazil phonk)'], ['cwalk', 'C-walk'], ['gangnam', 'Gangnam style'], ['hopak', 'Hopak squat kicks'], ['hopakheel', 'Hopak heel taps'], ['hopakjump', 'Hopak split jump'], ['moonwalk', 'Moonwalk'], ['trump', 'Trump dance'], ['runningman', 'Running man'], ['handsup', 'Hands up'], ['pump', 'Fist pump'], ['pump2', 'Fist pump (two hands)'],
   ['pumpsmall', 'Fist pump, small'], ['pump2small', 'Two-hand pump, small'], ['point', 'Disco point'], ['bounce', 'Bounce'], ['fan', 'Hand fan'], ['piano', 'Air piano'], ['lean', 'Shoulder lean'], ['snap', 'Finger snaps'], ['step', 'Side step'], ['wave', 'Arm wave'], ['sway', 'Sway'],
   ['headnod', 'Head side to side'], ['headphones', 'Headphone vibe'], ['headsway', 'Headphones, slow sway'], ['headone', 'One ear, slow circles'], ['heart', 'Hands on heart'], ['lighters', 'Arms up, slow sway'], ['float', 'Floating arms'], ['twirl', 'Twirl'], ['jump', 'Jump'], 
   ['twist', 'Twist'], ['stomp', 'Stomp'], ['clapover', 'Clap overhead'], ['robot', 'Robot'], ['sprinkler', 'Sprinkler'], ['wavearms', 'Arms up, rolling wave'], 
@@ -614,7 +706,7 @@ export const INTENSITY = {
   bounce: 3.5, bunny: 3.5, clapfling: 3.5, passinho: 3.5, ombrinho2: 4, ombrolow: 4, pump: 4, pump2: 4, handsup: 4, runningman: 4, twirl: 4, stomp: 4, clapover: 4, trump: 4, cwalk: 4, gangnam: 4.5,
   cheeks: 1.5, hello: 2, catpaw: 2, shywiggle: 2, tiptoe: 2.5, twinkle: 3, penguin: 3, bunnyhop: 4,
   zerotwo: 3.5, mwa: 3, hipsway: 2.5, shoulderflick: 3,
-  jumpstyle: 5, hakken: 5, tstep: 4, fistsky: 4.5, glowsticks: 3.5, bigfish: 3.5, warehouse: 3,
+  ninjarun: 4.5, portals: 4, jumpstyle: 5, hakken: 5, tstep: 4, fistsky: 4.5, glowsticks: 3.5, bigfish: 3.5, warehouse: 3,
   flail: 5, jump: 5, hopak: 5, hopakheel: 5, hopakjump: 5, caramell: 4,
 };
 /** what Auto picks from, by what the music is doing (js/dancemood.js); `highEasy` is for the drops of a laid-back song */

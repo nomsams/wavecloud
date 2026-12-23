@@ -4,9 +4,10 @@ import { Prefs } from './store.js';
 import { gridAt } from './gridmap.js';
 import { getAccent } from './waveform.js';
 import { clamp, toast } from './util.js';
-import { MOVES, POOLS, SLOW, SPECIALS, INTENSITY, HIT_BEATS, DROPS, buildUp, bounceOf, poseOf, idlePose, heldPose, mix } from './dancemoves.js';
+import { MOVES, POOLS, SLOW, SPECIALS, INTENSITY, HIT_BEATS, DROPS, STUNTS, buildUp, bounceOf, poseOf, idlePose, heldPose, mix } from './dancemoves.js';
 import { readMood, fromSections, dropsOf, fallsOf, phrases } from './dancemood.js';
-import { drawDancer } from './dancerig.js';
+import { drawDancer, skeleton, muzzleOf } from './dancerig.js';
+import { drawPortalScene } from './dancefx.js';
 import { CHAN } from './dancechan.js';
 import { Cloth } from './dancecloth.js';
 import { CLASSIC } from './dancefig.js';
@@ -63,6 +64,7 @@ export class Dancer {
     this.gear.hidden = !this.on;
     this.box.hidden = !this.shown;
     this.stageEl.hidden = !this.shown;
+    if (!this.shown) this.fxEl.hidden = true;
     if (!this.shown) { this.party = 0; this.bounce = 0; }
     if (!this.shown) this.panel.hidden = true;
   }
@@ -78,6 +80,8 @@ export class Dancer {
     this.stageEl = document.createElement('canvas');                // the party stage, behind her
     this.stageEl.className = 'dancer-stage'; this.stageEl.hidden = true;
     this.buffer = document.createElement('canvas');
+    this.fxEl = document.createElement('canvas');                   // the portals, over the whole player
+    this.fxEl.className = 'dancer-fx'; this.fxEl.hidden = true;
     const panel = this.panel = document.createElement('div');
     panel.className = 'dancer-panel'; panel.hidden = true;
     panel.innerHTML = `
@@ -103,7 +107,7 @@ export class Dancer {
       <input data-k="files" type="file" accept="image/png,image/webp,image/gif,.txt" multiple hidden>`;
     const top = document.querySelector('#sheet .disco-top');
     top.append(panel);
-    this.sheetEl.append(this.stageEl, box);
+    this.sheetEl.append(this.stageEl, box, this.fxEl);
 
     panel.addEventListener('click', (e) => {                                     // a backdrop chip adds to the stack or takes out of it (three at most, the oldest goes)
       const b = e.target.closest('[data-b]'); if (!b) return;
@@ -239,7 +243,7 @@ export class Dancer {
     if (!reading) return null;
     let seed = 7;
     for (const ch of String(t.id)) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
-    plan = this.plan = { id: t.id, rough: !detail, drive: reading.drive, drops: dropsOf(reading), falls: fallsOf(reading), list: phrases(reading, { pools: POOLS, rare: SPECIALS, seed, landed: HIT_BEATS, level: INTENSITY }) };
+    plan = this.plan = { id: t.id, rough: !detail, drive: reading.drive, drops: dropsOf(reading), falls: fallsOf(reading), list: phrases(reading, { pools: POOLS, rare: SPECIALS, seed, landed: HIT_BEATS, level: INTENSITY, stunts: STUNTS }) };
     return plan;
   }
   /** the phrase at `sec` (half a beat early counts as the next one), or null when nothing is known about the song */
@@ -295,12 +299,20 @@ export class Dancer {
     if (pick && pick !== 'auto' && MOVES.some(([v]) => v === pick)) { this.move = pick; return poseOf(pick, b, this.bodyNow()); }
     const build = this.buildAt(at), auto = build ? null : this.autoOf(at);
     const calm = SLOW.includes(auto) && at.P < 0.4 ? b / 2 : b;                     // unhurried moves take two of a fast song's beats for one
-    const [name, here] = build ? buildUp(build.left, build.length, at.b, this.landingFor(build), build.hush) : [auto, poseOf(auto, calm, this.bodyNow())];
+    const stunt = auto && Object.hasOwn(STUNTS, auto) ? this.stuntAt(auto, at) : null;   // a stunt starts at its own beginning, with its phrase
+    const [name, here] = build ? buildUp(build.left, build.length, at.b, this.landingFor(build), build.hush) : [auto, stunt || poseOf(auto, calm, this.bodyNow())];
     if (name !== this.move) { this.from = this.lastPose; this.move = name; this.since = at.b; }
     const u = (at.b - this.since) / (SLOW.includes(name) ? 1.6 : 0.6);   // slide from where she was into the new move (the hit lands at once)
     this.lastPose = this.from && name !== 'hit' && u >= 0 && u < 1 ? mix(this.from, here, u) : here;
     const turn = build ? null : this.fallAt(at);                                     // and sends the beat off with a spin
     return turn == null ? this.lastPose : { ...this.lastPose, sx: this.lastPose.sx * Math.cos(2 * Math.PI * turn * turn * (3 - 2 * turn)) };
+  }
+  /** the stunt `name` as far into its phrase as the song is, or null when no phrase holds it */
+  stuntAt(name, at) {
+    const phrase = this.phraseAt(at);
+    if (phrase?.move !== name) return null;
+    const length = Math.round((phrase.until - phrase.when) / at.P), t = (at.sec - phrase.when) / at.P;
+    return STUNTS[name].play(clamp(t, 0, length - 0.001), length);
   }
   /** row and frame of your sheet */
   sheetFrame() {
@@ -367,7 +379,8 @@ export class Dancer {
     if (sheet) { fw = (sheet.img.naturalWidth || sheet.img.width) / sheet.cols; fh = (sheet.img.naturalHeight || sheet.img.height) / sheet.rows; [row, col, motion] = this.sheetFrame(); }
     const ratio = sheet ? fw / fh : FIG_W / FIG_H;
     const { w, h, x, y, reflect, floor } = this.place(ratio);
-    const pose = sheet ? null : this.figurePose(now), zoom = this.drawParty(now, floor), travel = pose ? (pose.dx * h) / FIG_H : 0;     // the moonwalk moves all of her
+    const pose = sheet ? null : this.figurePose(now), zoom = this.drawParty(now, floor), W = this.sheetEl.clientWidth, away = pose ? pose.go * (pose.go > 0 ? W - x + (ART_W * h) / FIG_H / 2 : x + (ART_W * h) / FIG_H / 2) : 0;
+    const travel = pose ? (pose.dx * h) / FIG_H + away : 0;     // the moonwalk moves all of her, the ninja run takes her off the screen
     if (Prefs.get('dancerFigure') === false) { this.box.style.visibility = 'hidden'; this.lastDraw = now; return; }       // the stage and the effects without her
     this.box.style.visibility = '';
     const dpr = Math.min(2, devicePixelRatio || 1), feet = sheet ? h : (h * (FIG_H - 10)) / FIG_H, total = Math.round(feet + h * reflect);
@@ -425,5 +438,24 @@ export class Dancer {
       g.globalCompositeOperation = 'source-over';
     }
     g.drawImage(buf, 0, 0);
+    this.drawFx(pose, { W, x: x + travel, y, h }, { canvas: c, w: artW, tall, floor: floorAt }, zoom, now);
+  }
+  /** while there are portals (or a shot on its way to open one) she is drawn on the big canvas with them, not in her own box */
+  drawFx(pose, at, art, zoom, now) {
+    const on = !!pose && (pose.gl > 0.01 || pose.gr > 0.01 || (pose.bolt > 0 && pose.gun > 0.5));
+    this.canvas.style.visibility = on ? 'hidden' : '';
+    this.fxEl.hidden = !on;
+    if (!on) return;
+    const el = this.fxEl, H = this.sheetEl.clientHeight, dpr = Math.min(1.5, devicePixelRatio || 1);
+    if (el.width !== Math.round(at.W * dpr) || el.height !== Math.round(H * dpr)) { el.width = Math.round(at.W * dpr); el.height = Math.round(H * dpr); }
+    let muzzle = null;
+    if (pose.bolt > 0) {
+      const body = this.bodyNow(), m = muzzleOf(skeleton(pose, body), pose), unit = at.h / FIG_H;
+      muzzle = { x: at.x + m.x * pose.sx * unit, y: at.y + (m.y - pose.lift) * unit };
+    }
+    const g = el.getContext('2d');
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, el.width, el.height);
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawPortalScene(g, { art, at, pose, muzzle, zoom, time: this.beatNow ?? now / 500 });
   }
 }

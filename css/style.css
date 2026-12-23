@@ -327,6 +327,8 @@ body.is-playing .bass-btn.on .ic { animation: thump .45s ease-in-out infinite al
 .sheet-disco { transform-origin: 50% 45%; }
 .dancer-stage[hidden] { display: none; }
 .dancer { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; }
+.dancer-fx { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; filter: drop-shadow(0 0 8px var(--accent-glow)); }       /* her portals (js/dancefx.js) */
+.dancer-fx[hidden] { display: none; }
 .dancer[hidden], .dancer-panel[hidden], .dancer-panel [hidden] { display: none !important; }
 .dancer canvas { position: absolute; display: block; filter: drop-shadow(0 0 10px var(--accent-glow)); }       /* sized by js/dancer.js: wider and taller than her box */
 .dancer .grip { position: absolute; left: 22%; right: 22%; top: 6%; height: calc(var(--feet, 200px) * .94); pointer-events: auto; touch-action: none; cursor: grab; }

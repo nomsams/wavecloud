@@ -22,7 +22,7 @@
 <canvas id="live" width="360" height="440" style="background:#2a2433;border-radius:6px;margin-top:8px" hidden></canvas>
 <div id="out"></div>
 <script type="module">
-import { MOVES, poseOf } from '../js/dancemoves.js';
+import { MOVES, STUNTS, poseOf } from '../js/dancemoves.js';
 import { drawDancer } from '../js/dancerig.js';
 import { CHAN } from '../js/dancechan.js';
 import { CLASSIC } from '../js/dancefig.js';
@@ -42,7 +42,7 @@ function paint(c, cloth, p, w, h, beat) {
   drawDancer(c, lookNow(), p, ACCENT, { ponytail: 0.1, cloth, beat });
 }
 function strip() {
-  const move = $('move').value, cyc = TRACES[move]?.cycle || 4, cloth = new Cloth(), box = $('strip'), n = 8;
+  const move = $('move').value, cyc = TRACES[move]?.cycle || STUNTS[move]?.beats || 4, cloth = new Cloth(), box = $('strip'), n = 8;
   box.replaceChildren();
   const dt = 1 / 60, bpm = Number($('bpm').value), spb = 60 / bpm;
   // run three cycles first so that the skirt is in its rhythm, then take the pictures of the next one

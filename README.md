@@ -174,7 +174,9 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
   (cat paw, penguin, bunny hops), melodic and quiet parts get a chill
   groove with both feet planted and slow sways with the hands on the headphones; the showpieces (Gangnam style, C-walk, moonwalk, Trump dance, hopak) come
   twice a song at most. A drop at 140 beats a minute or faster gets the rave dances (jumpstyle, hakken, the T-step shuffle, hardstyle fists, glow sticks) with the other hard
-  moves (the `hard` pool; `node tools/test-rave.mjs`). She also knows what is coming, because the whole song is read beat by beat: a drop is where bass and level return after
+  moves (the `hard` pool; `node tools/test-rave.mjs`). One stunt opens the first drop and another the last (`STUNTS`: the ninja run off one side of the screen and back in from the
+  other, and the portal blaster, which shoots a portal at each side and takes her through them; drawn over the whole player by `js/dancefx.js`; a stunt is played from its own start and
+  gets the phrases it needs; `node tools/test-stunts.mjs`). She also knows what is coming, because the whole song is read beat by beat: a drop is where bass and level return after
   a break, she builds up for it (hand fan, air piano, then hands rising and swaying, then shaking high with the knees knocking), crouches like a spring if the music goes silent right
   before it, celebrates it with one of five landings, and spins when the beat is about to fall away. In drops a code-drawn party
   stage (`js/dancestage.js`) bounces behind her (it goes dark for a build-up), and the view, artwork and lights move with it. The dance follows the sound as it is heard (the browser output delay is

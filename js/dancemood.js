@@ -183,7 +183,7 @@ function dropsByMood({ start, bar, segs }) {
 /** the intensity (1 to 5) the music asks for: its energy in these bars, leaning a little on how restless the whole song is */
 export const wantedLevel = (energy, drive) => clamp(1 + 4 * clamp((energy - 0.3) / 0.65, 0, 1) + 1.4 * (drive - 0.5), 1, 5);
 
-export function phrases(reading, { pools, rare = [], seed = 1, landed = 8, level = {} }) {
+export function phrases(reading, { pools, rare = [], stunts = {}, seed = 1, landed = 8, level = {} }) {
   const { start, bar, segs, drive, energy } = reading, drops = dropsOf(reading), out = [];
   let rnd = seed >>> 0 || 1;
   const next = () => { rnd ^= rnd << 13; rnd >>>= 0; rnd ^= rnd >>> 17; rnd ^= rnd << 5; rnd >>>= 0; return rnd; };
@@ -231,11 +231,25 @@ export function phrases(reading, { pools, rare = [], seed = 1, landed = 8, level
       at += len;
     }
   }
+  // the stunts: one opens the first drop and another the last one (or the only one gets one of them). A stunt is a story, so it takes
+  // the phrases after it until it has its length; where there is not even its shortest, there is none.
+  const names = Object.keys(stunts);
+  if (names.length) {
+    const drops2 = [...new Set(out.filter((p) => p.mood === 'high').map((p) => p.seg))], first = next() % names.length;
+    [...new Set([drops2[0], drops2[drops2.length - 1]])].forEach((seg, k) => {
+      const i = out.findIndex((p) => p.seg === seg), name = names[(first + k) % names.length], { beats, min } = stunts[name];
+      if (i < 0) return;
+      let j = i;
+      while (out[j].until - out[i].when < (beats / 4) * bar - 0.01 && out[j + 1]?.seg === seg && Math.abs(out[j + 1].when - out[j].until) < 0.01) j++;
+      if (out[j].until - out[i].when < (min / 4) * bar - 0.01) return;
+      out.splice(i, j - i + 1, { ...out[i], until: out[j].until, move: name, stunt: true });
+    });
+  }
   // the showpieces: in the second phrase or so of the first drop and of the last one
-  const loud = [...new Set(out.filter((p) => p.mood === 'high' && p.until - p.when > 1.5 * bar).map((p) => p.seg))];
+  const loud = [...new Set(out.filter((p) => !p.stunt && p.mood === 'high' && p.until - p.when > 1.5 * bar).map((p) => p.seg))];
   if (rare.length && loud.length) {
     const a = next() % rare.length, b = (a + 1 + (next() % Math.max(1, rare.length - 1))) % rare.length;
-    const inSeg = (seg) => out.filter((p) => p.seg === seg && p.until - p.when > 1.5 * bar);     // a showpiece needs its 2 bars
+    const inSeg = (seg) => out.filter((p) => !p.stunt && p.seg === seg && p.until - p.when > 1.5 * bar);     // a showpiece needs its 2 bars
     const first = inSeg(loud[0]), last = inSeg(loud[loud.length - 1]);
     const one = first[Math.min(2, first.length - 1)], two = loud.length > 1 ? last[Math.min(2, last.length - 1)] : first[Math.min(5, first.length - 1)];
     if (one) one.move = rare[a][next() % rare[a].length];

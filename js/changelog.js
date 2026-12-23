@@ -2,6 +2,14 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.63.0', date: '2026-12-23', title: 'Dancer: the ninja run and the portal blaster',
+    items: [
+      'Ninja run: a hand sign, then she sprints off one side of the screen bent low with her arms trailing behind, and comes running back in from the other; next time the other way round.',
+      'Portal blaster: she pulls out a blaster, shoots a portal at each side of the screen, then dances in one and out of the other (running man, two flat-out laps, moonwalking backwards, spinning hops). The portals crumble away and the next dance starts. Eight bars long.',
+      'When a song is read, one stunt opens the first drop and the other the last one. Both can be picked from the dance list.',
+    ],
+  },
+  {
     v: '3.62.0', date: '2026-12-23', title: 'Dancer: a chill groove with both feet on the ground',
     items: [
       'A new easy move, "Chill groove, feet planted": both feet stay flat where they are, the knees give a little on every beat, the hips roll gently from side to side and the arms hang loose. For eight beats the hands drift with the hips, for the next eight one hand and then the other comes up a little.',

@@ -6,6 +6,7 @@
 //           crown: [out, up] where a hand rests on top of the head }
 // Add one to CHARACTERS in js/dancer.js and it knows every move.
 
+import { PORTALS } from './dancefx.js';
 const TAU = Math.PI * 2;
 
 /**
@@ -168,6 +169,17 @@ export function drawEffects(c, rig, p, accent) {
     c.globalAlpha = 1;
   }
   if (p.glow > 0.05) for (const a of rig.arms) glowStick(c, a, p, a.side < 0 ? '#ffe45c' : '#5df2d6');     // two colours that stand out against any theme
+  if (p.gun > 0.05) blaster(c, rig.arms[p.aim > 0 ? 1 : 0], p);
+  if (p.dash > 0.05) {                                                     // speed lines trailing behind a sprint
+    const back = p.face > 0 ? -1 : 1;
+    c.lineCap = 'round'; c.strokeStyle = '#fff';
+    for (let i = 0; i < 4; i++) {
+      const y = rig.hip.y - 92 + i * 34, x = rig.hip.x + back * (78 + (i % 2) * 22);
+      c.globalAlpha = p.dash * (0.55 - (i % 2) * 0.15); c.lineWidth = 4 - (i % 2);
+      c.beginPath(); c.moveTo(x, y); c.lineTo(x + back * (40 + (i % 3) * 14), y); c.stroke();
+    }
+    c.globalAlpha = 1;
+  }
   if (p.burst > 0.02) {
     const spread = 1 - p.burst, tint = `rgb(${accent.map(Math.round).join()})`;
     c.globalAlpha = p.burst;
@@ -179,6 +191,26 @@ export function drawEffects(c, rig, p, accent) {
       c.fillStyle = i % 2 ? tint : '#fff'; c.fill();
     }
   }
+  c.restore();
+}
+
+/** where the mouth of the blaster is, in the dancer's own units (feet at 0, 0) */
+export function muzzleOf(rig, p) {
+  const { hand, elbow } = rig.arms[p.aim > 0 ? 1 : 0], dir = Math.atan2(hand.y - elbow.y, hand.x - elbow.x);
+  return { x: hand.x + Math.cos(dir) * 44 + Math.sin(dir) * 11 * p.aim, y: hand.y + Math.sin(dir) * 44 - Math.cos(dir) * 11 * p.aim, dir };
+}
+
+/** her portal blaster: a stubby white toy with a glass ball that shows the colour of the next shot and a ring for a mouth */
+function blaster(c, arm, p) {
+  const { hand, elbow, side } = arm, dir = Math.atan2(hand.y - elbow.y, hand.x - elbow.x), colour = PORTALS[side > 0 ? 1 : 0];
+  c.save(); c.translate(hand.x, hand.y); c.rotate(dir); c.scale(1.45, Math.cos(dir) < 0 ? -1.45 : 1.45); c.globalAlpha = p.gun; c.lineJoin = 'round'; c.lineCap = 'round';
+  const shape = (draw, fill) => { c.beginPath(); draw(); c.fillStyle = fill; c.fill(); c.lineWidth = 2.2; c.strokeStyle = '#2b1a2c'; c.stroke(); };
+  shape(() => c.roundRect(-5, -2, 9, 15, 3), '#4a3b5c');                                  // the grip in her fist
+  shape(() => c.roundRect(-11, -16, 33, 17, 8), '#f4f1fb');                               // the body
+  shape(() => c.roundRect(20, -13, 8, 11, 2), '#4a3b5c');
+  shape(() => c.ellipse(30, -7.5, 4, 8.5, 0, 0, Math.PI * 2), colour);                    // the mouth
+  shape(() => c.arc(4, -17, 7.5, 0, Math.PI * 2), colour);                                // the glass ball
+  c.fillStyle = '#fff'; c.beginPath(); c.arc(1.5, -19.5, 2.4, 0, Math.PI * 2); c.fill();
   c.restore();
 }
 
