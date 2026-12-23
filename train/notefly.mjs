@@ -69,23 +69,34 @@ function labels(notes, n, k) {
   return { on, st, wtOn, wtSt };
 }
 
+/** The channels (one per note: its inputs u, answers y, weights wt, all n * NF / n * 2) that one training clip gives: the notes that sound, hard neighbours of them, 5 at random.
+ *  Used by the trainer here and by train/torch/noteexport.mjs (the same channels for the GPU port). Returns null for a clip with bad numbers. */
+export function channelsOf(seed, stage, O = 2) {
+  const c = clip(seed, trainCfg(stage, seed));
+  if (!c.pcm.every(Number.isFinite)) return null;
+  const ear = listen(c.pcm), n = ear.n, out = [];
+  const sound = new Set(); for (const x of c.notes) if (x.midi >= NOTE_LO && x.midi <= NOTE_HI) sound.add(x.midi - NOTE_LO);
+  const chosen = new Set(sound), r = rng(seed + 99);
+  for (const k of sound) for (const d of [-1, 1, -2, 2, -12, 12, -7, 7, -5, 5]) if (k + d >= 0 && k + d < NOTES && (Math.abs(d) <= 2 || r() < 0.6)) chosen.add(k + d);
+  for (let i = 0; i < 5; i++) chosen.add(Math.floor(r() * NOTES));
+  for (const k of chosen) {
+    const u = new Float32Array(n * NF); noteInputs(ear, k, u);
+    const lab = labels(c.notes, n, k), y = new Float32Array(n * O), wt = new Float32Array(n * O);
+    for (let t = 0; t < n; t++) { y[t * O] = lab.on[t]; y[t * O + 1] = lab.st[t]; wt[t * O] = lab.wtOn[t]; wt[t * O + 1] = lab.wtSt[t]; }
+    out.push({ k, u, y, wt });
+  }
+  return { n, channels: out };
+}
+
 function gradTask({ net, P, seeds, stage, hard }) {
   const G = snn.zeros(net), { O } = net;
   let loss = 0, frames = 0;
   for (const seed of seeds) {
-    const c = clip(seed, trainCfg(stage, seed));
-    if (!c.pcm.every(Number.isFinite)) { console.error('clip with bad numbers skipped, seed', seed); continue; }
-    const ear = listen(c.pcm), n = ear.n, u = new Float32Array(n * NF);
-    const sound = new Set(); for (const x of c.notes) if (x.midi >= NOTE_LO && x.midi <= NOTE_HI) sound.add(x.midi - NOTE_LO);
-    const chosen = new Set(sound), r = rng(seed + 99);
-    for (const k of sound) for (const d of [-1, 1, -2, 2, -12, 12, -7, 7, -5, 5]) if (k + d >= 0 && k + d < NOTES && (Math.abs(d) <= 2 || r() < 0.6)) chosen.add(k + d);
-    for (let i = 0; i < 5; i++) chosen.add(Math.floor(r() * NOTES));
-    for (const k of chosen) {
-      noteInputs(ear, k, u);
-      const lab = labels(c.notes, n, k), y = new Float32Array(n * O), wt = new Float32Array(n * O);
-      for (let t = 0; t < n; t++) { y[t * O] = lab.on[t]; y[t * O + 1] = lab.st[t]; wt[t * O] = lab.wtOn[t]; wt[t * O + 1] = lab.wtSt[t]; }
-      const f = snn.forward(net, P, u, n, !hard);          // hard: the net as it really runs (spikes are steps), the gradient still goes through the steep-sigmoid stand-in
-      loss += snn.backward(net, P, G, u, n, f, y, wt); frames += n;
+    const ch = channelsOf(seed, stage, O);
+    if (!ch) { console.error('clip with bad numbers skipped, seed', seed); continue; }
+    for (const { u, y, wt } of ch.channels) {
+      const f = snn.forward(net, P, u, ch.n, !hard);          // hard: the net as it really runs (spikes are steps), the gradient still goes through the steep-sigmoid stand-in
+      loss += snn.backward(net, P, G, u, ch.n, f, y, wt); frames += ch.n;
     }
   }
   return { G, loss, frames };
@@ -125,13 +136,13 @@ function toJson(net, P, extra = {}) {
 }
 const fromJson = (j) => ({ net: { ...j.info }, P: Object.fromEntries(Object.entries(j.weights).map(([k, v]) => [k, Float64Array.from(v.data)])) });
 
-if (!isMainThread) {
+if (!isMainThread && !process.env.NOTEFLY_LIB) {
   parentPort.on('message', (m) => {
     const net = m.net, P = Object.fromEntries(Object.entries(m.P).map(([k, v]) => [k, Float64Array.from(v)]));
     if (m.type === 'grad') { const r = gradTask({ net, P, seeds: m.seeds, stage: m.stage, hard: m.hard }); parentPort.postMessage({ id: m.id, G: Object.fromEntries(Object.entries(r.G).map(([k, v]) => [k, v])), loss: r.loss, frames: r.frames }); }
     else parentPort.postMessage({ id: m.id, ...evalTask({ net, P, cond: m.cond, count: m.count, baseline: m.baseline }) });
   });
-} else {
+} else if (isMainThread && !process.env.NOTEFLY_LIB) {          // NOTEFLY_LIB=1: only use the functions (channelsOf), do not start training
   const arg = (k, d) => { const a = process.argv.find((x) => x.startsWith(`--${k}=`)); return a ? a.slice(k.length + 3) : d; };
   const here = fileURLToPath(import.meta.url), WORKERS = +arg('workers', 8);
   const workers = Array.from({ length: WORKERS }, () => new Worker(here, { workerData: { wide: WIDE } })), pending = new Map(), queue = []; let idle = [...workers], next = 1;
