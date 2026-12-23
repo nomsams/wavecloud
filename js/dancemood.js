@@ -221,7 +221,9 @@ export function phrases(reading, { pools, rare = [], seed = 1, landed = 8, level
     if (n === 1 && prev && prev.until - prev.when < 3.5 * bar && Math.abs(prev.until - (start + s.from * bar)) < 0.01) { prev.until += bar; continue; }   // no one-bar moves
     // bars one move is held: 2 in the drops of a restless song, 4 otherwise (and always 4 above about 150 BPM, where 2 bars fly by)
     const hold = s.mood === 'high' && drive >= 0.5 && bar >= 1.6 ? 2 : 4;
-    const parts = Math.max(Math.ceil(n / 4), Math.floor(n / hold)), list = s.mood === 'high' && drive < 0.5 ? 'highEasy' : s.mood;
+    // a drop at 140 beats a minute and up (hardstyle, hardcore, hard techno) gets the hard dances, however steady the song is
+    const hard = s.mood === 'high' && pools.hard && bar <= 240 / 139.5;
+    const parts = Math.max(Math.ceil(n / 4), Math.floor(n / hold)), list = hard ? 'hard' : s.mood === 'high' && drive < 0.5 ? 'highEasy' : s.mood;
     for (let k = 0, at = s.from + skip; k < parts; k++) {
       const len = Math.floor(n / parts) + (k < n % parts ? 1 : 0);
       const e = energy ? mean(energy.slice(at, at + len)) : null, want = e == null ? null : wantedLevel(e, drive);

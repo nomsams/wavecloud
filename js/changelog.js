@@ -2,6 +2,14 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.61.0', date: '2026-12-23', title: 'Dancer: hardstyle and techno rave dances',
+    items: [
+      'Seven new moves: Jumpstyle (a hop a beat with the legs thrown out and flicked up), Hakken (hardcore footwork, two steps a beat), the T-step of the Melbourne shuffle (gliding sideways and back), Hardstyle fists to the sky, Glow sticks (a glowing stick in each hand, windmills and then both overhead), Big fish, little fish, cardboard box, and a heavy warehouse stomp for techno.',
+      'A drop at 140 beats a minute or faster (hardstyle, hardcore, hard techno) is now danced from these and the other hard moves. The rest of them also turn up in ordinary drops and grooves.',
+      'All seven can be picked by hand in the dance list.',
+    ],
+  },
+  {
     v: '3.60.2', date: '2026-12-23', title: 'Dances: the traced moves reach with the dancing character\'s own arms and legs',
     items: [
       'The app now gives the body of the character that dances to the traced moves (poseOf(move, b, body), Dancer.bodyNow()): the hand lands where that character\'s own arm reaches and a foot is lifted by a part of its own leg, instead of the hand-made figure\'s proportions for every character. A character with other proportions (longer arms and legs, a smaller head) only has to be added to CHARACTERS.',

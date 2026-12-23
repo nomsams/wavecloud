@@ -167,6 +167,7 @@ export function drawEffects(c, rig, p, accent) {
     }
     c.globalAlpha = 1;
   }
+  if (p.glow > 0.05) for (const a of rig.arms) glowStick(c, a, p, a.side < 0 ? '#ffe45c' : '#5df2d6');     // two colours that stand out against any theme
   if (p.burst > 0.02) {
     const spread = 1 - p.burst, tint = `rgb(${accent.map(Math.round).join()})`;
     c.globalAlpha = p.burst;
@@ -176,6 +177,20 @@ export function drawEffects(c, rig, p, accent) {
       c.beginPath(); c.moveTo(x, y - r);
       for (const [px, py] of [[r, 0], [0, r], [-r, 0], [0, -r]]) c.quadraticCurveTo(x, y, x + px, y + py);
       c.fillStyle = i % 2 ? tint : '#fff'; c.fill();
+    }
+  }
+  c.restore();
+}
+
+/** a glow stick in a hand, carried on along the forearm, with two fading copies behind it where it has just been (the windmills go round) */
+function glowStick(c, arm, p, colour) {
+  const { hand, elbow, side } = arm, along = Math.atan2(hand.y - elbow.y, hand.x - elbow.x) + 0.3 * side * Math.sin(Math.PI * 2 * p.spin);
+  c.save(); c.lineCap = 'round';
+  for (const [back, alpha] of [[0.8, 0.16], [0.4, 0.34], [0, 1]]) {
+    const dir = along + back * side, x = hand.x + Math.cos(dir) * 34, y = hand.y + Math.sin(dir) * 34;
+    for (const [width, ink, a] of [[13, colour, 0.3], [6, colour, 1], [2.2, '#fff', 0.9]]) {
+      c.globalAlpha = p.glow * alpha * a; c.lineWidth = width; c.strokeStyle = ink;
+      c.beginPath(); c.moveTo(hand.x, hand.y); c.lineTo(x, y); c.stroke();
     }
   }
   c.restore();

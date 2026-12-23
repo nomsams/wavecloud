@@ -28,7 +28,9 @@ const REST = { hx: 0, hy: -104, lean: 0, tilt: 0, flx: -20, fly: 0, frx: 20, fry
   cl: 0, cr: 0,       // the hand sits on top of the head as a bunny ear (1)
   flick: 0,           // the bunny-ear palms closing (0 open, 1 folded)
   roll: 0,            // the hip line tilted (radians, positive: the right side lower)
-  skirt: 0, hair: 0 };// extra kicks for the secondary motion: the skirt's cloth sees the hips this much higher (pixels), the hair swings this far (radians)
+  skirt: 0, hair: 0,
+  glow: 0 };          // a glow stick in each hand (spin: how far round they have turned)
+//// extra kicks for the secondary motion: the skirt's cloth sees the hips this much higher (pixels), the hair swings this far (radians)
 const pose = (p) => ({ ...REST, ...p });
 /** a dance traced off a clip: js/movedata.js (made by tools/trace-moves.mjs), the same angles for any body */
 /** (the move gets the body that plays it, as `poseOf(move, b, body)`, and puts its hands and feet where that body's own arms and legs reach) */
@@ -399,12 +401,90 @@ const hello = (b) => {
 };
 
 // Every move is a function of the beat position (0 = the first beat of a bar).
+// ---------- the rave: hardstyle, hardcore and techno ----------
+// Jumpstyle: a hop on every beat, and on the hop one leg is thrown out: the right one to the side, then its heel flicked up behind, then
+// the same with the left. Each leg stays on its own side, so the legs never tangle.
+const jumpstyle = (b) => {
+  const n = wrap(Math.round(b), 4), k = hit(b) ** 1.4, side = n < 2 ? 1 : -1, out = n % 2 === 0, air = Math.sin(Math.PI * frac(b));
+  const stand = 9, kick = stand + (out ? 58 : 3) * k, up = (out ? -20 : -36) * k;      // far enough out that the leg is thrown straight
+  const arm = (mine) => (mine === side ? [36, 40] : [36 + 26 * k, 40 - 34 * k]);             // the arm across from the kicking leg swings out
+  const [lx, ly] = arm(-1), [rx, ry] = arm(1);
+  return pose({ hx: -side * 6 * k, hy: -99 + 5 * hit(b), lift: 9 * air, lean: -side * 0.08 * k, tilt: side * 0.09 * k,
+    flx: -(side < 0 ? kick : stand), fly: side < 0 ? up : -4 * air, frx: side > 0 ? kick : stand, fry: side > 0 ? up : -4 * air,
+    tl: side < 0 ? k : air, tr: side > 0 ? k : air, alx: -lx, aly: ly, arx: rx, ary: ry, hair: side * 0.18 * k, mouth: 0.6, happy: wrap(b, 16) >= 8 ? 1 : 0 });
+};
+// Hakken: the hardcore footwork, two steps a beat on the balls of the feet, the fists pumping against the feet
+const hakken = (b) => {
+  const side = wrap(Math.round(2 * b), 2) ? -1 : 1, k = hit(2 * b), wide = wrap(b, 8) >= 6 ? 26 : 17;
+  return pose({ hx: -side * 5 * k, hy: -96 + 5 * (1 - k), tilt: side * 0.07 * k, lean: side * 0.04 * k,
+    flx: -13 - (side < 0 ? wide * k : 0), fly: side < 0 ? -15 * k : 0, tl: side < 0 ? k : 0.45, frx: 13 + (side > 0 ? wide * k : 0), fry: side > 0 ? -15 * k : 0, tr: side > 0 ? k : 0.45,
+    alx: -38 - (side > 0 ? 8 * k : 0), aly: 34 - (side > 0 ? 26 * k : 0), arx: 38 + (side < 0 ? 8 * k : 0), ary: 34 - (side < 0 ? 26 * k : 0),
+    sl: side > 0 ? 4 * k : 0, sr: side < 0 ? 4 * k : 0, hair: side * 0.14 * k, mouth: 0.8 });
+};
+// The T-step of the Melbourne shuffle: gliding sideways, the standing foot twisting heel and toe while the other knee is drawn up and out
+// and tapped down again. Four beats one way, four back.
+const tStepBody = (b) => {
+  const up = Math.sin(Math.PI * frac(b)) ** 0.8, twist = Math.sin(TAU * b);
+  return pose({ hx: -7 * up, hy: -98 + 5 * hit(b), lean: 0.08, tilt: -0.06, flx: -11 - 4 * twist, ptl: 1.3 * twist, frx: 22 - 8 * up, fry: -30 * up, tr: up,
+    alx: -60 + 10 * up, aly: 22 - 12 * up, arx: 52 - 10 * up, ary: 40 + 8 * up, hair: 0.1 * twist, mouth: 0.4 });
+};
+const tStepTurn = turning(tStepBody, 4);
+const tStep = (b) => ({ ...tStepTurn(b), dx: 34 * (1 - 2 * Math.abs(wrap(b, 8) / 4 - 1)) });
+// Hardstyle's reverse bass: a wide stance, the whole body dropping on every beat, one fist after the other punched to the sky; on the
+// seventh beat both are cocked and on the eighth both go up
+const PUNCH = pose({ flx: -32, frx: 32, hx: 6, lean: 0.05, tilt: 0.12, alx: -34, aly: 24, arx: 84, ary: -92, sr: 3, long: 0.7, mouth: 1 });       // beside the big head, not across the face
+const COCK = pose({ flx: -32, frx: 32, alx: -38, aly: 20, arx: 38, ary: 20, mouth: 0.4 });
+const BOTH_UP = pose({ flx: -32, frx: 32, alx: -84, aly: -92, arx: 84, ary: -92, long: 0.7, happy: 1, mouth: 1 });
+const SKY = [PUNCH, mirror(PUNCH), PUNCH, mirror(PUNCH), PUNCH, mirror(PUNCH), COCK, BOTH_UP];
+const fistSky = (b) => {
+  const p = keys(SKY, 1, b, 0.45), d = hit(b);
+  p.hy = -95 + 11 * d; p.tl = p.tr = 0.35 * (1 - d); p.hair = 0.3 * Math.sin(TAU * b); p.skirt = 4 * d;
+  return p;
+};
+// Glow sticks: eight beats of windmills, a hand each side going round against the other, then both swung overhead
+const windmill = (b) => {
+  const a = Math.PI * b;
+  return pose({ hx: 6 * swing(b, 4), hy: -102 + 7 * hit(b), tilt: 0.07 * swing(b, 4), flx: -24, frx: 24, alx: -66 - 14 * Math.cos(a), aly: 2 + 36 * Math.sin(a),
+    arx: 66 + 14 * Math.cos(a + Math.PI), ary: 2 + 36 * Math.sin(a + Math.PI), long: 0.15, glow: 1, spin: b, mouth: 0.5 });
+};
+const overhead = (b) => {
+  const s = swing(b, 4);
+  return pose({ hx: 11 * s, hy: -102 + 7 * hit(b), lean: -0.07 * s, tilt: 0.14 * s, flx: -24, frx: 24, alx: -74 + 16 * s, aly: -76 - 8 * Math.abs(s),
+    arx: 74 + 16 * s, ary: -76 - 8 * Math.abs(s), long: 0.55, glow: 1, spin: b, happy: 1, mouth: 0.8 });
+};
+const glowsticks = (b) => {
+  const q = wrap(b, 16), now = q < 8 ? windmill : overhead, was = q < 8 ? overhead : windmill, into = q % 8;
+  return into < 1 ? mix(was(b), now(b), ease(into)) : now(b);
+};
+// Big fish, little fish, cardboard box: two beats of each fish, then the box drawn with both hands, a side on each beat
+const HANDS = (x, y, more) => pose({ flx: -22, frx: 22, alx: -x, aly: y, arx: x, ary: y, ol: 1, or: 1, ...more });
+const FISH = [HANDS(68, 6, { mouth: 1 }), HANDS(56, 12, { mouth: 1 }), HANDS(9, 18, { zl: 0.7, zr: 0.7, tilt: 0.12, happy: 1 }), HANDS(18, 18, { zl: 0.7, zr: 0.7, tilt: -0.12, happy: 1 }),
+  HANDS(10, 12, { mouth: 0.3 }), HANDS(46, 12, { mouth: 0.3 }), HANDS(46, 46, { mouth: 0.3 }), HANDS(10, 46, { mouth: 0.3 })];
+const bigFish = (b) => {
+  const p = keys(FISH, 1, b, 0.55);
+  p.hy = -102 + 7 * hit(b); p.hx = 6 * swing(b, 4);
+  return p;
+};
+// Techno in a warehouse: heavy knees, a stamp on every beat from one foot and then the other, shoulders rolling, eyes shut
+const warehouse = (b) => {
+  const left = wrap(Math.floor(b), 2) === 0, up = Math.sin(Math.PI * frac(b)), s = Math.sin(Math.PI * b);
+  return pose({ hx: (left ? 7 : -7) * up, hy: -95 + 8 * hit(b), lean: (left ? 0.05 : -0.05) * up, tilt: 0.11 * s, flx: -25, fly: left ? -12 * up : 0, tl: left ? up : 0, frx: 25, fry: left ? 0 : -12 * up, tr: left ? 0 : up,
+    alx: -36 - 10 * s, aly: 40 - 18 * s, arx: 36 - 10 * s, ary: 40 + 18 * s, sl: 7 * Math.max(0, s), sr: 7 * Math.max(0, -s), hair: 0.12 * s, happy: 1 });
+};
+
 const BANK = {
   // the TikTok ones, traced off reference clips (js/movedata.js): hip sways with hands behind the head, on the cheeks, on the hips
   zerotwo: traced('zerotwo'),
   mwa: traced('mwa'),
   hipsway: traced('hipsway'),
   shoulderflick: traced('shoulderflick'),
+  jumpstyle,
+  hakken,
+  tstep: tStep,
+  fistsky: fistSky,
+  glowsticks,
+  bigfish: bigFish,
+  warehouse,
   bunnyhop: bunnyHop,
   catpaw: catPaw,
   shywiggle: shyWiggle,
@@ -502,7 +582,7 @@ const BANK = {
   buildup: (b) => { const round = BUILD_BEATS + HIT_BEATS; return buildUp(BUILD_BEATS - wrap(b, round), BUILD_BEATS, b, DROPS[wrap(Math.floor(b / round), DROPS.length)])[1]; },
 };
 
-export const MOVES = [['zerotwo', 'Zero Two dance (hips and hands behind the head)'], ['mwa', 'Mwa (hands on cheeks, head rocking)'], ['hipsway', 'Hip sway, hands on hips'], ['shoulderflick', 'Shoulder flicks and hip sway'], ['caramell', 'Caramell dance (all three)'], ['bunny', 'Bunny ears'], ['clapfling', 'Clap and fling'], ['flail', 'Skip and flail'], ['peek', 'Peek'], ['hips', 'Hands on hips'], ['beanwings', 'Mr. Bean: wings'], ['ombrinho', 'Ombrinho'], ['ombrinho2', 'Ombrinho double'], ['ombroroll', 'Ombrinho roll'], ['ombrolow', 'Ombrinho low'], ['ombrostep', 'Ombrinho slide'], ['buildup', 'Build-up and drop'], ['passinho', 'Passinho (Brazil phonk)'], ['cwalk', 'C-walk'], ['gangnam', 'Gangnam style'], ['hopak', 'Hopak squat kicks'], ['hopakheel', 'Hopak heel taps'], ['hopakjump', 'Hopak split jump'], ['moonwalk', 'Moonwalk'], ['trump', 'Trump dance'], ['runningman', 'Running man'], ['handsup', 'Hands up'], ['pump', 'Fist pump'], ['pump2', 'Fist pump (two hands)'],
+export const MOVES = [['zerotwo', 'Zero Two dance (hips and hands behind the head)'], ['mwa', 'Mwa (hands on cheeks, head rocking)'], ['hipsway', 'Hip sway, hands on hips'], ['shoulderflick', 'Shoulder flicks and hip sway'], ['jumpstyle', 'Jumpstyle'], ['hakken', 'Hakken'], ['tstep', 'T-step shuffle'], ['fistsky', 'Hardstyle fists to the sky'], ['glowsticks', 'Glow sticks'], ['bigfish', 'Big fish, little fish, cardboard box'], ['warehouse', 'Warehouse stomp (techno)'], ['caramell', 'Caramell dance (all three)'], ['bunny', 'Bunny ears'], ['clapfling', 'Clap and fling'], ['flail', 'Skip and flail'], ['peek', 'Peek'], ['hips', 'Hands on hips'], ['beanwings', 'Mr. Bean: wings'], ['ombrinho', 'Ombrinho'], ['ombrinho2', 'Ombrinho double'], ['ombroroll', 'Ombrinho roll'], ['ombrolow', 'Ombrinho low'], ['ombrostep', 'Ombrinho slide'], ['buildup', 'Build-up and drop'], ['passinho', 'Passinho (Brazil phonk)'], ['cwalk', 'C-walk'], ['gangnam', 'Gangnam style'], ['hopak', 'Hopak squat kicks'], ['hopakheel', 'Hopak heel taps'], ['hopakjump', 'Hopak split jump'], ['moonwalk', 'Moonwalk'], ['trump', 'Trump dance'], ['runningman', 'Running man'], ['handsup', 'Hands up'], ['pump', 'Fist pump'], ['pump2', 'Fist pump (two hands)'],
   ['pumpsmall', 'Fist pump, small'], ['pump2small', 'Two-hand pump, small'], ['point', 'Disco point'], ['bounce', 'Bounce'], ['fan', 'Hand fan'], ['piano', 'Air piano'], ['lean', 'Shoulder lean'], ['snap', 'Finger snaps'], ['step', 'Side step'], ['wave', 'Arm wave'], ['sway', 'Sway'],
   ['headnod', 'Head side to side'], ['headphones', 'Headphone vibe'], ['headsway', 'Headphones, slow sway'], ['headone', 'One ear, slow circles'], ['heart', 'Hands on heart'], ['lighters', 'Arms up, slow sway'], ['float', 'Floating arms'], ['twirl', 'Twirl'], ['jump', 'Jump'], 
   ['twist', 'Twist'], ['stomp', 'Stomp'], ['clapover', 'Clap overhead'], ['robot', 'Robot'], ['sprinkler', 'Sprinkler'], ['wavearms', 'Arms up, rolling wave'], 
@@ -520,13 +600,16 @@ export const INTENSITY = {
   bounce: 3.5, bunny: 3.5, clapfling: 3.5, passinho: 3.5, ombrinho2: 4, ombrolow: 4, pump: 4, pump2: 4, handsup: 4, runningman: 4, twirl: 4, stomp: 4, clapover: 4, trump: 4, cwalk: 4, gangnam: 4.5,
   cheeks: 1.5, hello: 2, catpaw: 2, shywiggle: 2, tiptoe: 2.5, twinkle: 3, penguin: 3, bunnyhop: 4,
   zerotwo: 3.5, mwa: 3, hipsway: 2.5, shoulderflick: 3,
+  jumpstyle: 5, hakken: 5, tstep: 4, fistsky: 4.5, glowsticks: 3.5, bigfish: 3.5, warehouse: 3,
   flail: 5, jump: 5, hopak: 5, hopakheel: 5, hopakjump: 5, caramell: 4,
 };
 /** what Auto picks from, by what the music is doing (js/dancemood.js); `highEasy` is for the drops of a laid-back song */
 export const POOLS = {
-  high: ['ombrinho', 'ombrinho2', 'ombrolow', 'ombrostep', 'passinho', 'bunny', 'clapfling', 'flail', 'pump', 'pump2', 'runningman', 'point', 'handsup', 'bounce', 'twirl', 'jump', 'stomp', 'clapover', 'twist', 'bunnyhop', 'penguin', 'twinkle', 'zerotwo', 'mwa'],
-  highEasy: ['ombrinho', 'ombroroll', 'ombrolow', 'bunny', 'clapfling', 'flail', 'step', 'bounce', 'point', 'snap', 'lean', 'pump', 'handsup', 'hips', 'twist', 'clapover', 'robot', 'sprinkler', 'stomp', 'bunnyhop', 'penguin', 'twinkle', 'tiptoe', 'zerotwo', 'mwa', 'shoulderflick'],
-  groove: ['step', 'lean', 'snap', 'bounce', 'hips', 'ombroroll', 'ombrinho', 'peek', 'wave', 'headnod', 'headphones', 'point', 'twist', 'robot', 'sprinkler', 'ombrostep', 'pumpsmall', 'pump2small', 'wavearms', 'bunny', 'catpaw', 'shywiggle', 'tiptoe', 'twinkle', 'penguin', 'hello', 'zerotwo', 'mwa', 'hipsway', 'shoulderflick'],
+  // fast drops (140 beats a minute and up: hardstyle, hardcore, hard techno)
+  hard: ['jumpstyle', 'hakken', 'tstep', 'fistsky', 'glowsticks', 'jump', 'flail', 'handsup', 'pump2', 'runningman', 'stomp', 'clapover'],
+  high: ['jumpstyle', 'hakken', 'tstep', 'fistsky', 'glowsticks', 'ombrinho', 'ombrinho2', 'ombrolow', 'ombrostep', 'passinho', 'bunny', 'clapfling', 'flail', 'pump', 'pump2', 'runningman', 'point', 'handsup', 'bounce', 'twirl', 'jump', 'stomp', 'clapover', 'twist', 'bunnyhop', 'penguin', 'twinkle', 'zerotwo', 'mwa'],
+  highEasy: ['glowsticks', 'bigfish', 'warehouse', 'ombrinho', 'ombroroll', 'ombrolow', 'bunny', 'clapfling', 'flail', 'step', 'bounce', 'point', 'snap', 'lean', 'pump', 'handsup', 'hips', 'twist', 'clapover', 'robot', 'sprinkler', 'stomp', 'bunnyhop', 'penguin', 'twinkle', 'tiptoe', 'zerotwo', 'mwa', 'shoulderflick'],
+  groove: ['warehouse', 'tstep', 'bigfish', 'glowsticks', 'step', 'lean', 'snap', 'bounce', 'hips', 'ombroroll', 'ombrinho', 'peek', 'wave', 'headnod', 'headphones', 'point', 'twist', 'robot', 'sprinkler', 'ombrostep', 'pumpsmall', 'pump2small', 'wavearms', 'bunny', 'catpaw', 'shywiggle', 'tiptoe', 'twinkle', 'penguin', 'hello', 'zerotwo', 'mwa', 'hipsway', 'shoulderflick'],
   melody: ['headsway', 'headone', 'heart', 'lighters', 'float', 'sway', 'peek', 'wavearms', 'sprinkler', 'hips', 'headnod', 'cheeks', 'catpaw', 'shywiggle', 'tiptoe', 'hello', 'hipsway', 'mwa'],
   quiet: ['headsway', 'heart', 'float', 'sway', 'cheeks', 'shywiggle', 'hipsway'],
 };

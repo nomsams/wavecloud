@@ -173,7 +173,8 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
   moves, fist pumps, stomps and other club moves (easier ones in a laid-back song), grooves get steps, snaps, twists and the cute ones
   (cat paw, penguin, bunny hops), melodic and quiet parts get slow
   sways with the hands on the headphones; the showpieces (Gangnam style, C-walk, moonwalk, Trump dance, hopak) come
-  twice a song at most. She also knows what is coming, because the whole song is read beat by beat: a drop is where bass and level return after
+  twice a song at most. A drop at 140 beats a minute or faster gets the rave dances (jumpstyle, hakken, the T-step shuffle, hardstyle fists, glow sticks) with the other hard
+  moves (the `hard` pool; `node tools/test-rave.mjs`). She also knows what is coming, because the whole song is read beat by beat: a drop is where bass and level return after
   a break, she builds up for it (hand fan, air piano, then hands rising and swaying, then shaking high with the knees knocking), crouches like a spring if the music goes silent right
   before it, celebrates it with one of five landings, and spins when the beat is about to fall away. In drops a code-drawn party
   stage (`js/dancestage.js`) bounces behind her (it goes dark for a build-up), and the view, artwork and lights move with it. The dance follows the sound as it is heard (the browser output delay is
