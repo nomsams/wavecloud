@@ -1,12 +1,12 @@
 // The note fly for the Hero view: it listens to a song in the background (a few workers, fly/notes.worker.js) and finds every note, and when it is done the
 // TUNE and LEAD lanes of Hero are made from its notes instead of from the peaks of the spectrogram (js/hero.js extractNotes). Until then, and for a song it
 // cannot hear, the lanes stay as they were. What it heard is kept in the browser's cache, so a song is only listened to once.
-// The big fly (384 + 384 neurons, fly/notes-big.json: about 2 MB over the wire) is used when the device has the cores and memory for it, else the small one
+// The big fly (384 + 384 neurons, fly/notes-big.f16: 1.5 MB, half-precision numbers, fly/netfile.js; the JSON next to it is the exact copy) is used when the device has the cores and memory for it, else the small one
 // (128 + 128, fly/notes-wide.json). Only the notes people play are listened for (E1 to E7), which saves a third of the work.
 export const RATE = 44100;
 export const HERO_LO = 28, HERO_HI = 100;                              // MIDI notes: E1 to E7
 const WIDE_LO = 16;                                                     // the lowest note of the wide ears (fly/notewide.js)
-const BIG = 'notes-big.json', SMALL = 'notes-wide.json';
+const BIG = 'notes-big.f16', SMALL = 'notes-wide.json';
 const CACHE = 'wavecloud-meta-v1';
 
 /** the fly for this device: [file name, workers] */

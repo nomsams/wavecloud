@@ -3,10 +3,11 @@
 // what comes back is the note list: pitch, start, end, and how surely it sounds. js/herofly.js shares the work out and puts the answers together.
 import { makeNoteNet, noteCurves, decodeNotes } from './notes.js';
 import { listen } from './notewide.js';
+import { readNet } from './netfile.js';
 
 const nets = new Map();                                                  // url -> promise of { net, level }
 const load = (url) => {
-  if (!nets.has(url)) nets.set(url, fetch(url).then((r) => { if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.json(); }).then((j) => ({ net: makeNoteNet(j), level: j.info.level || {} })).catch((e) => { nets.delete(url); throw e; }));
+  if (!nets.has(url)) nets.set(url, fetch(url).then((r) => { if (!r.ok) throw new Error(`${url}: ${r.status}`); return /\.f16(\?|$)/.test(url) ? r.arrayBuffer().then(readNet) : r.json(); }).then((j) => ({ net: makeNoteNet(j), level: j.info.level || {} })).catch((e) => { nets.delete(url); throw e; }));
   return nets.get(url);
 };
 

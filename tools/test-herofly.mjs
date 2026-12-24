@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { share, pickNet, HERO_LO, HERO_HI } from '../js/herofly.js';
 import { makeNoteNet, noteCurves, decodeNotes } from '../fly/notes.js';
+import { packNet, readNet, toHalf, fromHalf } from '../fly/netfile.js';
 import { listen, NOTE_LO } from '../fly/notewide.js';
 import { extractNotes, LANES } from '../js/hero.js';
 import { clip } from '../train/notegen.mjs';
@@ -10,6 +11,7 @@ import { matchNotes } from '../train/notescore.mjs';
 
 let ran = 0;
 const test = async (name, fn) => { await fn(); ran++; console.log('ok  ', name); };
+const bin = (f) => { const b = fs.readFileSync(new URL(f, import.meta.url)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); };
 const json = (f) => JSON.parse(fs.readFileSync(new URL(f, import.meta.url), 'utf8'));
 
 await test('sharing: the notes E1 to E7 are cut into stretches that cover them all, once, whatever the number of workers', () => {
@@ -22,10 +24,22 @@ await test('sharing: the notes E1 to E7 are cut into stretches that cover them a
 });
 
 await test('device: a phone or laptop with few cores or little memory gets the small fly and fewer workers, a strong one the big fly', () => {
-  assert.deepEqual(pickNet({ hardwareConcurrency: 8, deviceMemory: 8 }), ['notes-big.json', 3]);
+  assert.deepEqual(pickNet({ hardwareConcurrency: 8, deviceMemory: 8 }), ['notes-big.f16', 3]);
   assert.deepEqual(pickNet({ hardwareConcurrency: 8, deviceMemory: 2 }), ['notes-wide.json', 2]);
   assert.deepEqual(pickNet({ hardwareConcurrency: 2, deviceMemory: 8 }), ['notes-wide.json', 1]);
   assert.deepEqual(pickNet({}), ['notes-wide.json', 1]);
+});
+
+await test('the half-precision file: the number conversion is exact, the file is what tools/pack-fly.mjs makes of the JSON', () => {
+  const vals = [0, -0, 1, -1, 0.5, 1 / 3, 0.1, 6e-8, 3e-8, 6.1e-5, 65504, 65519, 65520, 2049, -430.87499]; for (let i = 0; i < 20000; i++) vals.push((Math.random() - 0.5) * 10 ** (Math.random() * 12 - 8));
+  if (typeof Float16Array !== 'undefined') for (const x of vals) { const h = new Float16Array(1); h[0] = x; assert.ok(Object.is(h[0], fromHalf(toHalf(x))), 'half of ' + x); }
+  assert.ok(Number.isNaN(fromHalf(toHalf(NaN)))); assert.equal(fromHalf(toHalf(1e9)), Infinity); assert.equal(fromHalf(toHalf(-1e9)), -Infinity);
+  const src = json('../fly/notes-big.json'), packed = packNet(src), file = bin('../fly/notes-big.f16');
+  assert.equal(file.byteLength, packed.byteLength); assert.ok(Buffer.from(file).equals(Buffer.from(packed)), 'fly/notes-big.f16 is out of date: node tools/pack-fly.mjs fly/notes-big.json fly/notes-big.f16');
+  const back = readNet(file); assert.deepEqual(back.info, src.info); let worst = 0;
+  for (const k of Object.keys(src.weights)) { const a = src.weights[k].data ?? src.weights[k]; assert.equal(back.weights[k].length, a.length); for (let i = 0; i < a.length; i++) worst = Math.max(worst, Math.abs(back.weights[k][i] - a[i])); }
+  assert.ok(worst < 1e-3, 'largest change ' + worst); assert.ok(file.byteLength < 1.6e6, 'the file is ' + file.byteLength + ' bytes');
+  assert.throws(() => readNet(new ArrayBuffer(64)), /not a note fly file/);
 });
 
 await test('the big fly: 384 + 384 neurons, its level is the one it was scored with, and it hears a played note', () => {

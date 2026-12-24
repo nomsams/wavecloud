@@ -10,10 +10,10 @@
 //    everything else goes straight to the network.
 //  - periodic background sync (installed Chrome on Android): looks for tracks you have not seen yet, puts a number on
 //    the app icon and (if you allowed it) shows a notification. No push server involved.
-const VERSION = 'wavecloud-shell-v115';
+const VERSION = 'wavecloud-shell-v116';
 const AUDIO_CACHE = 'wavecloud-audio-v1';      // keep these two names: a new name would throw away everything that was downloaded
 const MEDIA_CACHE = 'wavecloud-media-v1';
-const MEDIA = /\/(?:songs|gifs)\/.*\.(?:wcdata|art|jpe?g|png|webp|gif|svg)$|\/fly\/notes-big\.json$/i;      // (the big note fly, 6 MB: fetched once, when Hero first listens to a song; a better one gets a new file name)
+const MEDIA = /\/(?:songs|gifs)\/.*\.(?:wcdata|art|jpe?g|png|webp|gif|svg)$|\/fly\/notes-big\.(?:f16|json)$/i;      // (the big note fly, 1.5 MB as .f16 (6 MB as .json): fetched once, when Hero first listens to a song; a better one gets a new file name)
 const VIDEO = /^(?!.*\/__clips\/).*\.(?:mp4|m4v)$/i;                 // the video clips that come with the site (CONFIG.clipsDir, any folder)
 const META_CACHE = 'wavecloud-meta-v1';      // the page writes "__seen" (the tracks it has shown you), this worker writes "__notified"
 const PERIODIC_TAG = 'wavecloud-new-tracks';
