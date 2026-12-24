@@ -11,7 +11,10 @@ export function makeNoteNet(j) {
   const { A, W, F, O, delays } = j.info, w = (k) => Float64Array.from(j.weights[k].data ?? j.weights[k]);
   const WA = w('WA'), bA = w('bA'), aA = w('aA').map(sigmoid), WU = w('WU'), bW = w('bW'), aW = w('aW').map(sigmoid), loop = w('loop'), oW = w('oW'), oA = w('oA'), bo = w('bo');
   const D = delays.length, keep = Math.max(...delays) + 1;
-  const vA = new Float64Array(A), vW = new Float64Array(W), sW = new Float64Array(W), sWprev = new Float64Array(W), out = new Float64Array(O);
+  const vA = new Float64Array(A), vW = new Float64Array(W), sW = new Float64Array(W), sWprev = new Float64Array(W), out = new Float64Array(O), I = new Float64Array(W);
+  // the weights turned around once, so that a spike adds one contiguous row (only the neurons that spiked cost anything; the sums come in the same order as before)
+  const WUt = Array.from({ length: D }, (_, d) => { const t = new Float64Array(A * W); for (let k = 0; k < W; k++) for (let a = 0; a < A; a++) t[a * W + k] = WU[(d * W + k) * A + a]; return t; });
+  const loopT = new Float64Array(W * W); for (let k = 0; k < W; k++) for (let m = 0; m < W; m++) loopT[m * W + k] = loop[k * W + m];
   let hist = Array.from({ length: keep }, () => new Float64Array(A));       // hist[0] = the spikes of the first layer now, hist[d] = d frames ago
   return {
     A, W, F, O, delays,
@@ -25,12 +28,10 @@ export function makeNoteNet(j) {
         vA[a] = aA[a] * vA[a] * (before ? 1 - before[a] : 1) + (1 - aA[a]) * I; now[a] = vA[a] > THETA ? 1 : 0;
       }
       sWprev.set(sW);
-      for (let k = 0; k < W; k++) {
-        let I = bW[k];
-        for (let d = 0; d < D; d++) { const s = hist[delays[d]], at = (d * W + k) * A; for (let a = 0; a < A; a++) if (s[a]) I += WU[at + a]; }
-        for (let m = 0; m < W; m++) if (sWprev[m]) I += loop[k * W + m];
-        vW[k] = aW[k] * vW[k] * (1 - sWprev[k]) + (1 - aW[k]) * I; sW[k] = vW[k] > THETA ? 1 : 0;
-      }
+      I.set(bW);
+      for (let d = 0; d < D; d++) { const s = hist[delays[d]], t = WUt[d]; for (let a = 0; a < A; a++) if (s[a]) { const r = a * W; for (let k = 0; k < W; k++) I[k] += t[r + k]; } }
+      for (let m = 0; m < W; m++) if (sWprev[m]) { const r = m * W; for (let k = 0; k < W; k++) I[k] += loopT[r + k]; }
+      for (let k = 0; k < W; k++) { vW[k] = aW[k] * vW[k] * (1 - sWprev[k]) + (1 - aW[k]) * I[k]; sW[k] = vW[k] > THETA ? 1 : 0; }
       for (let o = 0; o < O; o++) {
         let z = bo[o];
         for (let k = 0; k < W; k++) if (sW[k]) z += oW[o * W + k];
@@ -42,19 +43,20 @@ export function makeNoteNet(j) {
   };
 }
 
-/** The curves of all notes over a whole sound. ear: from listen(). @returns { n, on, start } Float32Array(NOTES * n) each, note k at k * n */
-export function noteCurves(net, ear) {
-  const n = ear.n, K = ear.notes ?? NOTES, on = new Float32Array(K * n), start = new Float32Array(K * n), u = new Float32Array(n * NF);
-  for (let k = 0; k < K; k++) {
+/** The curves of all notes over a whole sound. ear: from listen(). from, to: only the notes from..to-1 (counted from the lowest note of the ears), so a song can be shared out over several workers.
+ *  @returns { n, on, start } Float32Array((to - from) * n) each, note k at (k - from) * n */
+export function noteCurves(net, ear, from = 0, to = ear.notes ?? NOTES) {
+  const n = ear.n, K = to - from, on = new Float32Array(K * n), start = new Float32Array(K * n), u = new Float32Array(n * NF);
+  for (let k = from; k < to; k++) {
     noteInputs(ear, k, u); net.reset();
-    for (let t = 0; t < n; t++) { const p = net.step(u.subarray(t * NF, (t + 1) * NF)); on[k * n + t] = p[0]; start[k * n + t] = p[1]; }
+    for (let t = 0; t < n; t++) { const p = net.step(u.subarray(t * NF, (t + 1) * NF)); on[(k - from) * n + t] = p[0]; start[(k - from) * n + t] = p[1]; }
   }
-  return { n, on, start, notes: K, noteLo: ear.noteLo ?? NOTE_LO, dt: ear.fps ? 1 / ear.fps : SECONDS_PER_FRAME };
+  return { n, on, start, notes: K, noteLo: (ear.noteLo ?? NOTE_LO) + from, dt: ear.fps ? 1 / ear.fps : SECONDS_PER_FRAME };
 }
 
 /** Curves to a note list. opts: { on (level of "sounding", 0.5), start (level of "struck", 0.5), minFrames (3), hold (frames below the level that end a note, 2), gap (fewest frames between two strikes of one note, 3),
  *  smooth (frames averaged over, 1 = none), edge (a rise of "sounding" with no strike near it also starts a note, true) }
- *  @returns [{ midi, on, off (seconds) }] sorted by start */
+ *  @returns [{ midi, on, off (seconds), p (how surely it sounds: the mean of "sounding" over the note, 0 to 1) }] sorted by start */
 export function decodeNotes(c, opts = {}) {
   const n = c.n, L = opts.on ?? 0.5, S = opts.start ?? 0.5, minFrames = opts.minFrames ?? 3, hold = opts.hold ?? 2, gap = opts.gap ?? 3, edge = opts.edge ?? true, out = [];
   const on = blur(c.on, n, opts.smooth ?? 1), start = blur(c.start, n, opts.smooth ?? 1);
@@ -73,7 +75,8 @@ export function decodeNotes(c, opts = {}) {
       while (e < limit) { if (on[o + e] < L * 0.8) { if (!quiet) first = e; quiet++; if (quiet >= hold) break; } else quiet = 0; e++; }
       if (quiet) e = Math.max(s, first);                                                  // it ended where the first quiet frame came
       if (e - s < minFrames) continue;
-      out.push({ midi: lo + k, on: s * dt, off: e * dt });
+      let sum = 0; for (let t = s; t < e; t++) sum += on[o + t];
+      out.push({ midi: lo + k, on: s * dt, off: e * dt, p: sum / (e - s) });
     }
   }
   return out.sort((a, b) => a.on - b.on || a.midi - b.midi);

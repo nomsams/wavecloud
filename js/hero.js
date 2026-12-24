@@ -22,6 +22,8 @@ export const levelOf = (s) => (s < 0.45 ? 1 : s < 0.75 ? 2 : 3);
 export const stepOf = (v) => (v < 0.25 ? 0 : v < 0.5 ? 0.4 : v < 0.75 ? 0.7 : 1);
 
 const cache = new WeakMap();
+const FLY_SHORTEST = 0.08;    // seconds: a note of the fly shorter than this is not put on the highway
+const FLY_CHORD = 0.06;       // seconds: notes of one lane that start within this are one beat of the game (the tune keeps the lowest, the lead the highest)
 
 /** The notes of every lane: [{ t (s), len (s, 0 for a short note), s (strength 0..1) }], oldest first. What each lane listens for:
  *    kick    the bass band (about 40-100 Hz), on the beats and eighths of the song's own grid (kick-locked: the same grid as the waveform)
@@ -30,11 +32,13 @@ const cache = new WeakMap();
  *    tune    a melody below the middle of the song's own pitches, and lead above it: the strongest PITCHED peak of the spectrum (a peak that
  *            stands out from its neighbours, so drums are not taken for it), a new note whenever that pitch moves more than about 1.5 semitones
  *  @param spec {cols, rows, data[col * rows + row]} (the spectrogram)  @param duration seconds
- *  @param grid {at(t) -> {o, P}} the beat grid (seconds), or nothing: then the notes stay where the spectrogram puts them */
-export function extractNotes(spec, duration, grid = null) {
+ *  @param grid {at(t) -> {o, P}} the beat grid (seconds), or nothing: then the notes stay where the spectrogram puts them
+ *  @param fly the notes the note fly heard in the song [{ midi, on, off, p }] (js/herofly.js), or nothing: then tune and lead come from the peaks of the spectrogram. With it, tune is what the fly
+ *    heard below the middle of the song's own pitches and lead what it heard above; kick, snare and hats stay as they are */
+export function extractNotes(spec, duration, grid = null, fly = null) {
   if (!spec || !duration) return null;
   const hit = cache.get(spec);
-  if (hit) return hit;
+  if (hit && hit.fly === fly) return hit;
   const { cols: C, rows: R, data } = spec, per = C / duration, lanes = [], env = [];
   const norm = (e) => {                                                                       // 0..1 against the loud end of this lane, a little smoothed
     const sample = []; const stepS = Math.max(1, Math.floor(C / 1500)); for (let c = 0; c < C; c += stepS) sample.push(e[c]);
@@ -97,7 +101,9 @@ export function extractNotes(spec, duration, grid = null) {
   const vs = Array.from(val).sort((a, b) => a - b), vTop = Math.max(1, vs[Math.floor(vs.length * 0.95)] || 1), cs = Array.from(tonal).sort((a, b) => a - b), cTop = Math.max(10, cs[Math.floor(cs.length * 0.9)] || 10);
   for (let c = 0; c < C; c++) voiced[c] = tonal[c] >= Math.max(14, 0.3 * cTop) && val[c] >= 0.35 * vTop ? 1 : 0;
   const tone = [], tol = Math.max(1.6, R / 70), gapC = Math.max(2, Math.round(per * 0.25));                                               // 1.5 semitones in rows
-  for (let c = 0; c < C;) {
+  if (fly) {                                                                                  // the fly's notes: a pitch (a MIDI note) in place of the row, its sureness in place of the contrast
+    for (const n of fly) { const len = n.off - n.on; if (len >= FLY_SHORTEST && n.on < duration) tone.push({ t: Math.max(0, n.on), len: len >= 0.3 ? Math.round(Math.min(len, 6) * 4) / 4 : 0, s: clamp(((n.p ?? 0.9) - 0.75) / 0.25), row: n.midi }); }
+  } else for (let c = 0; c < C;) {
     if (!voiced[c]) { c++; continue; }
     let k = c, sum = rowP[c], n = 1, str = 0;
     for (;;) {                                                                                // goes on while the pitch holds; a drum hit over it (up to 0.2 s) does not end it
@@ -110,14 +116,17 @@ export function extractNotes(spec, duration, grid = null) {
     c = k + 1;
   }
   const rowsSorted = tone.map((x) => x.row).sort((a, b) => a - b), mid = rowsSorted.length ? rowsSorted[Math.floor(rowsSorted.length / 2)] : (t0r + t1r) / 2;
-  const low = settle(tone.filter((x) => x.row < mid), 4, 0.06), lead = settle(tone.filter((x) => x.row >= mid), 4, 0.06);
+  // the fly hears chords: of the notes that start together the tune keeps the lowest and the lead the highest, the way a player would take them
+  const one = (list, high) => { list.sort((a, b) => a.t - b.t || (high ? b.row - a.row : a.row - b.row)); const out = []; for (const x of list) { const p = out[out.length - 1]; if (p && x.t - p.t < FLY_CHORD) continue; out.push(x); } return out; };
+  const low = settle(fly ? one(tone.filter((x) => x.row < mid), false) : tone.filter((x) => x.row < mid), 4, 0.06), lead = settle(fly ? one(tone.filter((x) => x.row >= mid), true) : tone.filter((x) => x.row >= mid), 4, 0.06);
   lanes.push(kick, snare, hats, low, lead);
   // what is playing now, per lane (the frets light with it): the three bands, and the tune on its low or high side
   const eLow = new Float32Array(C), eLead = new Float32Array(C);
-  for (let c = 0; c < C; c++) if (voiced[c]) { const v = clamp(tonal[c] / (1.4 * cTop)); if (rowP[c] < mid) eLow[c] = v; else eLead[c] = v; }
+  if (fly) { for (const x of tone) { const e = x.row < mid ? eLow : eLead, v = Math.max(0.5, x.s), c1 = Math.min(C, Math.ceil((x.t + Math.max(x.len, 0.1)) * per)); for (let c = Math.max(0, Math.floor(x.t * per)); c < c1; c++) e[c] = Math.max(e[c], v); } }
+  else for (let c = 0; c < C; c++) if (voiced[c]) { const v = clamp(tonal[c] / (1.4 * cTop)); if (rowP[c] < mid) eLow[c] = v; else eLead[c] = v; }
   env.push(sK, sS, sH, eLow, eLead);
   for (const l of lanes) for (const n of l) n.lv = levelOf(n.s);
-  const out = { lanes, env, per };
+  const out = { lanes, env, per, fly };
   cache.set(spec, out);
   return out;
 }
@@ -126,7 +135,7 @@ const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${clamp(a)})`;
 const mix = (c, k) => [c[0] + (255 - c[0]) * k, c[1] + (255 - c[1]) * k, c[2] + (255 - c[2]) * k].map(Math.round);
 
 /** Draws the highway on the canvas of `canvas`. @param grid {o (a bar line, s), P (s per beat), M (beats per bar)} or null  @param fit the canvas sizer of waveform.js (returns {w, h, dpr}) @param light fewer glows (a phone)  @param game a HeroGame (when it is on, hit notes go, missed ones fade, and a tap flashes its lane) */
-export function drawHero(canvas, spec, time, duration, { fit, grid = null, light = false, game = null, noteGrid = null } = {}) {
+export function drawHero(canvas, spec, time, duration, { fit, grid = null, light = false, game = null, noteGrid = null, fly = null } = {}) {
   const f = fit(canvas);
   if (!f) return;
   const { w, h, dpr } = f, g = canvas.getContext('2d');
@@ -153,7 +162,7 @@ export function drawHero(canvas, spec, time, duration, { fit, grid = null, light
       g.beginPath(); g.moveTo(vx - hw * s, y); g.lineTo(vx + hw * s, y); g.stroke();
     }
   }
-  const song = extractNotes(spec, duration, noteGrid), flash = new Float32Array(N), laneW = (2 * hw) / N;
+  const song = extractNotes(spec, duration, noteGrid, fly), flash = new Float32Array(N), laneW = (2 * hw) / N;
   const gl = song && game?.on ? game.playing(song) : null;
   if (song) {
     for (let l = 0; l < N; l++) {

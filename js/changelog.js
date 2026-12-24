@@ -2,6 +2,14 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.64.0', date: '2026-12-24', title: 'Hero: the note fly plays the tune',
+    items: [
+      'The TUNE and LEAD lanes of Hero now come from the note fly, a small spiking brain that listens to the whole song and finds which notes are played and when each one starts and stops (it hears everything from E1 to E7), instead of the loudest peaks of the spectrogram. A chord is one note (the tune keeps the lowest, the lead the highest); a long note has a tail.',
+      'It listens in the background while you play: the hint under the highway says how far it is. Until it is done, and for a song it cannot hear, the lanes are made as before. A round that is already running keeps its notes; the fly\'s come with the next one. What it heard is kept on the device, so a song is listened to once.',
+      'On a phone or computer with at least 4 cores and 4 GB it uses the big fly (384 + 384 neurons, 6 MB, fetched once); on a weaker one the small fly (128 + 128). A two-minute song takes about a minute and a half on three cores. On our test melodies the big fly finds 78.7 % of the notes (the plain peak finder 62.2 %).',
+    ],
+  },
+  {
     v: '3.63.0', date: '2026-12-23', title: 'Dancer: the ninja run and the portal blaster',
     items: [
       'Ninja run: a hand sign, then she sprints off one side of the screen bent low with her arms trailing behind, and comes running back in from the other; next time the other way round.',

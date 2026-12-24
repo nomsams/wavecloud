@@ -7,6 +7,7 @@ import { Prefs } from './store.js';
 import { artReady, drawBackdrop, drawWindowWave, drawWindowSpectro, getAccent, fit } from './waveform.js';
 import { drawHero, extractNotes, HeroGame, laneAtX, DIFFS } from './hero.js';
 import { DriveGame, DRIVES, drawDrive, driveLaneAtX } from './drive.js';
+import { HeroFly } from './herofly.js';
 import { SmoothClock } from './clock.js';
 import { gridAt } from './gridmap.js';
 import { DiscoEngine, drawDisco } from './disco.js';
@@ -40,6 +41,7 @@ export class SheetStage {
       const b = e.target.closest('[data-stage]');
       if (b) this.setMode(b.dataset.stage);
     });
+    this.heroFly = new HeroFly({ onChange: () => { this.syncHeroHint(); this.onChange(); } });          // the note fly listens to the song for the TUNE and LEAD lanes
     this.guitar = new HeroGame(); this.drive = new DriveGame();                        // the two games of Hero; `game` is the one that is on
     this.clock = new SmoothClock(); this.heroAt = 0;
     this.buildHeroBar();
@@ -181,8 +183,22 @@ export class SheetStage {
   }
   /** the song's own beat grid for the notes of Hero (the kick lands on the beat) */
   noteGrid() { const m = this.track?.mix, d = this.duration; return m?.bpm && d ? { at: (x) => gridAt(m, x, d) } : null; }
+  /** the notes of Hero for this song: the lanes from the spectrogram, and the tune and lead from the note fly once it has heard the song. A game that is on keeps the notes it started with
+   *  (the fly may finish in the middle of a round: the new notes come with the next one) */
+  flyNow() {
+    const fly = this.heroFly.notes(this.track), on = this.game.on || this.drive.on;
+    if (!on) this.flyHeld = null;
+    else if (!this.flyHeld || this.flyHeld.id !== this.track?.id) this.flyHeld = { id: this.track?.id, fly };
+    return on ? this.flyHeld.fly : fly;
+  }
+  songNotes() { return extractNotes(this.spec, this.duration, this.noteGrid(), this.flyNow()); }
+  syncHeroHint() {
+    if (!this.heroHint) return;
+    const s = this.heroFly.state(this.track);
+    this.heroHint.textContent = s.status === 'listening' ? `Tap to play · the fly is listening ${Math.round(s.progress * 100)}%` : 'Tap to play';
+  }
   tapLane(e) {
-    const r = this.wave.getBoundingClientRect(), song = extractNotes(this.spec, this.duration, this.noteGrid());
+    const r = this.wave.getBoundingClientRect(), song = this.songNotes();
     if (!song || !this.isCurrent) return;
     this.game.tap(song, laneAtX(e.clientX - r.left, r.width, r.height), this.clock.peek(performance.now()) + this.player.outputOffset);
   }
@@ -283,6 +299,7 @@ export class SheetStage {
           this.refresh();
         });
       }
+      if (this.mode === 'hero') { this.heroFly.want(t); this.syncHeroHint(); }
     }
     this.updateMsg();
     this.onChange();
@@ -367,11 +384,11 @@ export class SheetStage {
     } else if (this.mode === 'hero') {                         // notes come down a highway to a hit line, from the spectrogram
       const ht = this.heroTime(now), dt = Math.min(0.1, Math.max(0, (now - this.heroAt) / 1000)), m = t.mix, g = m?.bpm && dur ? gridAt(m, ht, dur) : null, grid = g ? { o: g.o, P: g.P, M: m.mt || 4 } : null, light = Prefs.get('gifLight') !== 'off';
       this.heroAt = now;
-      const song = this.drive.on ? extractNotes(this.spec, dur, this.noteGrid()) : null;
+      const song = this.drive.on ? this.songNotes() : null;
       if (song) drawDrive(this.wave, song, ht, dur, { fit, grid, light, game: this.drive, now });
-      else drawHero(this.wave, this.spec, ht, dur, { fit, grid, light, game: this.game, noteGrid: this.noteGrid() });
+      else drawHero(this.wave, this.spec, ht, dur, { fit, grid, light, game: this.game, noteGrid: this.noteGrid(), fly: this.flyNow() });
       if (this.game.on) {
-        if (this.drive.on) { if (song) this.drive.update(song, ht, dt, now); } else this.game.update(extractNotes(this.spec, dur, this.noteGrid()), ht);
+        if (this.drive.on) { if (song) this.drive.update(song, ht, dt, now); } else this.game.update(this.songNotes(), ht);
         const txt = `${this.drive.on && this.drive.isAuto(now) ? 'AUTO · ' : ''}${this.game.score} · ×${this.game.combo} · ${Math.round(this.game.accuracy * 100)}%`, el = this.heroBar.querySelector('.hero-score');
         if (el.textContent !== txt) el.textContent = txt;
       }

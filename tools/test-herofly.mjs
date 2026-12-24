@@ -1,0 +1,77 @@
+// node tools/test-herofly.mjs - the note fly in Hero: the work shared out over workers, the notes put together, and the TUNE and LEAD lanes made from them (js/herofly.js, fly/notes.worker.js's steps, js/hero.js)
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { share, pickNet, HERO_LO, HERO_HI } from '../js/herofly.js';
+import { makeNoteNet, noteCurves, decodeNotes } from '../fly/notes.js';
+import { listen, NOTE_LO } from '../fly/notewide.js';
+import { extractNotes, LANES } from '../js/hero.js';
+import { clip } from '../train/notegen.mjs';
+import { matchNotes } from '../train/notescore.mjs';
+
+let ran = 0;
+const test = async (name, fn) => { await fn(); ran++; console.log('ok  ', name); };
+const json = (f) => JSON.parse(fs.readFileSync(new URL(f, import.meta.url), 'utf8'));
+
+await test('sharing: the notes E1 to E7 are cut into stretches that cover them all, once, whatever the number of workers', () => {
+  for (const n of [1, 2, 3, 4]) {
+    const parts = share(n), seen = new Set();
+    assert.equal(parts.length, n);
+    for (const [a, b] of parts) { assert.ok(b > a); for (let k = a; k < b; k++) { assert.ok(!seen.has(k)); seen.add(k); } }
+    assert.equal(seen.size, HERO_HI - HERO_LO + 1); assert.ok(seen.has(HERO_LO - NOTE_LO) && seen.has(HERO_HI - NOTE_LO));
+  }
+});
+
+await test('device: a phone or laptop with few cores or little memory gets the small fly and fewer workers, a strong one the big fly', () => {
+  assert.deepEqual(pickNet({ hardwareConcurrency: 8, deviceMemory: 8 }), ['notes-big.json', 3]);
+  assert.deepEqual(pickNet({ hardwareConcurrency: 8, deviceMemory: 2 }), ['notes-wide.json', 2]);
+  assert.deepEqual(pickNet({ hardwareConcurrency: 2, deviceMemory: 8 }), ['notes-wide.json', 1]);
+  assert.deepEqual(pickNet({}), ['notes-wide.json', 1]);
+});
+
+await test('the big fly: 384 + 384 neurons, its level is the one it was scored with, and it hears a played note', () => {
+  const j = json('../fly/notes-big.json'), net = makeNoteNet(j);
+  assert.equal(j.info.A, 384); assert.equal(j.info.W, 384); assert.deepEqual(j.info.level, { on: 0.8, start: 0.5, smooth: 3 });
+  const pcm = new Float32Array(44100 * 2); for (let i = 22050; i < pcm.length; i++) pcm[i] = 0.5 * Math.sin((2 * Math.PI * 440 * i) / 44100);
+  const ear = listen(pcm), a4 = 69 - NOTE_LO, c = noteCurves(net, ear, a4 - 1, a4 + 2);
+  assert.equal(c.notes, 3); assert.equal(c.noteLo, 68);
+  const got = decodeNotes(c, j.info.level);
+  assert.ok(got.some((x) => x.midi === 69 && x.on > 0.4 && x.on < 0.6 && x.p > 0.8), JSON.stringify(got));
+  assert.ok(got.every((x) => x.midi === 69), 'only A4 sounds');
+});
+
+await test('the pieces: curves worked out in stretches and decoded give the very notes that one pass gives (what the workers do)', () => {
+  const j = json('../fly/notes-wide.json'), net = makeNoteNet(j), c = clip(9e6 + 1, { seconds: 4, rate: 44100, minMidi: 16, maxMidi: 135, lo: 48, hi: 76, shapes: ['sine', 'triangle'] }), ear = listen(c.pcm);
+  const key = (x) => `${x.midi}:${x.on.toFixed(3)}:${x.off.toFixed(3)}`, whole = decodeNotes(noteCurves(net, ear, 40, 80), j.info.level), pieces = [];
+  for (const [a, b] of [[40, 56], [56, 70], [70, 80]]) for (let k = a; k < b; k += 3) pieces.push(...decodeNotes(noteCurves(net, ear, k, Math.min(b, k + 3)), j.info.level));
+  pieces.sort((x, y) => x.on - y.on || x.midi - y.midi);
+  assert.deepEqual(pieces.map(key), whole.map(key)); assert.ok(whole.length > 3);
+  assert.ok(whole.every((x) => x.p > 0 && x.p <= 1), 'every note says how surely it sounds');
+});
+
+await test('lanes: with the fly\'s notes, TUNE and LEAD are what it heard (low and high), on the beat grid, the kick/snare/hats lanes stay, and without the fly nothing changes', () => {
+  const dur = 12, per = 50, C = dur * per, R = 100, data = new Uint8Array(C * R).fill(12), spec = { cols: C, rows: R, data }, grid = { at: () => ({ o: 0.1, P: 0.5 }) };
+  for (let t = 1.1; t < 11; t += 0.5) for (let c = Math.floor((t + 0.04) * per); c < Math.floor((t + 0.12) * per); c++) for (let r = 0; r < 14; r++) data[c * R + r] = 230;
+  const plain = extractNotes(spec, dur, grid), fly = [
+    { midi: 40, on: 2.1, off: 2.6, p: 0.95 }, { midi: 43, on: 2.12, off: 2.6, p: 0.9 }, { midi: 40, on: 4.1, off: 5.4, p: 0.9 },   // low: a chord (the tune keeps the lowest), then a long note
+    { midi: 72, on: 3.1, off: 3.5, p: 0.97 }, { midi: 76, on: 3.11, off: 3.5, p: 0.8 }, { midi: 79, on: 6.1, off: 6.14, p: 0.9 }, { midi: 74, on: 7.6, off: 8.0, p: 0.85 },  // high: a chord (the lead keeps the highest), a blip too short, a note
+  ];
+  const song = extractNotes(spec, dur, grid, fly);
+  assert.notEqual(song, plain); assert.equal(extractNotes(spec, dur, grid, fly), song, 'the same notes come from the cache'); assert.deepEqual(extractNotes(spec, dur, grid).lanes, plain.lanes, 'without the fly the lanes are what they were'); assert.equal(plain.fly, null);
+  assert.equal(song.lanes.length, LANES.length); assert.deepEqual(song.lanes[0].map((n) => n.t), plain.lanes[0].map((n) => n.t), 'the kicks are the same');
+  const near = (lane, t) => song.lanes[lane].find((n) => Math.abs(n.t - t) < 0.08);
+  assert.ok(near(3, 2.1) && !song.lanes[3].some((n) => Math.abs(n.t - 2.12) < 0.03 && n !== near(3, 2.1)), 'a chord in the tune is one note'); assert.ok(near(3, 4.1)?.len >= 1, 'a long note has a tail');
+  assert.ok(near(4, 3.1) && near(4, 7.6), 'the lead has the high notes'); assert.equal(song.lanes[4].length, 2, 'a blip is no note, a chord one');
+  assert.equal(song.lanes[3].length, 2); assert.ok(song.lanes[3].every((n) => n.lv >= 1 && n.lv <= 3));
+  assert.ok(song.env[3].some((v) => v > 0) && song.env[4].some((v) => v > 0), 'the frets light with the fly\'s notes');
+});
+
+await test('end to end: the shipped small fly hears a made-up melody the way the lanes need it, in the time a page can afford', () => {
+  const j = json('../fly/notes-wide.json'), net = makeNoteNet(j), c = clip(9e6 + 7, { seconds: 8, rate: 44100, minMidi: 16, maxMidi: 135, lo: 52, hi: 88, shapes: ['sine', 'triangle', 'saw', 'flute'] }), t0 = performance.now();
+  const ear = listen(c.pcm), notes = []; for (const [a, b] of share(1)) for (let k = a; k < b; k += 3) notes.push(...decodeNotes(noteCurves(net, ear, k, Math.min(b, k + 3)), j.info.level));
+  const secs = (performance.now() - t0) / 1000, m = matchNotes(c.notes, notes, 0.05, NOTE_LO, 135), f = (2 * m.hit) / (m.ref + m.est);
+  assert.ok(f > 0.6, `F1 ${f.toFixed(2)}`); assert.ok(secs < 8 * 3, `${secs.toFixed(1)} s for 8 s of sound`);
+  const dur = 8, per = 50, spec = { cols: dur * per, rows: 100, data: new Uint8Array(dur * per * 100).fill(12) }, song = extractNotes(spec, dur, null, notes);
+  assert.ok(song.lanes[3].length + song.lanes[4].length >= 5, 'the lanes have notes: ' + (song.lanes[3].length + song.lanes[4].length));
+});
+
+console.log(`\n${ran} checks passed`);
