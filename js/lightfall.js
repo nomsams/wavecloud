@@ -3,18 +3,21 @@
 // The trails are one shape seen in perspective: a path (down, a quarter turn, then along the floor) that all of them share, each at its own place to the left or right. So the path is
 // worked out once per screen size and a trail is just cx + u * spread[s] at height y[s]. The graphics card draws them (one strip of triangles, repeated for every trail): each frame only
 // sends where each comet is and how each trail is lit. Without WebGL2 a lighter picture is drawn with plain lines.
+// On a drop (eng.drop, 0..1, js/drops.js) the fall changes and then changes back: the trails turn into flowing waves, spread wider, the soft bend becomes a sharp corner onto
+// the floor, the comets hurry and the colours move round (an unlit trail goes from blue to crimson).
 
-export const SAMPLES = 40;
+export const SAMPLES = 64;                 // enough points for the waves of a drop
 const SPREAD = 0.28;                       // how far to the side the outermost trail stands where it falls (of the width)
 const IDLE = [20, 50, 215];                // the colour of a trail that no sound lights
+const IDLE_DROP = [148, 0, 63];            // and on a drop
 const FLOATS = 8;                          // per trail: u, width, where the comet's head is, its length, r, g, b, how lit
 
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 
 /** the shared path for a screen of w x h: y (screen height), spread (how wide a step to the side is there) and near (how big things are there, 1 where it falls), at SAMPLES points
- *  evenly spaced along what you see, from just above the top to below the bottom */
-export function profileFor(w, h) {
-  const horizon = h * 0.34, eye = h * 0.17, top = horizon + eye + h * 0.04, bendY = h * 0.36, bendD = 0.45, dEnd = eye / (h * 1.12 - horizon), W = Math.max(w, h * 0.6);
+ *  evenly spaced along what you see, from just above the top to below the bottom. `sharp`: the path of a drop, with next to no bend */
+export function profileFor(w, h, sharp = false) {
+  const horizon = h * 0.34, eye = h * 0.17, top = horizon + eye + h * 0.04, bendY = h * (sharp ? 0.03 : 0.36), bendD = sharp ? 0.05 : 0.45, dEnd = eye / (h * 1.12 - horizon), W = Math.max(w, h * 0.6);
   const fine = [];
   const put = (up, d) => fine.push({ y: horizon + (eye - up) / d, spread: W / d, near: 1 / d });
   for (let i = 0; i < 60; i++) put(top + (bendY - top) * (i / 60), 1);                                            // falling
@@ -45,7 +48,7 @@ export function makeTrails(n, seed = 7) {
   });
 }
 
-function hsl(h, s, l) {
+export function hsl(h, s, l) {
   const a = s * Math.min(l, 1 - l);
   const f = (n) => { const k = (n + h / 30) % 12; return 255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))); };
   return [f(0), f(8), f(4)];
@@ -57,19 +60,24 @@ export function colourOf(scheme, v, accent) {
   if (scheme === 'synth') { const [a, b, f] = v < 0.5 ? [SYNTH[0], SYNTH[1], v * 2] : [SYNTH[1], SYNTH[2], v * 2 - 1]; return a.map((c, i) => c + (b[i] - c) * f); }
   return hsl((((190 - v * 320) % 360) + 360) % 360, 1, 0.53);              // cyan in the middle, then green, yellow, red, magenta, blue at the sides
 }
+/** all colours turn warm on a drop: crimson in the middle, then red, orange, yellow and some green */
+const warm = (v) => hsl((335 + v * 120) % 360, 1, 0.53);
+const fold = (x) => { const v = ((x % 2) + 2) % 2; return v > 1 ? 2 - v : v; };
 
 /** moves the comets on by dt seconds and writes what the drawing needs of every trail into `out` (FLOATS each) */
 export function stepTrails(trails, eng, { dt, turn, colours, accent, out }) {
-  const N = eng.bands.length, ks = eng.kickSharp;
+  const N = eng.bands.length, ks = eng.kickSharp, drop = eng.drop || 0;
   let energy = 0;
   for (let i = 0; i < N; i++) energy += eng.bands[i] / N;
   trails.forEach((tr, i) => {
-    const lit = clamp(eng.bands[Math.min(N - 1, Math.floor(tr.band * N))] * 1.05 + ks * 0.3 * (1 - tr.far));
-    tr.phase = (tr.phase + dt * tr.speed * (0.07 + 0.3 * energy + 0.45 * ks)) % (1 + tr.len);
-    const v = (((tr.far + turn) % 2) + 2) % 2, own = colourOf(colours, v > 1 ? 2 - v : v, accent), mix = clamp((lit - 0.12) * 1.7);
+    const lit = clamp((eng.bands[Math.min(N - 1, Math.floor(tr.band * N))] * 1.05 + ks * 0.3 * (1 - tr.far)) * (1 + 0.35 * drop));
+    tr.phase = (tr.phase + dt * tr.speed * (0.07 + 0.3 * energy + 0.45 * ks) * (1 + 0.8 * drop)) % (1 + tr.len);
+    const mix = clamp((lit - 0.12) * 1.7);
+    let own = colourOf(colours, fold(tr.far + turn + 0.45 * drop), accent);
+    if (drop > 0.01 && colours === 'mixed') { const hot = warm(fold(tr.far + turn * 0.5)); own = own.map((c, k) => c + (hot[k] - c) * drop * 0.9); }
     const at = i * FLOATS;
     out[at] = tr.u; out[at + 1] = tr.wide; out[at + 2] = tr.phase; out[at + 3] = tr.len;
-    for (let c = 0; c < 3; c++) out[at + 4 + c] = (IDLE[c] + (own[c] - IDLE[c]) * mix) / 255;
+    for (let c = 0; c < 3; c++) { const idle = IDLE[c] + (IDLE_DROP[c] - IDLE[c]) * drop; out[at + 4 + c] = (idle + (own[c] - idle) * mix) / 255; }
     out[at + 7] = lit;
   });
   return energy;
@@ -80,14 +88,23 @@ in vec2 corner;                 // which point of the path, which side of the tr
 in vec4 shape;                  // u, width, head of the comet, its length
 in vec4 tint;                   // colour, how lit
 uniform vec3 path[${SAMPLES}];  // y, spread, near
+uniform vec3 sharp[${SAMPLES}]; // the same, of the drop
 uniform vec2 res;
-uniform float dpr, kick;
+uniform float dpr, kick, drop, time;
 out vec4 vTint; out float vAlong, vSide, vHead, vLen, vThin;
+vec3 road(int i) { return mix(path[i], sharp[i], drop); }
+vec2 point(int i) {
+  vec3 p = road(i);
+  float s = float(i) / ${SAMPLES - 1}.0;
+  // the waves of a drop run down the trail; neighbours wave together
+  float wave = sin(s * 34.0 - time * 3.2 + shape.x * 23.0) + 0.45 * sin(s * 61.0 - time * 5.1 + shape.x * 57.0);
+  return vec2(res.x * 0.5 + shape.x * p.y * (1.0 + 0.6 * drop) + drop * wave * p.z * min(res.x, res.y) * 0.011, p.x);
+}
 void main() {
   int i = int(corner.x);
-  vec3 p = path[i], a = path[max(i - 1, 0)], b = path[min(i + 1, ${SAMPLES - 1})];
-  vec2 pos = vec2(res.x * 0.5 + shape.x * p.y, p.x);
-  vec2 dir = vec2(shape.x * (b.y - a.y), b.x - a.x);
+  vec3 p = road(i);
+  vec2 pos = point(i);
+  vec2 dir = point(min(i + 1, ${SAMPLES - 1})) - point(max(i - 1, 0));
   vec2 n = normalize(vec2(-dir.y, dir.x));
   float s = corner.x / ${SAMPLES - 1}.0, d = shape.z - s;
   float comet = d >= -0.03 && d < shape.w ? 1.0 - clamp(d / shape.w, 0.0, 1.0) : 0.0;
@@ -125,14 +142,14 @@ function makeGl() {
   const attr = (name, size, stride, offset, divisor) => { const loc = gl.getAttribLocation(prog, name); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, gl.FLOAT, false, stride, offset); gl.vertexAttribDivisor(loc, divisor); };
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, strip, gl.STATIC_DRAW); attr('corner', 2, 8, 0, 0);
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); attr('shape', 4, FLOATS * 4, 0, 1); attr('tint', 4, FLOATS * 4, 16, 1);
-  const U = (name) => gl.getUniformLocation(prog, name), uPath = U('path'), uRes = U('res'), uDpr = U('dpr'), uKick = U('kick');
+  const U = (name) => gl.getUniformLocation(prog, name), uPath = U('path'), uSharp = U('sharp'), uRes = U('res'), uDpr = U('dpr'), uKick = U('kick'), uDrop = U('drop'), uTime = U('time');
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
   return {
     canvas, gl,
-    draw(w, h, dpr, kick, path, data, n) {
+    draw(w, h, dpr, kick, drop, time, path, sharp, data, n) {
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
       gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
-      gl.uniform3fv(uPath, path); gl.uniform2f(uRes, w, h); gl.uniform1f(uDpr, dpr); gl.uniform1f(uKick, kick);
+      gl.uniform3fv(uPath, path); gl.uniform3fv(uSharp, sharp); gl.uniform2f(uRes, w, h); gl.uniform1f(uDpr, dpr); gl.uniform1f(uKick, kick); gl.uniform1f(uDrop, drop); gl.uniform1f(uTime, time);
       gl.bufferData(gl.ARRAY_BUFFER, data, gl.STREAM_DRAW);                   // the last buffer bound is the one of the trails
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, SAMPLES * 2, n);
     },
@@ -155,6 +172,16 @@ function drawLines(g, path, data, n, cx, dpr) {
 
 const states = new WeakMap();
 
+const pack = (p) => { const out = new Float32Array(SAMPLES * 3); for (let i = 0; i < SAMPLES; i++) out.set([p.y[i], p.spread[i], p.near[i]], i * 3); return out; };
+
+/** darkens the picture from where the player's controls begin (device pixels) so that they can be read; nothing when `shade` is null (full screen) */
+export function shadeControls(g, w, h, shade) {
+  if (shade == null || shade >= h) return;
+  const from = shade - h * 0.1, dark = g.createLinearGradient(0, from, 0, h);
+  dark.addColorStop(0, 'rgba(0,0,0,0)'); dark.addColorStop(clamp((h * 0.16) / (h - from)), 'rgba(0,0,0,0.62)'); dark.addColorStop(1, 'rgba(0,0,0,0.72)');
+  g.fillStyle = dark; g.fillRect(0, from, w, h - from);
+}
+
 /** draws it all on a clear canvas of w x h device pixels. `eng` is the Disco engine (bands 0..1 low to high, kickSharp, melodyFlash); t in seconds. `shade`: the height (device pixels)
  *  where the player's controls begin, from where the picture is darkened so that they can be read (none in full screen) */
 export function drawLightFall(g, eng, { w, h, dpr, t, accent, colours = 'mixed', shade = null }) {
@@ -166,8 +193,7 @@ export function drawLightFall(g, eng, { w, h, dpr, t, accent, colours = 'mixed',
   if (st.n !== n) { st.n = n; st.trails = makeTrails(n); st.data = new Float32Array(n * FLOATS); }
   if (st.w !== w || st.h !== h) {
     st.w = w; st.h = h; st.path = profileFor(w, h);
-    st.packed = new Float32Array(SAMPLES * 3);
-    for (let i = 0; i < SAMPLES; i++) st.packed.set([st.path.y[i], st.path.spread[i], st.path.near[i]], i * 3);
+    st.packed = pack(st.path); st.sharp = pack(profileFor(w, h, true));
   }
   const energy = stepTrails(st.trails, eng, { dt, turn: st.turn, colours, accent, out: st.data });
   st.turn += dt * energy * 0.06;                                                    // the colours drift round while there is music
@@ -177,12 +203,8 @@ export function drawLightFall(g, eng, { w, h, dpr, t, accent, colours = 'mixed',
   g.globalCompositeOperation = 'lighter';
   g.fillStyle = `rgba(190,205,255,${(0.35 + 0.4 * eng.melodyFlash).toFixed(3)})`;
   for (const s of st.stars) { s.y = (s.y + dt * 0.012 * s.z * (1 + 3 * energy)) % 1; const r = s.z * 1.3 * dpr; g.fillRect(s.x * w, s.y * h, r, r); }
-  if (st.gl) { st.gl.draw(w, h, dpr, eng.kickSharp, st.packed, st.data, n); g.drawImage(st.gl.canvas, 0, 0); }
+  if (st.gl) { st.gl.draw(w, h, dpr, eng.kickSharp, eng.drop || 0, t % 1000, st.packed, st.sharp, st.data, n); g.drawImage(st.gl.canvas, 0, 0); }
   else drawLines(g, st.path, st.data, n, w / 2, dpr);
   g.globalCompositeOperation = 'source-over';
-  if (shade != null && shade < h) {
-    const from = shade - h * 0.1, dark = g.createLinearGradient(0, from, 0, h);
-    dark.addColorStop(0, 'rgba(0,0,0,0)'); dark.addColorStop(clamp((h * 0.16) / (h - from)), 'rgba(0,0,0,0.62)'); dark.addColorStop(1, 'rgba(0,0,0,0.72)');
-    g.fillStyle = dark; g.fillRect(0, from, w, h - from);
-  }
+  shadeControls(g, w, h, shade);
 }

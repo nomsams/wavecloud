@@ -2,6 +2,14 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.66.0', date: '2026-12-27', title: 'Disco: the drop changes the picture, and a Night tunnel',
+    items: [
+      'Light fall now changes at the drop: the trails turn into flowing waves, spread wider, bend in a sharp corner and go warm, from crimson to yellow. When the drop is over it glides back.',
+      'New look: open Bars and pick Night tunnel. A neon tunnel you drive through at night, with a sun at the far end. It winds and banks like the road in Drive, the rings reach you on the beat, and each ring keeps the shape the music had when it appeared far off. At the drop it throws out, twists, runs hot and streaks fly past.',
+      'The drop comes from the song analysis, so it happens in songs where a drop was found.',
+    ],
+  },
+  {
     v: '3.65.0', date: '2026-12-27', title: 'Disco: Light fall',
     items: [
       'A new look for Disco mode: open Bars and pick Light fall. A few hundred light trails come down from the top, bend and run out towards you. Quiet, they are a dim blue; the music lights them in their colours, the lows in the middle and the highs towards the sides, and pushes them on the kick.',

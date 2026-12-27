@@ -8,6 +8,8 @@ import { fit, getAccent } from './waveform.js';
 import { clamp } from './util.js';
 import { drawBars, drawExtras } from './bars.js';
 import { drawLightFall } from './lightfall.js';
+import { drawNightTunnel } from './nighttunnel.js';
+import { inDrop, easeDrop } from './drops.js';
 
 const F_MIN = 38, F_MAX = 14000;
 
@@ -47,6 +49,7 @@ export class DiscoEngine {
     this.beatTime = null; this.prevBass = 0; this.avgFlux = 0.02; this.bassLevel = 0;
     this.series = []; this.lastCalc = 0; this.sparkles = []; this.lastT = 0;
     this.grid = null;            // precomputed { bpm, offset } from the build step
+    this.mix = null; this.drop = 0; this.songTime = null;      // the song analysis (drops, js/drops.js), how far into the drop look, and where the song is
     this.kickSharp = 0; this.melodyFlash = 0;
   }
 
@@ -67,6 +70,8 @@ export class DiscoEngine {
   update(now, playing, trackTime) {
     const t = now / 1000, dt = clamp((now - this.lastT) / 1000, 0.001, 0.1);
     this.lastT = now;
+    this.songTime = trackTime;
+    this.drop = easeDrop(this.drop, playing && trackTime != null && inDrop(this.mix, trackTime + 0.2), dt);    // a fifth of a second early, so that the change lands with the hit
     const N = this.N;
     if (!this.analyser || !playing || !this.ranges) {       // fade out when paused
       const d = Math.exp(-dt * 6);
@@ -191,7 +196,10 @@ export function drawDisco(canvas, eng, now, look = {}) {
   const g = canvas.getContext('2d');
   g.clearRect(0, 0, w, h);
   const [ar, ag, ab] = getAccent(), t = now / 1000, k = eng.kick, ks = eng.kickSharp;
-  if (look.style === 'fall') { drawLightFall(g, eng, { w, h, dpr, t, accent: [ar, ag, ab], colours: look.colours, shade: look.full || look.bottom == null ? null : look.bottom * dpr }); return; }      // light trails instead of bars, ring and sparkles
+  if (look.style === 'fall' || look.style === 'tunnel') {          // a picture of its own instead of bars, ring and sparkles
+    (look.style === 'fall' ? drawLightFall : drawNightTunnel)(g, eng, { w, h, dpr, t, accent: [ar, ag, ab], colours: look.colours, shade: look.full || look.bottom == null ? null : look.bottom * dpr });
+    return;
+  }
   const acc = (a) => `rgba(${ar},${ag},${ab},${a})`;
 
   // kick: soft screen flash (capped, so it never strobes hard) and a burst + ring from the centre
