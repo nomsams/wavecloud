@@ -110,6 +110,7 @@ export class SheetStage {
       const b = e.target.closest('[data-key]');
       if (!b) return;
       Prefs.set(b.dataset.key, b.dataset.v);
+      if (b.dataset.key === 'barStyle' && b.dataset.v === 'fall') Prefs.set('barColor', 'mixed');       // Light fall starts in all its colours (Theme and Synthwave can be picked after)
       this.syncBars(); this.onChange();
     });
     this.syncBars();
@@ -117,7 +118,9 @@ export class SheetStage {
   syncBars() {
     for (const b of this.barsPanel.querySelectorAll('[data-key]')) { const on = Prefs.get(b.dataset.key) === b.dataset.v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
     // anything but the original look is drawn in front of the party stage, where it can be seen
-    this.sheetEl.classList.toggle('bars-front', Prefs.get('barStyle') !== 'led' || Prefs.get('barPlace') !== 'middle');
+    const fall = Prefs.get('barStyle') === 'fall';                  // a backdrop: it stays behind the party stage, and has no place or extras of its own
+    this.sheetEl.classList.toggle('bars-front', !fall && (Prefs.get('barStyle') !== 'led' || Prefs.get('barPlace') !== 'middle'));
+    for (const b of this.barsPanel.querySelectorAll('[data-key="barPlace"], [data-key="barExtras"], [data-key="barRing"]')) b.closest('.bars-row').hidden = fall;
   }
   /** what drawDisco needs: the choice, and which part of the screen the controls leave free */
   barLook(now) {

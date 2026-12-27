@@ -1,7 +1,7 @@
 // The frequency bars of Disco mode. How they look, where they stand and their colours are chosen apart, in any combination:
 // a place lays out "runs" of bars (each with a foot, a way it grows and a longest length), a style draws along them.
 
-export const BAR_STYLES = [['off', 'Hidden'], ['led', 'LED'], ['tubes', 'Neon tubes'], ['ribbon', 'Neon wave'], ['liquid', 'Liquid blob'], ['laser', 'Lasers']];
+export const BAR_STYLES = [['off', 'Hidden'], ['led', 'LED'], ['tubes', 'Neon tubes'], ['ribbon', 'Neon wave'], ['liquid', 'Liquid blob'], ['laser', 'Lasers'], ['fall', 'Light fall']];      // 'fall' is no bars: trails over the whole screen (js/lightfall.js)
 export const BAR_PLACES = [['mirror', 'Mirror (from the middle)'], ['middle', 'Middle'], ['bottom', 'Bottom'], ['sides', 'Sides'], ['frame', 'Top + bottom'], ['ring', 'Ring']];
 export const BAR_COLOURS = [['mixed', 'Mixed'], ['theme', 'Theme'], ['synth', 'Synthwave']];
 

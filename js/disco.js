@@ -7,6 +7,7 @@
 import { fit, getAccent } from './waveform.js';
 import { clamp } from './util.js';
 import { drawBars, drawExtras } from './bars.js';
+import { drawLightFall } from './lightfall.js';
 
 const F_MIN = 38, F_MAX = 14000;
 
@@ -190,6 +191,7 @@ export function drawDisco(canvas, eng, now, look = {}) {
   const g = canvas.getContext('2d');
   g.clearRect(0, 0, w, h);
   const [ar, ag, ab] = getAccent(), t = now / 1000, k = eng.kick, ks = eng.kickSharp;
+  if (look.style === 'fall') { drawLightFall(g, eng, { w, h, dpr, t, accent: [ar, ag, ab], colours: look.colours, shade: look.full || look.bottom == null ? null : look.bottom * dpr }); return; }      // light trails instead of bars, ring and sparkles
   const acc = (a) => `rgba(${ar},${ag},${ab},${a})`;
 
   // kick: soft screen flash (capped, so it never strobes hard) and a burst + ring from the centre

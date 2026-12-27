@@ -2,6 +2,13 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.65.0', date: '2026-12-27', title: 'Disco: Light fall',
+    items: [
+      'A new look for Disco mode: open Bars and pick Light fall. A few hundred light trails come down from the top, bend and run out towards you. Quiet, they are a dim blue; the music lights them in their colours, the lows in the middle and the highs towards the sides, and pushes them on the kick.',
+      'It covers the whole screen behind the dancer and the GIFs. The Colours choice (Mixed, Theme, Synthwave) applies to it.',
+    ],
+  },
+  {
     v: '3.64.0', date: '2026-12-24', title: 'Hero: the note fly plays the tune',
     items: [
       'The TUNE and LEAD lanes of Hero now come from the note fly, a small spiking brain that listens to the whole song and finds which notes are played and when each one starts and stops (it hears everything from E1 to E7), instead of the loudest peaks of the spectrogram. A chord is one note (the tune keeps the lowest, the lead the highest); a long note has a tail.',
