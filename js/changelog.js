@@ -6,7 +6,7 @@ export const CHANGELOG = [
     items: [
       'The TUNE and LEAD lanes of Hero now come from the note fly, a small spiking brain that listens to the whole song and finds which notes are played and when each one starts and stops (it hears everything from E1 to E7), instead of the loudest peaks of the spectrogram. A chord is one note (the tune keeps the lowest, the lead the highest); a long note has a tail.',
       'It listens in the background while you play: the hint under the highway says how far it is. Until it is done, and for a song it cannot hear, the lanes are made as before. A round that is already running keeps its notes; the fly\'s come with the next one. What it heard is kept on the device, so a song is listened to once.',
-      'On a phone or computer with at least 4 cores and 4 GB it uses the big fly (384 + 384 neurons, 6 MB, fetched once); on a weaker one the small fly (128 + 128). A two-minute song takes about a minute and a half on three cores. On our test melodies the big fly finds 78.7 % of the notes (the plain peak finder 62.2 %).',
+      'On a phone or computer with at least 4 cores and 4 GB it uses the big fly (384 + 384 neurons, a 1.5 MB file, fetched once); on a weaker one the small fly (128 + 128). A two-minute song takes about a minute and a half on three cores. On our test melodies the big fly finds 78.7 % of the notes (the plain peak finder 62.2 %).',
     ],
   },
   {
