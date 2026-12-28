@@ -2,6 +2,15 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.67.0', date: '2026-12-28', title: 'Hero: a smarter note fly, on your graphics card',
+    items: [
+      'The note fly behind the TUNE and LEAD lanes was trained again, on thousands of made-up arrangements that sound like whole songs: lead, second voice, chords, moving bass, drums, pumping and loud mastering. It now hears more of the sound around each note, and a second, smaller fly checks its answers and takes out most of the false notes that are only overtones.',
+      'On test clips it never heard: 57 out of 100 on full arrangements (the old fly, at its best settings, 34), 89.4 on simple melodies (85.5), and it finds 83 % of a melody hidden in a real song (52.5 %, though the new one also writes more notes). Busy songs are still hard: there about one note in three is wrong and about half are missed.',
+      'It listens on the graphics card where the browser allows it: a song is ready in about 20 to 30 seconds on our test computer. Without one it listens on the processor as before, which takes about twice as long as with the old fly.',
+      'TUNE and LEAD are now split at the pitch of the music around that moment, not of the whole song, so a part that is played high (or low) all through still fills both lanes. Every song is listened to once more.',
+    ],
+  },
+  {
     v: '3.66.0', date: '2026-12-27', title: 'Disco: the drop changes the picture, and a Night tunnel',
     items: [
       'Light fall now changes at the drop: the trails turn into flowing waves, spread wider, bend in a sharp corner and go warm, from crimson to yellow. When the drop is over it glides back.',

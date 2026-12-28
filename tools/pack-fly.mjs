@@ -1,4 +1,4 @@
-// Packs a note fly's JSON weights into the 16-bit binary file the page loads (fly/netfile.js).   node tools/pack-fly.mjs fly/notes-big.json fly/notes-big.f16
+// Packs a note fly's JSON weights into the 16-bit binary file the page loads (fly/netfile.js).   node tools/pack-fly.mjs fly/notes-big3.json fly/notes-big3.f16
 import fs from 'node:fs'; import { packNet, readNet } from '../fly/netfile.js';
 const [src, dst] = process.argv.slice(2); if (!src || !dst) { console.error('usage: node tools/pack-fly.mjs IN.json OUT.f16'); process.exit(1); }
 const j = JSON.parse(fs.readFileSync(src, 'utf8')), buf = packNet(j); fs.writeFileSync(dst, Buffer.from(buf));

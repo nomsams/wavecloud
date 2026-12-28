@@ -66,3 +66,36 @@ export function noteInputs(ear, k, out = new Float32Array(ear.n * NF)) {
   }
   return out;
 }
+
+/* The big fly hears more: 64 numbers per note and frame. The first 19 are the ones above, then more places below and above (seventh and eighth overtones, the notes in between), what its own pitch did up to a third of
+ * a second ago and will do up to a third of a second from now (a song is a file, so the fly may look ahead), and the whole sound: how loud, how much of it just rose (a drum), and where on the keyboard this note lies.
+ * Each is [kind, semitones from the note, frames from now]: 0 long view, 1 short view, 2 rise of the short view, 3 rise of the long view, 4 the short view's coming rise, 5 the whole sound (0 loudness, 1 rise), 6 place,
+ * and for the second fly 7 and 8: what the first flies said ("sounding", "struck") for the note that many semitones away */
+const long = (o, t = 0) => [0, o, t], short = (o, t = 0) => [1, o, t];
+export const FEATURES = [
+  ...OFFS_L.map((o) => long(o)), ...OFFS_S.map((o) => short(o)), ...OFFS_R.map((o) => [2, o, 0]), [3, 0, 0],
+  ...[-36, -34, -31, -7, -5, -4, -3, 3, 4, 5, 7, 31, 34, 36].map((o) => long(o)),
+  ...[-16, -8, -4, 2, 4, 8, 16].map((t) => long(0, t)), ...[-8, -4, -2, 1, 2, 4, 8].map((t) => short(0, t)),
+  short(-24), short(-19), short(-12), short(-1), short(1), short(24), short(28), [4, 0, 0], [4, 12, 0], [4, 19, 0], long(-12, 4), long(-12, -4), long(12, 4), long(12, -4), [5, 0, 0], [5, 1, 0], [6, 0, 0],
+];
+export const NF_BIG = FEATURES.length;
+/** What the second fly reads for one note: mostly the answers of the first flies for this note and for the places where a lower note's overtones land, so it can tell an overtone from a note. This note's own two answers come first. */
+const says = (o, t = 0) => [7, o, t], struck = (o, t = 0) => [8, o, t];
+export const SECOND = [says(0), struck(0), ...[-36, -34, -31, -28, -24, -19, -12, -7, -5, -4, -3, -2, -1, 1, 2, 3, 4, 5, 7, 12, 19, 24, 28, 31, 34, 36].map((o) => says(o)), ...[-8, -4, -2, -1, 1, 2, 4, 8].map((t) => says(0, t)), ...[-28, -24, -19, -12, -1, 1, 12, 19, 24].map((o) => struck(o)), ...[-2, -1, 1, 2].map((t) => struck(0, t)),
+  struck(-12, -2), struck(-12, 2), struck(-19, -2), struck(-19, 2), long(0), long(-12), long(-19), long(-24), long(-28), long(12), short(0), [2, 0, 0], [5, 0, 0], [5, 1, 0], [6, 0, 0]];
+/** loudness and rise of the whole sound, frame by frame -> Float32Array(n * 2) */
+export function wholeSound({ n, nb, L, S }) {
+  const o = new Float32Array(n * 2);
+  for (let t = 0; t < n; t++) { let a = 0, b = 0; for (let i = 0; i < nb; i++) { a += L[t * nb + i]; if (t > 1) b += Math.max(0, S[t * nb + i] - S[(t - 2) * nb + i]); } o[2 * t] = a / nb; o[2 * t + 1] = Math.min(1, (b / nb) * 8); }
+  return o;
+}
+/** The 64 inputs of the big fly of one note over the whole sound -> Float32Array(n * NF_BIG) (wide ears only: a sound of E0 to D#10). said: for the second fly, the curves of the first ones (fly/notes.js noteCurves) */
+export function noteInputsBig(ear, k, out = new Float32Array(ear.n * NF_BIG), said = null) {
+  const table = said ? SECOND : FEATURES, first = said ? said.noteLo - ear.noteLo : 0, heard = (a, t, i) => (t >= 0 && t < n && i >= 0 && i < said.notes ? a[i * n + t] : 0);
+  const { n, nb, L, S } = ear, mid = ear.noteLo + k - ear.low, w = ear.whole ||= wholeSound(ear), at = (a, t, b) => (t >= 0 && t < n && b >= 0 && b < nb ? a[t * nb + b] : 0);
+  for (let f = 0; f < NF_BIG; f++) {
+    const [kind, o, dt] = table[f], b = mid + o, i = k + o - first;
+    for (let t = 0, j = f; t < n; t++, j += NF_BIG) out[j] = kind === 0 ? at(L, t + dt, b) : kind === 1 ? at(S, t + dt, b) : kind === 2 ? Math.max(0, at(S, t, b) - at(S, t - 2, b)) : kind === 3 ? Math.max(0, at(L, t, b) - at(L, t - 3, b)) : kind === 4 ? at(S, t + 2, b) - at(S, t, b) : kind === 5 ? w[2 * t + o] : kind === 6 ? mid / 60 - 1 : heard(kind === 7 ? said.on : said.start, t + dt, i);
+  }
+  return out;
+}

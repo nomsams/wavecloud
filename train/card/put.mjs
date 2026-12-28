@@ -1,0 +1,5 @@
+// puts a pair of trained flies in the app's files.  node put.mjs FIRST SECOND LEVEL-JSON
+import fs from 'node:fs'; const [a, b, level] = process.argv.slice(2), WC = new URL('../../', import.meta.url), { packNet, readNet } = await import(WC.href + 'fly/netfile.js');
+const five = (j) => Object.fromEntries(Object.entries(j.weights).map(([k, v]) => [k, { shape: [v.length], data: Array.from(v, (x) => Math.round(x * 1e5) / 1e5 + 0) }]));
+const put = (from, name, info) => { const j = JSON.parse(fs.readFileSync(new URL(`./runs/${from}.json`, import.meta.url))), o = { info: { A: j.info.A, W: j.info.W, F: j.info.F, O: 2, delays: j.info.delays, ...info }, weights: five(j) }; fs.writeFileSync(new URL(`fly/${name}.json`, WC), JSON.stringify(o)); const buf = Buffer.from(packNet(o)); fs.writeFileSync(new URL(`fly/${name}.f16`, WC), buf); console.log(name, (buf.length / 1e6).toFixed(2), 'MB'); };
+put(a, 'notes-big3', { stage: 'songs', trained: 'on whole made-up arrangements (train/card/songgen.mjs), 64 inputs a note, from the 384 + 384 fly before it' }); put(b, 'notes-second', { level: JSON.parse(level), stage: 'second look', trained: 'on the answers of notes-big3.json' });

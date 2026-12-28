@@ -23,6 +23,7 @@ export const stepOf = (v) => (v < 0.25 ? 0 : v < 0.5 ? 0.4 : v < 0.75 ? 0.7 : 1)
 
 const cache = new WeakMap();
 const FLY_SHORTEST = 0.08;    // seconds: a note of the fly shorter than this is not put on the highway
+const FLY_SPLIT = 8;          // seconds either side that decide what is low and what is high just here (tuneSplit)
 const FLY_CHORD = 0.06;       // seconds: notes of one lane that start within this are one beat of the game (the tune keeps the lowest, the lead the highest)
 
 /** The notes of every lane: [{ t (s), len (s, 0 for a short note), s (strength 0..1) }], oldest first. What each lane listens for:
@@ -116,19 +117,31 @@ export function extractNotes(spec, duration, grid = null, fly = null) {
     c = k + 1;
   }
   const rowsSorted = tone.map((x) => x.row).sort((a, b) => a - b), mid = rowsSorted.length ? rowsSorted[Math.floor(rowsSorted.length / 2)] : (t0r + t1r) / 2;
+  if (fly) tuneSplit(tone, mid); else for (const x of tone) x.low = x.row < mid;
   // the fly hears chords: of the notes that start together the tune keeps the lowest and the lead the highest, the way a player would take them
   const one = (list, high) => { list.sort((a, b) => a.t - b.t || (high ? b.row - a.row : a.row - b.row)); const out = []; for (const x of list) { const p = out[out.length - 1]; if (p && x.t - p.t < FLY_CHORD) continue; out.push(x); } return out; };
-  const low = settle(fly ? one(tone.filter((x) => x.row < mid), false) : tone.filter((x) => x.row < mid), 4, 0.06), lead = settle(fly ? one(tone.filter((x) => x.row >= mid), true) : tone.filter((x) => x.row >= mid), 4, 0.06);
+  const low = settle(fly ? one(tone.filter((x) => x.low), false) : tone.filter((x) => x.low), 4, 0.06), lead = settle(fly ? one(tone.filter((x) => !x.low), true) : tone.filter((x) => !x.low), 4, 0.06);
   lanes.push(kick, snare, hats, low, lead);
   // what is playing now, per lane (the frets light with it): the three bands, and the tune on its low or high side
   const eLow = new Float32Array(C), eLead = new Float32Array(C);
-  if (fly) { for (const x of tone) { const e = x.row < mid ? eLow : eLead, v = Math.max(0.5, x.s), c1 = Math.min(C, Math.ceil((x.t + Math.max(x.len, 0.1)) * per)); for (let c = Math.max(0, Math.floor(x.t * per)); c < c1; c++) e[c] = Math.max(e[c], v); } }
+  if (fly) { for (const x of tone) { const e = x.low ? eLow : eLead, v = Math.max(0.5, x.s), c1 = Math.min(C, Math.ceil((x.t + Math.max(x.len, 0.1)) * per)); for (let c = Math.max(0, Math.floor(x.t * per)); c < c1; c++) e[c] = Math.max(e[c], v); } }
   else for (let c = 0; c < C; c++) if (voiced[c]) { const v = clamp(tonal[c] / (1.4 * cTop)); if (rowP[c] < mid) eLow[c] = v; else eLead[c] = v; }
   env.push(sK, sS, sH, eLow, eLead);
   for (const l of lanes) for (const n of l) n.lv = levelOf(n.s);
   const out = { lanes, env, per, fly };
   cache.set(spec, out);
   return out;
+}
+
+/** which of the fly's notes are low (TUNE) and which high (LEAD): below or above the average pitch of the notes up to FLY_SPLIT seconds either side, so a part that is played high (or low) all through
+ *  still fills both lanes. Where only one pitch is played, the middle of the whole song (mid) decides. Sets x.low. tone: [{ t, row (MIDI) }] */
+export function tuneSplit(tone, mid) {
+  const by = [...tone].sort((a, b) => a.t - b.t); let i = 0, j = 0, sum = 0;
+  for (const x of by) {
+    while (j < by.length && by[j].t <= x.t + FLY_SPLIT) sum += by[j++].row;
+    while (by[i].t < x.t - FLY_SPLIT) sum -= by[i++].row;
+    const here = sum / (j - i); x.low = Math.abs(x.row - here) < 0.01 ? x.row < mid : x.row < here;
+  }
 }
 
 const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${clamp(a)})`;

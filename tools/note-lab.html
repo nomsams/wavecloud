@@ -29,7 +29,7 @@
     <label>or a sound file <input id="file" type="file" accept="audio/*"></label>
   </div>
   <div class="bar">
-    <label>"sounding" level <input id="lon" type="range" min="0.1" max="0.9" step="0.05" style="width:130px"></label>
+    <label>"sounding" level <input id="lon" type="range" min="0.1" max="0.99" step="0.01" style="width:130px"></label>
     <label>"struck" level <input id="lst" type="range" min="0.1" max="0.9" step="0.05" style="width:130px"></label>
     <button id="play">Play</button><button class="g" id="stop">Stop</button>
     <span id="status" style="color:var(--dim)">loading the fly…</span>
@@ -67,7 +67,7 @@ function run() {
   if ($('again').value === '1') { const first = decodeNotes(curves, levels()), { rest } = splitNotes(cur.pcm, RATE, first); cur.again = { first, curves: noteCurves(net, listen(rest)) }; }
   draw(); cur.ms = performance.now() - t; report();
 }
-const levels = () => ({ on: +$('lon').value, start: +$('lst').value, smooth: info?.level?.smooth ?? 5 });
+const levels = () => ({ ...info?.level, on: +$('lon').value, start: +$('lst').value, smooth: info?.level?.smooth ?? 5 });
 function heard() {
   const first = decodeNotes(cur.curves, levels());
   if (!cur.again) return first;

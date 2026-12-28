@@ -1,0 +1,15 @@
+<!doctype html><meta charset="utf-8"><title>Note fly: graphics card against processor</title><body style="font:14px system-ui;background:#111;color:#ddd;padding:20px"><h1 style="font-size:18px">Note fly: graphics card against processor</h1><pre id="o">working…</pre>
+<script type="module">
+// the same sound through the fly on the card (fly/notegpu.js) and in plain numbers (fly/notes.js): the curves must agree and so must the notes. window.result when done
+import { gpuFly } from '../fly/notegpu.js'; import { makeNoteNet, noteCurves, secondCurves, decodeNotes } from '../fly/notes.js'; import { readNet } from '../fly/netfile.js'; import { listen } from '../fly/notewide.js'; import { clip, SHAPES } from '../train/notegen.mjs';
+const get = async (f) => readNet(await (await fetch('../fly/' + f)).arrayBuffer()), say = (s) => { o.textContent += '\n' + s; };
+try {
+  const [a, b] = await Promise.all(['notes-big3.f16', 'notes-second.f16'].map(get)), [ga, gb] = [await gpuFly(a), await gpuFly(b)];
+  if (!ga || !gb) { say('no graphics card to use here'); window.result = { ok: false }; } else {
+    const c = clip(9e6 + 7, { seconds: 7, rate: 44100, minMidi: 16, maxMidi: 135, lo: 52, hi: 84, shapes: SHAPES, poly: 1 }), ear = listen(c.pcm), from = 24, to = 74, near = (x, y) => { let m = 0, far = 0; x.forEach((v, i) => { const d = Math.abs(v - y[i]); m = Math.max(m, d); if (d > 0.02) far++; }); return `largest difference ${m.toFixed(4)}, ${far} of ${x.length} more than 0.02 apart`; };
+    let t = performance.now(); const g1 = await ga.curves(ear, from, to), g2 = await gb.curves(ear, from, to, g1), tg = performance.now() - t; t = performance.now(); const c1 = noteCurves(makeNoteNet(a), ear, from, to), c2 = secondCurves(makeNoteNet(b), ear, c1, from, to), tc = performance.now() - t;
+    say('first fly:  sounding ' + near(g1.on, c1.on)); say('            struck   ' + near(g1.start, c1.start)); say('second fly: sounding ' + near(g2.on, c2.on));
+    const key = (x) => `${x.midi}:${x.on.toFixed(2)}`, G = new Set(decodeNotes(g2, b.info.level).map(key)), C = decodeNotes(c2, b.info.level).map(key), same = C.filter((k) => G.has(k)).length; say(`notes: ${C.length} by the processor, ${G.size} by the card, ${same} the same`); say(`time: card ${(tg / 1000).toFixed(1)} s, processor ${(tc / 1000).toFixed(1)} s`);
+    window.result = { ok: true, cpu: C.length, gpu: G.size, same, tg, tc, text: o.textContent };
+  } } catch (e) { say(String(e?.stack || e)); window.result = { ok: false, error: String(e) }; }
+</script>
