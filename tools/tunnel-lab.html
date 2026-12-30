@@ -1,5 +1,6 @@
 <!doctype html><meta charset="utf-8"><title>Night tunnel lab</title><style>html,body{margin:0;background:#321;height:100%;overflow:hidden}canvas{width:100%;height:100%;display:block}</style><canvas id="c"></canvas>
 <script type="module">
+import { pace } from '../js/drivepics.js'; pace.ms = Infinity;
 // The Night tunnel (js/nighttunnel.js) at any moment of a real song, without playing it: the sound is read through the same kind of live analysis as the app's. In the console:
 // await load('part of a song name'); show(seconds, { colours, full }) draws that moment (it runs the three seconds before it first); stats() says what kind of melody it heard; play() runs a made-up song
 import { DiscoEngine } from '../js/disco.js'; import { drawNightTunnel, feelMelody, newMelody, widthFor } from '../js/nighttunnel.js';

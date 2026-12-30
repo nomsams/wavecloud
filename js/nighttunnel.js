@@ -6,7 +6,7 @@
 // The picture is made by the graphics chip (js/tunnelgl.js); without WebGL2 it is a plain wireframe of the same road.
 import { shadeControls, hsl } from './lightfall.js';
 import { makeTunnel } from './tunnelgl.js';
-import { CHERRY, PINE, COLUMN, RUIN, KELP, CORAL, JELLY, FISH, WHALE, TORII, ARCH, LANTERN, CRYSTAL, LIGHT } from './drivepics.js';
+import { PALM, CHERRY, PINE, COLUMN, RUIN, KELP, CORAL, JELLY, FISH, WHALE, TORII, ARCH, LANTERN, CRYSTAL, BALLOON, CHIMNEY, HOUSES, CACTUS, GIANT, LEAVES, PARROT, GLOWPLANT, ISLAND, WILLOW, BIRCH, CABIN, BERG, BEAR, IGLOO, SKYLANTERN, PYRAMID, CAMEL, ACACIA, ELEPHANT, GIRAFFE, PAGODA, REINDEER, ROCKARCH, LIGHT } from './drivepics.js';
 
 export const RINGS = 22;                   // how far you see, in rings
 export const MOVE = 16;                    // rings a move lasts: eight beats
@@ -14,11 +14,14 @@ const PER_BEAT = 2;                        // rings a beat
 const PER = 2, BACK = 1.5;                 // slices of the tunnel a ring, and how far behind you it still goes on
 const STEP = 1.25;                         // from ring to ring, in tunnel radii
 export const FLAKES = 340;
-export const RIDES = ['tokyo', 'sakura', 'sea', 'peak', 'warp'], RIDE = 128;      // the rides in their order, and how many rings one lasts: 64 beats
+export const RIDES = ['tokyo', 'sakura', 'sea', 'peak', 'warp', 'balloons', 'rio', 'canyon', 'amazon', 'floating', 'siberia', 'pole', 'lanterns', 'egypt', 'safari'], RIDE = 128;      // the rides in their order, and how many rings one lasts: 64 beats
+const orders = new Map();
+/** the order of the rides in a song: Tokyo first, the others mixed by the song's own number (0: as in RIDES) */
+const orderOf = (seed) => { let o = orders.get(seed); if (!o) { o = RIDES.map((_, i) => i); if (seed) for (let i = o.length - 1; i > 1; i--) { const j = 1 + Math.floor(hash(seed * 0.37 + i * 17) * i); [o[i], o[j]] = [o[j], o[i]]; } if (orders.size > 50) orders.clear(); orders.set(seed, o); } return o; };
 /** which ride ring s belongs to (its number in RIDES); choice: one of them for the whole song, or 'all' */
-export const rideAt = (s, choice = 'all') => { const own = RIDES.indexOf(choice); return own >= 0 ? own : ((Math.floor(s / RIDE) % RIDES.length) + RIDES.length) % RIDES.length; };
+export const rideAt = (s, choice = 'all', seed = 0) => { const own = RIDES.indexOf(choice), n = RIDES.length; return own >= 0 ? own : orderOf(seed)[((Math.floor(s / RIDE) % n) + n) % n]; };
 /** the haze at the end of each ride */
-const HAZE = [[0.030, 0.012, 0.062], [0.150, 0.042, 0.110], [0.008, 0.080, 0.125], [0.022, 0.060, 0.105], [0.022, 0.012, 0.062]];
+const HAZE = [[0.030, 0.012, 0.062], [0.150, 0.042, 0.110], [0.008, 0.080, 0.125], [0.022, 0.060, 0.105], [0.022, 0.012, 0.062], [0.360, 0.170, 0.140], [0.230, 0.080, 0.150], [0.330, 0.125, 0.075], [0.040, 0.120, 0.070], [0.022, 0.075, 0.170], [0.230, 0.205, 0.265], [0.020, 0.060, 0.150], [0.110, 0.045, 0.060], [0.100, 0.070, 0.120], [0.390, 0.140, 0.040]];
 
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 export const hash = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
@@ -108,10 +111,10 @@ export function palette(colours, accent, pos, drop) {
 }
 
 /** what stands along the open rides (blossom, sea, mountains), the far ones first: [{ j (which slice), x, y (its middle), w, h (half its size), kind (js/drivepics.js; LIGHT + 1: a hoop of light), tint }] */
-export function things(slices, pos, choice, t = 0, kick = 0) {
+export function things(slices, pos, choice, t = 0, kick = 0, seed = 0) {
   const out = [], G = -0.62;
   for (let j = slices.length - 1; j >= 0; j--) {
-    const s = slices[j].s, id = rideAt(s - 1e-6, choice), n = Math.round(s * PER); if (s < pos + 0.1 || id === 0 || id === 4) continue;
+    const s = slices[j].s, id = rideAt(s - 1e-6, choice, seed), n = Math.round(s * PER); if (s < pos + 0.1 || id === 0 || id === 4) continue;
     const put = (kind, x, w, h, tint = [1, 1, 1], y = G + h * 0.97) => out.push({ j, x, y, w, h, kind, tint }), whole = n % PER === 0, r = Math.round(s), lamp = 0.8 + 0.35 * kick, hoop = (tint, power) => { if (whole && r % 2 === 0) put(LIGHT + 1, 0, 1.42, 1.42, tint.map((v) => v * power * lamp * (r % 8 === 0 ? 1.5 : 1)), 0.12); };
     if (id === 1) {
       for (const sd of [-1, 1]) { const a = hash(n * 2 + sd), big = 1.10 + 0.40 * a, v = 0.86 + 0.18 * hash(n + sd * 5); if (hash(n * 3 + sd * 11) < 0.4) put(CHERRY + (hash(n + sd) < 0.5 ? 0 : 1), sd * (3.0 + 0.6 * a), 1.2, 1.25, [0.62, 0.50, 0.66]); if ((n + (sd > 0 ? 1 : 0)) % 2 === 0) put(CHERRY + (a < 0.5 ? 0 : 1), sd * (1.95 + 0.25 * hash(n * 7 + sd)), (n % 4 < 2 ? 1 : -1) * big, big, [1.0 * v, 0.84 * v, 0.94 * v]); if (whole && r % 2 === 0) { put(LANTERN, sd * 1.06, 0.20, 0.20); put(LIGHT, sd * 1.06, 0.42, 0.42, [1.0 * lamp, 0.48 * lamp, 0.16 * lamp], G + 0.24); } }
@@ -122,16 +125,37 @@ export function things(slices, pos, choice, t = 0, kick = 0) {
       if (hash(n * 19) < 0.55) for (let i = 0; i < 5; i++) { const way = hash(n * 23) < 0.5 ? -1 : 1, x = ((((hash(n) * 7 + way * t * 0.45) % 7) + 7) % 7) - 3.5 + (hash(n * 7 + i) - 0.5) * 0.9; put(FISH, x, way * 0.095, 0.065, [1, 1, 1], 0.55 + 1.3 * hash(n * 29) + (hash(n * 9 + i) - 0.5) * 0.4); }
       if (whole && r % 32 === 20) put(WHALE, 3.2 - ((r - pos) / RINGS) * 5.4, -1.35, 1.35, [0.9, 0.9, 0.9], 2.15);
       if (whole && r % 8 === 0) put(ARCH, 0, 1.12, 1.10); else hoop([0.25, 0.75, 0.80], 0.26);
-    } else {
+    } else if (id === 3) {
       for (const sd of [-1, 1]) { const big = 0.55 + 0.50 * hash(n * 2 + sd); if (hash(n * 3 + sd) < 0.5) put(PINE + (n & 1), sd * (1.55 + 0.45 * hash(n * 5 + sd)), big * 0.8, big, [0.85, 0.9, 1]); if (hash(n * 7 + sd) < 0.55) put(PINE + (hash(n) < 0.5 ? 1 : 0), sd * (2.2 + 1.1 * hash(n * 11 + sd)), big * 1.0, big * 1.25, [0.8, 0.85, 0.95]); if (hash(n * 13 + sd) < 0.22) { put(LIGHT, sd * 1.12, 0.55, 0.55, n % 2 ? [0.10, 0.45, 0.55] : [0.32, 0.16, 0.55], G + 0.2); put(CRYSTAL, sd * 1.12, 0.25, 0.25 + 0.1 * hash(n)); } }
       hoop([0.20, 1.0, 0.62], 0.42);
+    } else {
+      const h = (k) => hash(n * k + id * 7), c = (v, a = 1, b = 1, d = 1) => [v * a, v * b, v * d];
+      for (const sd of [-1, 1]) {
+        const a = hash(n * 2 + sd), b = hash(n * 3 + sd * 5), e = hash(n * 5 + sd * 3), flip = hash(n + sd * 9) < 0.5 ? 1 : -1, far = 2.3 + 1.1 * e, post = whole && r % 2 === 0;
+        if (id === 5) { if (b < 0.42) { const big = 0.45 + 0.45 * a; put(CHIMNEY, sd * (1.45 + 0.7 * e), flip * big, big, c(0.85, 1, 0.94, 0.98)); } if (e < 0.5) put(CHIMNEY, sd * (2.4 + 0.9 * b), 0.8, 0.8, c(0.7, 1, 0.88, 0.95)); if (hash(n * 7 + sd) < 0.62) { const big = 0.30 + 0.34 * hash(n * 11 + sd), x = sd * (0.85 + 1.9 * hash(n * 13 + sd)) + 0.05 * Math.sin(t * 0.4 + n), y = 0.15 + 1.75 * hash(n * 17 + sd) + 0.05 * Math.sin(t * 0.6 + n); put(BALLOON + Math.floor(hash(n * 19 + sd) * 3), x, big, big, c(0.98)); put(LIGHT, x, big * 0.6, big * 0.6, c((0.25 + 0.8 * kick), 1, 0.6, 0.2), y - big * 0.68); out[out.length - 2].y = y; } }
+        else if (id === 6) { const big = 0.85 + 0.35 * a; if (sd > 0 || n % 2) put(HOUSES + (flip > 0 ? 1 : 0), sd * (1.85 + 0.25 * e), flip * big, big, c(0.80)); if (n % 2) put(HOUSES + (flip > 0 ? 0 : 1), sd * 2.85, flip * 1.35, 1.45, c(0.55, 1, 0.9, 1.05)); if (post && r % 4 === 0) put(PALM + (r % 8 ? 1 : 0), sd * 1.10, flip * 0.85, 0.95, c(1.0)); }
+        else if (id === 7) { const big = 0.32 + 0.25 * a; if (b < 0.4) put(CACTUS, sd * (1.10 + 0.8 * e), flip * big, big, c(0.95, 1, 0.9, 0.85)); }
+        else if (id === 8) { const big = 1.0 + 0.4 * a; if (b < 0.5) put(GIANT, sd * (1.75 + 0.35 * e), flip * big * 1.05, big, c(0.95)); if (e < 0.5) put(GIANT, sd * far * 1.1, 1.6, 1.6, c(0.6, 0.85, 1, 0.95)); put(LEAVES, sd * (1.18 + 0.35 * b), flip * 0.30, 0.22 + 0.14 * e, c(1.0)); if (hash(n * 7 + sd) < 0.4) put(LIGHT, sd * (0.4 + 1.2 * a), 0.10, 0.10, c(0.5 + 0.5 * Math.sin(t * 1.4 + n * 3), 0.9, 1, 0.3), -0.3 + 1.1 * e); }
+        else if (id === 9) { const v = 0.85 + 0.35 * kick; put(GLOWPLANT, sd * (1.22 + 0.45 * b), flip * 0.36, 0.26 + 0.18 * a, c(v)); if (b < 0.32) { const big = 0.8 + 0.3 * a; put(WILLOW, sd * (1.85 + 0.4 * e), flip * big, big, c(0.95)); } if (hash(n * 7 + sd) < 0.30) { const big = 0.45 + 0.45 * hash(n * 11 + sd); put(ISLAND, sd * (1.3 + 1.6 * hash(n * 13 + sd)), flip * big * 1.1, big, c(1.05), 1.05 + 0.9 * e + 0.05 * Math.sin(t * 0.5 + n)); } if (hash(n * 9 + sd) < 0.6) put(LIGHT, sd * (0.2 + 1.6 * a), 0.09, 0.09, n % 2 ? [0.3, 0.95, 1.0] : [0.85, 0.4, 1.0], -0.35 + 1.4 * e + 0.05 * Math.sin(t + n)); }
+        else if (id === 10) { const big = 0.75 + 0.4 * a; if (b < 0.55) put(BIRCH, sd * (1.45 + 0.4 * e), flip * big * 0.9, big, c(0.88, 0.95, 0.96, 1.05)); if (e < 0.6) put(b < 0.5 ? PINE : BIRCH, sd * far, 1.0, 1.25, c(0.75, 0.95, 0.97, 1.1)); if (whole && r % 8 === (sd > 0 ? 2 : 6)) { put(CABIN, sd * 1.75, flip * 0.62, 0.62, c(0.95)); put(LIGHT, sd * 1.75, 0.8, 0.8, [0.42, 0.22, 0.07], -0.25); } if (whole && r % 8 === (sd > 0 ? 5 : 1)) put(REINDEER, sd * 1.28, flip * 0.28, 0.30, c(0.95)); }
+        else if (id === 11) { const big = 0.45 + 0.6 * a; if (b < 0.42) put(BERG, sd * (1.35 + 0.5 * big + 0.5 * e), flip * big, big, c(0.92, 0.95, 0.98, 1.05)); if (e < 0.4) put(BERG, sd * 3.0, flip * 1.3, 1.2, c(0.65, 0.85, 0.95, 1.15)); if (whole && r % 8 === (sd > 0 ? 3 : 7)) put(BEAR, sd * 1.30, flip * 0.32, 0.30, c(0.95)); if (whole && r % 16 === (sd > 0 ? 6 : 13)) { put(IGLOO, sd * 1.55, -sd * 0.45, 0.42, c(0.95)); put(LIGHT, sd * 1.40, 0.4, 0.4, [0.55, 0.28, 0.09], -0.45); } }
+        else if (id === 12) { if (whole && r % 4 === (sd > 0 ? 0 : 2)) put(PAGODA, sd * (1.85 + 0.3 * a), sd * (0.85 + 0.3 * b), 0.95 + 0.25 * b, c(0.95)); put(LIGHT, sd * (1.02 + 0.9 * b * b), 0.12, 0.12, c(0.75 + 0.25 * Math.sin(t * 5 + n * 2 + sd), 1, 0.52, 0.18), G + 0.05); for (let i = 0; i < 4; i++) { const H = 2.6, y = (((hash(n * 7 + i * 3 + sd) * H + t * (0.10 + 0.10 * hash(n + i))) % H) + H) % H, x = sd * (0.15 + 2.6 * hash(n * 11 + i * 5 + sd)), v = clamp(y * 3) * clamp((H - y) * 2); if (v < 0.05 || (y < 0.5 && Math.abs(x) < 0.9)) continue; const big = (0.075 + 0.06 * hash(n + i * 7)) * v; put(SKYLANTERN, x, big, big * 1.15, c(1), G + 0.12 + y); } }
+        else if (id === 13) { if (whole && r % 8 === (sd > 0 ? 2 : 6)) { put(PYRAMID, sd * 2.75, -sd * 1.35, 1.10, c(0.95, 1, 0.9, 0.92)); put(PYRAMID, sd * 1.75, -sd * 0.55, 0.45, c(0.95, 1, 0.9, 0.92)); } if (b < 0.25) put(PALM + (n & 1), sd * (1.35 + 0.5 * e), flip * 0.75, 0.85, c(1.05)); if (whole && r % 8 === (sd > 0 ? 5 : 1)) for (let i = 0; i < 3; i++) put(CAMEL, sd * (1.32 + 0.52 * i), flip * 0.32, 0.33, c(0.95)); if (post) put(LIGHT, sd * 1.04, 0.28, 0.28, c(0.75 + 0.15 * Math.sin(t * 9 + n), 1, 0.52, 0.16), -0.36); }
+        else { if (b < 0.30) { const big = 0.75 + 0.3 * a; put(ACACIA, sd * (1.75 + 0.4 * e), flip * big * 1.1, big, c(1)); } if (e < 0.35) put(ACACIA, sd * 2.9, 1.2, 1.05, c(0.8)); if (whole && r % 8 === (sd > 0 ? 3 : 7)) { const big = r % 16 < 8 ? 0.42 : 0.62; for (let i = 0; i < 2; i++) put(r % 16 < 8 ? ELEPHANT : GIRAFFE, sd * (1.45 + 0.62 * i), flip * big * (1 - 0.25 * i), big * (1 - 0.25 * i), c(0.9)); } }
+      }
+      if (id === 7 && whole && r % 16 === 0) put(ROCKARCH, 0, 1.75, 1.15, c(0.92, 1, 0.9, 0.9));
+      if (id === 8 && h(19) < 0.35) for (let i = 0; i < 2; i++) { const way = h(23) < 0.5 ? -1 : 1, x = ((((h(1) * 6 + way * (t * 0.7 + i * 0.3)) % 6) + 6) % 6) - 3, flap = Math.sin(t * 9 + i * 2 + n); put(PARROT, x, way * 0.15, 0.13 * (0.72 + 0.28 * flap), c(1.05), 0.5 + 0.8 * h(29) + 0.14 * i); }
+      hoop([null, null, null, null, null, [1.0, 0.55, 0.20], [1.0, 0.75, 0.15], [1.0, 0.40, 0.15], [0.40, 1.0, 0.35], [0.45, 0.50, 1.0], [0.60, 0.70, 1.0], [0.90, 0.25, 0.35], [1.0, 0.50, 0.15], [1.0, 0.70, 0.25], [1.0, 0.50, 0.12]][id], id === 6 || id === 12 ? 0.34 : 0.22);
+      if (id === 6 && whole && r % 2) for (let i = 0; i < 9; i++) { const u = i / 8, q = [[1, 0.25, 0.25], [1, 0.8, 0.2], [0.25, 1, 0.45], [0.3, 0.65, 1], [1, 0.4, 0.85]][(i + r) % 5]; put(LIGHT, -1.0 + 2 * u, 0.10, 0.10, q.map((v) => v * (0.65 + 0.4 * kick)), 0.62 - 0.22 * Math.sin(u * Math.PI)); }
     }
   }
   return out;
 }
 
 /** the lights of the other rides */
-const LIGHTS = [null, [[255, 130, 185], [255, 70, 50], [255, 200, 220], [255, 175, 90]], [[45, 235, 225], [255, 190, 80], [80, 120, 255], [255, 130, 190]], [[50, 255, 165], [130, 210, 255], [150, 95, 255], [255, 180, 100]], [[80, 150, 255], [205, 80, 255], [130, 70, 255], [225, 235, 255]]];
+const LIGHTS = [null, [[255, 130, 185], [255, 70, 50], [255, 200, 220], [255, 175, 90]], [[45, 235, 225], [255, 190, 80], [80, 120, 255], [255, 130, 190]], [[50, 255, 165], [130, 210, 255], [150, 95, 255], [255, 180, 100]], [[80, 150, 255], [205, 80, 255], [130, 70, 255], [225, 235, 255]],
+  [[255, 150, 60], [255, 215, 130], [80, 190, 255], [255, 200, 110]], [[60, 255, 140], [255, 210, 40], [80, 160, 255], [255, 90, 190]], [[255, 105, 45], [255, 190, 90], [40, 215, 235], [255, 160, 70]], [[70, 255, 110], [200, 255, 80], [40, 190, 140], [255, 120, 90]], [[70, 235, 255], [190, 95, 255], [90, 110, 255], [255, 130, 220]],
+  [[130, 195, 255], [255, 150, 90], [170, 170, 255], [255, 190, 110]], [[255, 70, 85], [140, 215, 255], [110, 100, 255], [255, 200, 90]], [[255, 145, 45], [255, 205, 110], [110, 90, 255], [255, 170, 70]], [[255, 190, 65], [70, 215, 255], [170, 110, 255], [255, 150, 60]], [[255, 120, 30], [255, 200, 80], [60, 200, 210], [255, 170, 60]]];
 export const lightsOf = (ride, colours, accent, pos, drop) => (!LIGHTS[ride] || (colours === 'mixed' && ride === 4) ? palette(colours, accent, pos, drop) : colours === 'theme' ? [accent, ...LIGHTS[ride].slice(1)] : LIGHTS[ride]);
 
 /** the lens: how many pixels something as big as the tunnel's radius takes one radius away */
@@ -157,9 +181,9 @@ export function drawNightTunnel(g, eng, { w, h, dpr, t, accent, colours = 'synth
   // a device that cannot keep up gets a coarser picture, step by step (a longer gap is a page that was in the background, or a jump in the song)
   if (gap > 0 && gap < 0.25) { st.pace += (dt - st.pace) * 0.05; st.wait -= dt; if (st.pace > 1 / 40 && st.wait < 0 && st.detail > 0.4) { st.detail = Math.max(0.4, st.detail * 0.75); st.wait = 1; } }
   st.width += (widthFor(st.melody) * (1 + 0.08 * drop) - st.width) * (1 - Math.exp(-dt * 3));
-  const slices = walk(pos, drop), view = viewOf(slices, pos), now = rideAt(pos, ride), then = rideAt(pos + RINGS + 4, ride), cut = now === then ? 1e6 : (Math.floor(pos / RIDE) + 1) * RIDE, pal = lightsOf(now, colours, accent, pos, drop), nextPal = lightsOf(then, colours, accent, pos, drop), near = clamp(1 - (cut - pos) / 16), busy = clamp(0.35 + 0.65 * st.melody.busy) * st.melody.there;
-  const long = (0.05 + 0.45 * busy) * [1, 0.35, 0.2, 0.7, 1.6][now] + [1.3, 0.6, 0.5, 0.8, 1.9][now] * drop * drop, snow = flakes(slices, pos, t, st.width, long, Math.round(240 - 60 * drop));
-  const scene = { w, h, dpr, t, pos, drop, kick, flash: eng.melodyFlash || 0, busy, width: st.width, slices, radius: slices.map((q) => st.width * swell(q.s, pos, kick)), view, pal, nextPal, ride: [now, then], cut, things: now % 4 || then % 4 ? things(slices, pos, ride, t, kick) : [], fog: HAZE[now].map((v, i) => v + (HAZE[then][i] - v) * near * near), snow, long, bands: eng.bands, lens: lens(w, h), detail: st.detail, middle: shade == null ? 0.47 : 0.42 };
+  const slices = walk(pos, drop), view = viewOf(slices, pos), seed = eng.grid ? Math.round(eng.grid.bpm * 10) + Math.round((eng.grid.offset || 0) * 1000) : 0, now = rideAt(pos, ride, seed), then = rideAt(pos + RINGS + 4, ride, seed), cut = now === then ? 1e6 : (Math.floor(pos / RIDE) + 1) * RIDE, pal = lightsOf(now, colours, accent, pos, drop), nextPal = lightsOf(then, colours, accent, pos, drop), near = clamp(1 - (cut - pos) / 16), busy = clamp(0.35 + 0.65 * st.melody.busy) * st.melody.there;
+  const long = (0.05 + 0.45 * busy) * ([1, 0.35, 0.2, 0.7, 1.6][now] ?? 0.25) + ([1.3, 0.6, 0.5, 0.8, 1.9][now] ?? 0.55) * drop * drop, snow = flakes(slices, pos, t, st.width, long, Math.round(240 - 60 * drop));
+  const scene = { w, h, dpr, t, pos, drop, kick, flash: eng.melodyFlash || 0, busy, width: st.width, slices, radius: slices.map((q) => st.width * swell(q.s, pos, kick)), view, pal, nextPal, ride: [now, then], cut, things: ![0, 4].includes(now) || ![0, 4].includes(then) ? things(slices, pos, ride, t, kick, seed) : [], fog: HAZE[now].map((v, i) => v + (HAZE[then][i] - v) * near * near), snow, long, bands: eng.bands, lens: lens(w, h), detail: st.detail, middle: shade == null ? 0.47 : 0.42 };
   if (st.gl && st.gl.gl.isContextLost()) st.gl = null;
   if (st.gl === null) st.gl = typeof document === 'undefined' ? undefined : makeTunnel(hash) || undefined;
   g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';

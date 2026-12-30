@@ -1,7 +1,8 @@
-// The flat pictures that stand along the road of Drive (js/drivegl.js) and of the open rides of the Night tunnel (js/tunnelgl.js): trees, plants, animals and ruins, drawn once on one sheet of four by five with plain canvas. No image files.
+// The flat pictures that stand along the road of Drive (js/drivegl.js) and of the open rides of the Night tunnel (js/tunnelgl.js): trees, plants, animals and ruins, drawn once on one sheet of eight by six with plain canvas (the later ones are in js/worldpics.js). No image files.
 // Their numbers, row by row:
-export const PALM = 0, CHERRY = 2, PINE = 4, COLUMN = 6, RUIN = 7, KELP = 8, CORAL = 9, JELLY = 10, FISH = 11, PETAL = 12, BUBBLE = 13, WHALE = 14, TEMPLE = 15, TORII = 16, ARCH = 17, LANTERN = 18, CRYSTAL = 19, LIGHT = 20;
-const CELL = 384;
+export const PALM = 0, CHERRY = 2, PINE = 4, COLUMN = 6, RUIN = 7, KELP = 8, CORAL = 9, JELLY = 10, FISH = 11, PETAL = 12, BUBBLE = 13, WHALE = 14, TEMPLE = 15, TORII = 16, ARCH = 17, LANTERN = 18, CRYSTAL = 19, BALLOON = 20, CHIMNEY = 23, HOUSES = 24, RIO = 26, CACTUS = 27, GIANT = 28, LEAVES = 29, PARROT = 30, GLOWPLANT = 31, ISLAND = 32, WILLOW = 33, BIRCH = 34, CABIN = 35, BERG = 36, BEAR = 37, IGLOO = 38, SKYLANTERN = 39,
+  PYRAMID = 40, CAMEL = 41, ACACIA = 42, ELEPHANT = 43, GIRAFFE = 44, PAGODA = 45, REINDEER = 46, ROCKARCH = 47, LIGHT = 48;      // PALM, CHERRY, PINE and HOUSES have two, BALLOON three; from LIGHT on: no picture but a light
+import { MORE } from './worldpics.js';
 const rnd = (seed) => { let s = seed * 7919 + 13; return () => (s = (s * 16807) % 2147483647) / 2147483647; };
 
 function palm(g, p) {
@@ -61,11 +62,14 @@ function arch(g) { const gold = g.createLinearGradient(0, 40, 0, 512); gold.addC
 function lantern(g) { g.fillStyle = '#251c2c'; g.fillRect(238, 300, 36, 212); g.fillRect(196, 476, 120, 36); g.fillRect(186, 286, 140, 22); const b = g.createRadialGradient(256, 214, 8, 256, 214, 92); b.addColorStop(0, '#fff6d8'); b.addColorStop(0.5, '#ffbe62'); b.addColorStop(1, '#e8662a'); g.fillStyle = b; g.fillRect(198, 146, 116, 140); g.fillStyle = '#251c2c'; for (const x of [194, 252, 310]) g.fillRect(x, 146, 8, 140); g.beginPath(); g.moveTo(140, 150); g.quadraticCurveTo(230, 130, 256, 74); g.quadraticCurveTo(282, 130, 372, 150); g.fill(); g.strokeStyle = 'rgba(255,160,120,.6)'; g.lineWidth = 4; g.beginPath(); g.moveTo(146, 149); g.lineTo(366, 149); g.stroke(); }
 function crystal(g) { const r = rnd(13); for (let i = 0; i < 11; i++) { const a = -Math.PI / 2 + (i - 5) * 0.21 + (r() - 0.5) * 0.12, l = 190 + 250 * r() * (1 - Math.abs(i - 5) / 8), w = 22 + 20 * r(), x = 256 + (i - 5) * 22, y = 512, ex = x + Math.cos(a) * l, ey = y + Math.sin(a) * l, nx = -Math.sin(a) * w, ny = Math.cos(a) * w, tint = i % 3 ? ['#0e7fa8', '#b8fbff', '#2fd4f5'] : ['#4a2aa6', '#e2ccff', '#9a6bff']; for (const [sd, c] of [[1, tint[0]], [-1, tint[2]]]) { g.fillStyle = c; g.beginPath(); g.moveTo(x, y); g.lineTo(x + nx * sd, y + ny * sd); g.lineTo(ex + nx * sd * 0.8 - Math.cos(a) * w, ey + ny * sd * 0.8 - Math.sin(a) * w); g.lineTo(ex, ey); g.fill(); } g.strokeStyle = tint[1]; g.lineWidth = 3; g.beginPath(); g.moveTo(x, y); g.lineTo(ex, ey); g.stroke(); } }
 
-/** the sheet, four pictures wide and five high */
-export function pictures() {
-  const c = document.createElement('canvas'); c.width = CELL * 4; c.height = CELL * 5; const g = c.getContext('2d');
-  [[palm, 0], [palm, 1], [cherry, 0], [cherry, 1], [pine, 0], [pine, 1], [column, 0], [column, 1], [kelp], [coral], [jelly], [fish], [petal], [bubble], [whale], [temple], [torii], [arch], [lantern], [crystal]].forEach(([draw, p], i) => { g.save(); g.beginPath(); g.rect((i % 4) * CELL, Math.floor(i / 4) * CELL, CELL, CELL); g.clip(); g.translate((i % 4) * CELL, Math.floor(i / 4) * CELL); g.scale(CELL / 512, CELL / 512); draw(g, p); g.restore(); });
-  return c;
+/** the sheet, eight pictures wide and six high; most: the widest picture the graphics chip takes. Half as fine on a device with little memory.
+ * All of it at once would stop the picture for a third of a second or more, so this gives a function that draws a few pictures each time it is called, for about ms, and answers with the sheet when all are there */
+export const pace = { ms: 5 };      // the labs set it to Infinity
+export function pictures(most = 4096) {
+  const cell = Math.min(typeof navigator !== 'undefined' && navigator.deviceMemory <= 4 ? 256 : 384, Math.floor(most / 8)), c = document.createElement('canvas'); c.width = cell * 8; c.height = cell * 6; const g = c.getContext('2d');
+  const todo = [[palm, 0], [palm, 1], [cherry, 0], [cherry, 1], [pine, 0], [pine, 1], [column, 0], [column, 1], [kelp], [coral], [jelly], [fish], [petal], [bubble], [whale], [temple], [torii], [arch], [lantern], [crystal], ...MORE]; let i = 0;
+  const one = ([draw, p]) => { const x = (i % 8) * cell, y = Math.floor(i / 8) * cell; g.save(); g.beginPath(); g.rect(x, y, cell, cell); g.clip(); g.translate(x, y); g.scale(cell / 512, cell / 512); draw(g, p); g.restore(); };
+  return (ms = pace.ms) => { const from = performance.now(); while (i < todo.length) { one(todo[i]); i++; if (performance.now() - from > ms) break; } return i < todo.length ? null : c; };
 }
 /** the number plate of the car */
 export function plate() { const c = document.createElement('canvas'); c.width = 256; c.height = 80; const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, 256, 80); g.fillStyle = '#fff'; g.font = '900 62px "Arial Black",Impact,system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('WAVE', 128, 43, 224); return c; }

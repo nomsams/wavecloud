@@ -101,7 +101,7 @@ export class SheetStage {
   // ---------- the frequency bars: how they look and where they stand ----------
   buildBars() {
     const panel = this.barsPanel = document.getElementById('barsPanel');
-    const rows = [['barStyle', 'Style', BAR_STYLES], ['tunnelRide', 'Ride', [['all', 'All, one after the other'], ['tokyo', 'Tokyo'], ['sakura', 'Cherry blossom'], ['sea', 'Atlantis'], ['peak', 'Mountains'], ['warp', 'Space warp']]], ['barPlace', 'Place', BAR_PLACES], ['barColor', 'Colours', BAR_COLOURS], ['barExtras', 'Extras', [['on', 'Sparks, pulses, glow beads'], ['off', 'Off']]], ['barRing', 'Circles', [['on', 'Kick ring, burst and droplets'], ['off', 'Off']]]];
+    const rows = [['barStyle', 'Style', BAR_STYLES], ['tunnelRide', 'Ride', [['all', 'All, one after the other'], ['tokyo', 'Tokyo'], ['sakura', 'Cherry blossom'], ['sea', 'Atlantis'], ['peak', 'Mountains'], ['balloons', 'Balloons'], ['rio', 'Rio'], ['canyon', 'Canyon'], ['amazon', 'Amazon'], ['floating', 'Floating mountains'], ['siberia', 'Siberia'], ['pole', 'North Pole'], ['lanterns', 'Sky lanterns'], ['egypt', 'Pyramids'], ['safari', 'Savanna'], ['warp', 'Space warp']]], ['barPlace', 'Place', BAR_PLACES], ['barColor', 'Colours', BAR_COLOURS], ['barExtras', 'Extras', [['on', 'Sparks, pulses, glow beads'], ['off', 'Off']]], ['barRing', 'Circles', [['on', 'Kick ring, burst and droplets'], ['off', 'Off']]]];
     panel.innerHTML = rows.map(([key, label, list]) => `<div class="bars-row" role="group" aria-label="${label}"><span>${label}</span>${list.map(([v, name]) => `<button data-key="${key}" data-v="${v}">${name}</button>`).join('')}</div>`).join('');
     document.getElementById('discoBars').addEventListener('click', () => { panel.hidden = !panel.hidden; if (this.dancer) this.dancer.panel.hidden = true; if (this.gifs) this.gifs.panel.hidden = true; });
     document.getElementById('discoDanceSet')?.addEventListener('click', () => { panel.hidden = true; if (this.gifs) this.gifs.panel.hidden = true; });
@@ -396,6 +396,7 @@ export class SheetStage {
       else drawHero(this.wave, this.spec, ht, dur, { fit, grid, light, game: this.game, noteGrid: this.noteGrid(), fly: this.flyNow() });
       if (this.game.on) {
         if (this.drive.on) { if (song) this.drive.update(song, ht, dt, now); } else this.game.update(this.songNotes(), ht);
+        if (this.drive.on) { const go = this.heroBar.querySelector('[data-g=world]'), next = this.drive.ahead, name = next && now < next.until ? `${next.name} ›` : 'World ›'; if (go.textContent !== name) go.textContent = name; }      // which one is coming
         const txt = `${this.drive.on && this.drive.isAuto(now) ? 'AUTO · ' : ''}${this.game.score} · ×${this.game.combo} · ${Math.round(this.game.accuracy * 100)}%`, el = this.heroBar.querySelector('.hero-score');
         if (el.textContent !== txt) el.textContent = txt;
       }

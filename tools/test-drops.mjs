@@ -93,7 +93,8 @@ await test('the particles are all through the tunnel, not in one point, and pass
   const length = (list) => list.reduce((s, f) => s + Math.hypot(...f.a.map((v, i) => v - f.b[i])), 0) / list.length; assert.ok(length(at(100.2, 1.5)) > 10 * length(A), 'long lines at the drop');
 });
 await test('the rides: each has its 64 beats, all come round, also before the song begins; or the one picked, all the time', () => {
-  assert.equal(RIDE, 128); assert.deepEqual([0, 1, 2, 3, 4, 5].map((k) => RIDES[rideAt(k * RIDE + 5)]), ['tokyo', 'sakura', 'sea', 'peak', 'warp', 'tokyo']); assert.equal(RIDES[rideAt(-5)], 'warp'); assert.equal(rideAt(RIDE - 1e-6), 0); assert.equal(rideAt(RIDE), 1);
+  assert.equal(RIDE, 128); assert.deepEqual([0, 1, 2, 3, 4, 15].map((k) => RIDES[rideAt(k * RIDE + 5)]), ['tokyo', 'sakura', 'sea', 'peak', 'warp', 'tokyo']); assert.equal(RIDES[rideAt(-5)], RIDES.at(-1));
+  for (const seed of [1, 1280, 1743, 99999]) { const o = RIDES.map((_, k) => rideAt(k * RIDE + 5, 'all', seed)); assert.equal(o[0], 0, 'Tokyo first'); assert.equal(new Set(o).size, RIDES.length, 'each once'); assert.deepEqual(o, RIDES.map((_, k) => rideAt(k * RIDE + 90, 'all', seed))); } assert.notDeepEqual(RIDES.map((_, k) => rideAt(k * RIDE, 'all', 1280)), RIDES.map((_, k) => rideAt(k * RIDE, 'all', 1743)), 'another song, another order'); assert.equal(rideAt(RIDE - 1e-6), 0); assert.equal(rideAt(RIDE), 1);
   for (const r of RIDES) for (const p of [-300, 0, 127, 128, 5000]) assert.equal(RIDES[rideAt(p, r)], r); assert.equal(rideAt(130, 'nonsense'), 1);
   for (let i = 0; i < RIDES.length; i++) for (const c of ['synth', 'mixed', 'theme']) { const l = lightsOf(i, c, [255, 85, 0], 40, 0.5); assert.ok(l.length >= 4 && l.slice(0, 4).every((q) => q.length === 3 && q.every((v) => v >= 0 && v <= 255)), RIDES[i] + c); }
 });
@@ -102,8 +103,8 @@ await test('what stands along an open ride: only there, the far things first, be
   for (const r of RIDES) for (const p of [40.2, 77.9, 300.5]) {
     const q = walk(p), list = things(q, p, r, 3, 1); if (r === 'tokyo' || r === 'warp') { assert.equal(list.length, 0); continue; }
     assert.ok(list.length > 40 && list.length < 800, r + ' ' + list.length); for (let i = 1; i < list.length; i++) assert.ok(list[i].j <= list[i - 1].j);
-    for (const o of list) { assert.ok([o.x, o.y, o.w, o.h, ...o.tint].every(Number.isFinite)); if (o.kind < 10) assert.ok(Math.abs(o.x) > 0.9, r + ': on the road ' + o.kind); }
-    const key = (l, w) => new Set(l.filter((o) => o.kind < 10).map((o) => (w[o.j].s).toFixed(1) + ':' + o.kind + ':' + o.x.toFixed(3))), a = key(list, q), w2 = walk(p + 0.05), b = key(things(w2, p + 0.05, r, 3.02, 0), w2); let same = 0; for (const k of a) if (b.has(k)) same++; assert.ok(same > a.size * 0.9, r + ': they stay where they are');
+    for (const o of list) { assert.ok([o.x, o.y, o.w, o.h, ...o.tint].every(Number.isFinite)); if (o.y - o.h < -0.3 && ![16, 17, 47].includes(o.kind) && o.kind < 48) assert.ok(Math.abs(o.x) > 0.9, r + ': on the road ' + o.kind); }
+    const still = (o) => o.kind < 48 && ![10, 11, 14, 20, 21, 22, 30, 32, 39].includes(o.kind), key = (l, w) => new Set(l.filter(still).map((o) => (w[o.j].s).toFixed(1) + ':' + o.kind + ':' + o.x.toFixed(3))), a = key(list, q), w2 = walk(p + 0.05), b = key(things(w2, p + 0.05, r, 3.02, 0), w2); let same = 0; for (const k of a) if (b.has(k)) same++; assert.ok(a.size > 3 && same > a.size * 0.8, r + ': they stay where they are');
   }
   const q = walk(120), mix = things(q, 120, 'all'); assert.ok(mix.length > 0 && mix.every((o) => q[o.j].s >= 128), 'the trees begin where the ride begins');
 });

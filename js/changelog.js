@@ -2,6 +2,15 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.71.0', date: '2026-12-30', title: 'Ten new sceneries',
+    items: [
+      'Ten new worlds in Drive (Hero): hot-air balloons over Cappadocia, the hills of Rio, a red canyon, the Amazon, a glowing jungle under floating mountains, Siberia with its long train, the North Pole, a night of sky lanterns, the pyramids and the savanna at sunset.',
+      'The same ten are rides in the Night tunnel (Disco, Bars). It still starts in Tokyo, and then every song has its own order. Or stay on one of them: Bars, Ride.',
+      'The button World › in Drive shows the name of the world that is coming.',
+      'The lines on the hills in Drive now move with the ground, and the trees and other pictures load a few at a time, so the picture no longer stops for a moment.',
+    ],
+  },
+  {
     v: '3.70.0', date: '2026-12-30', title: 'Drive in 3D, and new rides in the tunnel',
     items: [
       'Drive (Hero) is now in 3D: a car on a wet, shining road through eleven worlds. Calm parts of a song go through a city at night, cherry blossom, a coast with palms, Atlantis on the sea floor, a mountain pass under northern lights, hills of wire and a land of ice; loud parts through turning gates, a row of red Japanese gates, a tunnel of lamps and a glass tunnel under the sea.',

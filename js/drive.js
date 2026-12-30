@@ -3,7 +3,7 @@
 // the autopilot takes it back. Everything comes from the same notes as the guitar game (extractNotes in js/hero.js), so the slabs land on the beat. makeDrive and DriveGame are plain numbers (tools/test-drive.mjs); drawDrive shows it:
 // js/driveworld.js says what stands along the road, js/drivegl.js draws it, js/driveflat.js is the simple picture for devices without WebGL2.
 
-import { newStage, roadOf, buildDrive, nextWorld } from './driveworld.js';
+import { newStage, roadOf, buildDrive, nextWorld, LABEL } from './driveworld.js';
 import { makeDriveGL } from './drivegl.js';
 import { drawFlat } from './driveflat.js';
 
@@ -134,7 +134,7 @@ export function drawDrive(canvas, song, time, duration, { fit, grid = null, ligh
   if (!st || st.song !== song) pictures.set(game, st = { ...newStage(), song, road: road || roadOf(song, grid), shown: now, pace: 1 / 60, wait: 1.5, detail: st?.detail ?? (light ? 0.75 : 1) });
   // a device that cannot keep up gets a smaller picture (a longer gap is a page that was in the background)
   const dt = (now - st.shown) / 1000; st.shown = now; if (dt > 0 && dt < 0.25) { st.pace += (dt - st.pace) * 0.05; st.wait -= dt; if (st.pace > 1 / 40 && st.wait < 0 && st.detail > 0.35) { st.detail *= 0.72; st.wait = 1; } }
-  if (game.wish) { game.wish = false; nextWorld(st.road, time); }
+  if (game.wish) { game.wish = false; game.ahead = { name: LABEL[nextWorld(st.road, time)], until: now + 3500 }; }
   const scene = buildDrive(st, { song, road: st.road, plan: game.planFor(song), game, time, now, grid, w, h }); scene.detail = st.detail; game.cam = st.cam;
   g.clearRect(0, 0, w, h); g.imageSmoothingQuality = 'high'; g.drawImage(chip.draw(scene), 0, 0, w, h);
   const laneW = (2 * Math.min(w * 0.36, h * 0.6)) / N, pop = game.pop, age = pop ? (now - pop.at) / 1000 : 9; g.textAlign = 'center'; g.textBaseline = 'middle';
