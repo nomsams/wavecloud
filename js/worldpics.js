@@ -1,14 +1,14 @@
 // More flat pictures for the sheet of js/drivepics.js: what stands in the worlds after places on earth (and one that is not): balloons and fairy chimneys, the houses on the hills of Rio, cacti, jungle, glowing plants and floating mountains,
 // birches and log cabins, icebergs and polar bears, sky lanterns, pyramids, animals of the savanna. Each is drawn on a square of 512 x 512, its foot at the bottom. No image files.
-const rnd = (seed) => { let s = seed * 7919 + 13; return () => (s = (s * 16807) % 2147483647) / 2147483647; };
-const poly = (g, fill, pts) => { g.fillStyle = fill; g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(...p) : g.moveTo(...p))); g.closePath(); g.fill(); };
+export const rnd = (seed) => { let s = seed * 7919 + 13; return () => (s = (s * 16807) % 2147483647) / 2147483647; };
+export const poly = (g, fill, pts) => { g.fillStyle = fill; g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(...p) : g.moveTo(...p))); g.closePath(); g.fill(); };
 /** a closed soft shape past these points */
-const blob = (g, fill, pts) => { g.fillStyle = fill; g.beginPath(); const n = pts.length, m = (i) => [(pts[i % n][0] + pts[(i + 1) % n][0]) / 2, (pts[i % n][1] + pts[(i + 1) % n][1]) / 2]; g.moveTo(...m(n - 1)); for (let i = 0; i < n; i++) g.quadraticCurveTo(...pts[i], ...m(i)); g.fill(); };
-const stroke = (g, colour, wide, ...pts) => { g.strokeStyle = colour; g.lineWidth = wide; g.lineCap = 'round'; g.lineJoin = 'round'; g.beginPath(); pts.forEach((p, i) => (i ? (p.length === 4 ? g.quadraticCurveTo(...p) : g.lineTo(...p)) : g.moveTo(...p))); g.stroke(); };
-const down = (g, y0, y1, ...stops) => { const b = g.createLinearGradient(0, y0, 0, y1); stops.forEach((c, i) => b.addColorStop(i / (stops.length - 1), c)); return b; };
-const across = (g, x0, x1, ...stops) => { const b = g.createLinearGradient(x0, 0, x1, 0); stops.forEach((c, i) => b.addColorStop(i / (stops.length - 1), c)); return b; };
-const dot = (g, x, y, r, c) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
-const shine = (g, x, y, r, c) => { const b = g.createRadialGradient(x, y, 0, x, y, r); b.addColorStop(0, c); b.addColorStop(1, c.replace(/[\d.]+\)$/, '0)')); g.fillStyle = b; g.fillRect(x - r, y - r, 2 * r, 2 * r); };
+export const blob = (g, fill, pts) => { g.fillStyle = fill; g.beginPath(); const n = pts.length, m = (i) => [(pts[i % n][0] + pts[(i + 1) % n][0]) / 2, (pts[i % n][1] + pts[(i + 1) % n][1]) / 2]; g.moveTo(...m(n - 1)); for (let i = 0; i < n; i++) g.quadraticCurveTo(...pts[i], ...m(i)); g.fill(); };
+export const stroke = (g, colour, wide, ...pts) => { g.strokeStyle = colour; g.lineWidth = wide; g.lineCap = 'round'; g.lineJoin = 'round'; g.beginPath(); pts.forEach((p, i) => (i ? (p.length === 4 ? g.quadraticCurveTo(...p) : g.lineTo(...p)) : g.moveTo(...p))); g.stroke(); };
+export const down = (g, y0, y1, ...stops) => { const b = g.createLinearGradient(0, y0, 0, y1); stops.forEach((c, i) => b.addColorStop(i / (stops.length - 1), c)); return b; };
+export const across = (g, x0, x1, ...stops) => { const b = g.createLinearGradient(x0, 0, x1, 0); stops.forEach((c, i) => b.addColorStop(i / (stops.length - 1), c)); return b; };
+export const dot = (g, x, y, r, c) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
+export const shine = (g, x, y, r, c) => { const b = g.createRadialGradient(x, y, 0, x, y, r); b.addColorStop(0, c); b.addColorStop(1, c.replace(/[\d.]+\)$/, '0)')); g.fillStyle = b; g.fillRect(x - r, y - r, 2 * r, 2 * r); };
 
 /** a hot-air balloon: gores in turn of colour, a band or a zigzag round its middle, a basket under it */
 function balloon(g, p) {

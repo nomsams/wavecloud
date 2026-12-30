@@ -126,14 +126,14 @@ export class DriveGame {
 
 const pictures = new WeakMap(); let chip = null;          // what is on the road of a game; the graphics chip's part, made at the first picture (undefined: this device cannot)
 
-/** Draws the road, the world around it and the car. @param fit the canvas sizer of waveform.js  @param grid {o, P, M} or null  @param game a DriveGame (on)  @param road a road of its own (the test page) */
-export function drawDrive(canvas, song, time, duration, { fit, grid = null, light = false, game, now = performance.now(), road = null } = {}) {
+/** Draws the road, the world around it and the car. @param fit the canvas sizer of waveform.js  @param grid {o, P, M} or null  @param game a DriveGame (on)  @param road a road of its own (the test page)  @param drops where the song drops, in seconds (js/mixinfo.js) */
+export function drawDrive(canvas, song, time, duration, { fit, grid = null, light = false, game, now = performance.now(), road = null, drops = null } = {}) {
   if (chip === null || chip?.gl.isContextLost()) chip = makeDriveGL() || undefined;
   if (!chip) { drawFlat(canvas, song, time, duration, { fit, grid, light, game, now }); return; }
   const pace = paceOf('drive'); if (!road) pace.frame(now);      // a device that cannot keep up gets a coarser picture (js/pace.js)
   const f = phone ? fit(canvas, 1.5, pace.now.most) : fit(canvas); if (!f) return;
   const { w, h, dpr } = f, g = canvas.getContext('2d'); let st = pictures.get(game);
-  if (!st || st.song !== song) pictures.set(game, st = { ...newStage(), song, road: road || roadOf(song, grid) });
+  if (!st || st.song !== song) pictures.set(game, st = { ...newStage(), song, road: road || roadOf(song, grid, drops) });
   if (game.wish) { game.wish = false; game.ahead = { name: LABEL[nextWorld(st.road, time)], until: now + 3500 }; }
   const scene = buildDrive(st, { song, road: st.road, plan: game.planFor(song), game, time, now, grid, w, h }); scene.level = pace.now; game.cam = st.cam;
   const pic = chip.draw(scene); g.imageSmoothingQuality = pic.width === w ? 'low' : 'high'; g.drawImage(pic, 0, 0, w, h);

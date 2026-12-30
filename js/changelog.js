@@ -2,6 +2,16 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.73.0', date: '2026-12-30', title: 'Wonders of the world, and the deep sea',
+    items: [
+      'Ten new worlds in Drive (Hero): Petra by the light of lamps, Machu Picchu, the Taj Mahal, a ride on top of the Great Wall, Rome, Chichén Itzá, Easter Island, Paris, Santorini and a volcano that spits on the beat.',
+      'And an eleventh, Deep sea: dark water with giant octopuses, anglerfish and their lamps, sharks, great jellyfish and a sunken ship, while huge whales swim right over the road.',
+      'All eleven are rides in the Night tunnel too (Disco, Bars, Ride).',
+      'The road goes faster at the drops of a song, up to about half as fast again, and then calms down. The curves are sharper, and the road climbs and dives more.',
+      'Fish, whales and parrots now move the way they look. Some seemed to go tail first.',
+    ],
+  },
+  {
     v: '3.72.1', date: '2026-12-30', title: 'A big round of bug fixes',
     items: [
       'Without internet right after an update, the app opens as it should: an update is now installed whole or not at all, your songs are still listed, and the GIFs and clips on the device are kept.',

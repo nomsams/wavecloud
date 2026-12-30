@@ -63,9 +63,12 @@ vec3 land(int k, bool next, vec2 q, float x, float u, float w, float level, vec3
   if (u < 0.34) { float n = soft(q * vec2(1.4, 4.0) + sd) * 0.55 + mix(0.5, soft(vec2(q.x, x) * 9.0), fine) * 0.45; vec3 c = mix(GA, GB, n);
     if (k == 4) { vec2 g = vec2(q.x, x) * 5.0, i = floor(g); float r = rnd(i); c += mix(vec3(0.10, 0.85, 1.0), vec3(0.70, 0.25, 1.0), step(0.86, r)) * step(0.72, r) * smoothstep(0.34, 0.05, length(fract(g) - 0.5)) * clamp(1.4 - w * 5.0, 0.0, 1.0) * (0.35 + 0.5 * kick); }
     if (k == 6) { float a = soft(vec2(q.x, x) * 1.1 + 0.6 * soft(vec2(q.x, x) * 2.3)); c = mix(c, vec3(0.02, 0.22, 0.34), smoothstep(0.035 + w * 0.5, 0.008, abs(a - 0.5)) * 0.8); }
+    if (k == 12) c *= 0.55 + 0.75 * smoothstep(0.10, 0.22, fract(u * 26.0));
+    if (k == 20) { float a = soft(vec2(q.x, x) * 0.9), r = soft(vec2(q.x, x) * 1.5 + 0.7 * a), d = abs(r - 0.5); c += (vec3(1.0, 0.26, 0.04) * smoothstep(0.040 + w * 0.5, 0.004, d) + vec3(1.0, 0.7, 0.25) * smoothstep(0.014 + w * 0.5, 0.0, d) * 0.7 + vec3(0.8, 0.16, 0.02) * exp(-d * 22.0) * 0.28) * (0.75 + 0.5 * kick); }
+    if (k == 13 || k == 17 || (k == 18 || k == 19) && x < 0.0) { float wave = sin(q.x * 3.1 + time * 1.1 + sin(x * 4.3 + time * 0.6) * 1.7) * sin(x * 7.3 - time * 0.7 + q.x * 0.6); c = LO * (k == 13 ? 0.34 : 0.16) + HI * 0.5 + LO * pow(max(0.0, wave), 4.0) * 0.55 * fine; }
     if (k == 7 || (k == 1 && x < 0.0)) { float wave = sin(q.x * 3.1 + time * 1.1 + sin(x * 4.3 + time * 0.6) * 1.7) * sin(x * 7.3 - time * 0.7 + q.x * 0.6); c += (k == 7 ? vec3(0.85, 0.40, 0.14) : vec3(0.45, 0.25, 0.40)) * pow(max(0.0, wave), 4.0) * 0.45 * fine; }
     return c; }
-  float v = (u - 0.34) / 0.66; float n = soft(vec2(q.x * 0.45, sd)), ridge = m.x * (0.35 + (k == 2 ? 0.55 * smoothstep(0.35, 0.42, n) + 0.45 * smoothstep(0.58, 0.64, n) : 1.1 * n)) + m.y * (soft(vec2(q.x * 3.4, sd + 2.0)) + 0.6 * soft(vec2(q.x * 9.0, sd + 5.0)));
+  float v = (u - 0.34) / 0.66; float n = soft(vec2(q.x * 0.45, sd)), ridge = m.x * (0.35 + (k == 2 || k == 11 ? 0.55 * smoothstep(0.35, 0.42, n) + 0.45 * smoothstep(0.58, 0.64, n) : 1.1 * n)) + m.y * (soft(vec2(q.x * 3.4, sd + 2.0)) + 0.6 * soft(vec2(q.x * 9.0, sd + 5.0)));
   if (v < ridge) { float bed = v * 34.0 + 0.6 * soft(vec2(q.x * 0.7, sd)), a = soft(vec2(floor(bed) * 3.7, 1.0)), rock = soft(q * vec2(2.4, 9.0)); vec3 c = RC * (0.65 + 0.7 * rock); if (k == 2 || k == 0) c *= 0.70 + 0.75 * a - 0.25 * smoothstep(0.12, 0.0, fract(bed)); if (k == 5) c = mix(c, vec3(0.36, 0.37, 0.46), smoothstep(0.55, 0.8, rock)); if (k == 1) { vec2 g = vec2(q.x * 7.0, v * 60.0), i = floor(g); c += mix(vec3(1.0, 0.70, 0.32), vec3(0.45, 0.80, 1.0), step(0.85, rnd(i.yx))) * step(0.66, rnd(i)) * step(max(abs(fract(g.x) - 0.5), abs(fract(g.y) - 0.5)), 0.26) * 0.6 * clamp(1.4 - w * 7.0, 0.0, 1.0); } return mix(c, LO, 0.25 * smoothstep(0.10, 0.0, v)); }
   vec3 c = mix(LO, HI, smoothstep(0.0, 0.62, v)); float cloud = soft(vec2(q.x * 0.35 + time * 0.02, q.y * 5.0)) * 0.6 + soft(vec2(q.x * 0.9, q.y * 13.0 + 7.0)) * 0.4; if (k != 6 && k != 7 && k != 8) c = mix(c, LO * 1.15, smoothstep(0.50, 0.85, cloud) * smoothstep(0.85, 0.25, v) * 0.45);
   c += vec3(0.88, 0.92, 1.0) * starry(q * 9.0, w) * m.z * smoothstep(0.12, 0.45, v) * 0.8; if (k == 3) c += light * pow(soft(vec2(q.x * 1.9, time * 0.2)), 3.0) * 0.22 * smoothstep(0.1, 0.7, v);
@@ -113,7 +116,7 @@ void main() {
     if (id == 2) { vec2 z = vec2(q.x, x * 1.2) * 1.8; for (int i = 0; i < 3; i++) z += vec2(sin(z.y * 1.31 + time * 0.62 + float(i) * 1.7), cos(z.x * 1.17 - time * 0.55 + float(i))) * 0.62; c += pal[0] * pow(1.0 - min(1.0, abs(sin(z.x) + cos(z.y)) * 0.62), 5.0) * 0.26; }
     if (id == 3 || id == 10 || id == 11) c = mix(c, vec3(0.34, 0.48, 0.60) * (0.7 + 0.5 * grain), smoothstep(0.62, 0.84, abs(x) + 0.10 * soft(q * 3.0)) * 0.75);
   } else if (id > 0) {
-    float wo = max(pq, fwidth(vP.x)); c = id == 1 ? blossom(q, vP.x, up, wo) : id == 2 ? water(q, vP.x, up, wo, pal[0]) : id == 3 ? gorge(q, vP.x, up, wo, level, pal[0]) : id == 15 ? mandala(q, max(pq, 1e-4), ahead, pal[0], pal[1], pal[2]) : id > 4 ? land(id - 5, which == 1, q, vP.x, up, wo, level, pal[0]) : space(q, pq, level, pal[0], pal[1]);
+    float wo = max(pq, fwidth(vP.x)); c = id == 1 ? blossom(q, vP.x, up, wo) : id == 2 ? water(q, vP.x, up, wo, pal[0]) : id == 26 ? water(q, vP.x, up, wo, pal[0]) * vec3(0.30, 0.26, 0.34) : id == 3 ? gorge(q, vP.x, up, wo, level, pal[0]) : id == 15 ? mandala(q, max(pq, 1e-4), ahead, pal[0], pal[1], pal[2]) : id > 4 ? land(id - 5, which == 1, q, vP.x, up, wo, level, pal[0]) : space(q, pq, level, pal[0], pal[1]);
     bool shut = id == 4 || id == 15; float e = shut ? abs(side - 0.150) * 6.3 : abs(abs(vP.x) - 0.925) + max(0.0, vP.y + 0.61) * 9.0, pe = shut ? fwidth(side) * 6.3 + 1e-5 : fwidth(vP.x) + 1e-5; c += mix(pal[id == 2 ? 1 : 0], vec3(1.0), 0.30) * tube(e, 0.020, pe) + pal[id == 2 ? 1 : 0] * exp(-e * 9.0) * (0.24 + 0.15 * kick);
     float power = (0.55 + 0.45 * bar) * (0.75 + 0.4 * level + 0.35 * kick * near) * mix(0.55, 1.0, smoothstep(0.2, 2.6, ahead)) * beat;
     if (shut) c += mix(arch, vec3(1.0), 0.5) * tube(ds, 0.016 + 0.014 * bar, ps) * power * 1.1 + arch * exp(-ds * 8.0) * 0.20 * power;
@@ -167,6 +170,17 @@ const LAND = [
   [[0.01, 0.012, 0.03, 0], [0.03, 0.026, 0.05, 0], [0.26, 0.105, 0.11, 0], [0.01, 0.01, 0.05, 0], [0.03, 0.018, 0.045, 0], [0.03, 0.02, 1, 0]],
   [[0.115, 0.082, 0.095, 0], [0.3, 0.21, 0.16, 0], [0.21, 0.145, 0.26, 0], [0.01, 0.018, 0.085, 0], [0.16, 0.11, 0.12, 0], [0.06, 0.01, 1.2, 0]],
   [[0.15, 0.072, 0.022, 0], [0.39, 0.205, 0.055, 0], [0.72, 0.27, 0.065, 0], [0.15, 0.055, 0.125, 0], [0.15, 0.055, 0.03, 0], [0.05, 0.03, 0, 0]],
+  [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],      // the fractal has walls of its own
+  [[0.150, 0.055, 0.050, 0], [0.320, 0.130, 0.095, 0], [0.200, 0.080, 0.090, 0], [0.014, 0.012, 0.050, 0], [0.300, 0.110, 0.080, 0], [0.55, 0.05, 1.2, 0]],
+  [[0.035, 0.110, 0.030, 0], [0.150, 0.300, 0.075, 0], [0.360, 0.430, 0.400, 0], [0.080, 0.180, 0.320, 0], [0.060, 0.170, 0.095, 0], [0.42, 0.09, 0, 0]],
+  [[0.050, 0.100, 0.055, 0], [0.150, 0.230, 0.090, 0], [0.560, 0.310, 0.390, 0], [0.110, 0.110, 0.330, 0], [0.130, 0.105, 0.190, 0], [0.05, 0.05, 0.2, 0]],
+  [[0.160, 0.050, 0.022, 0], [0.440, 0.175, 0.050, 0], [0.560, 0.320, 0.210, 0], [0.110, 0.130, 0.280, 0], [0.270, 0.090, 0.055, 0], [0.34, 0.07, 0, 0]],
+  [[0.085, 0.066, 0.066, 0], [0.220, 0.165, 0.135, 0], [0.340, 0.175, 0.245, 0], [0.024, 0.034, 0.150, 0], [0.085, 0.055, 0.095, 0], [0.12, 0.03, 0.7, 0]],
+  [[0.012, 0.045, 0.025, 0], [0.055, 0.130, 0.050, 0], [0.070, 0.170, 0.150, 0], [0.008, 0.026, 0.060, 0], [0.016, 0.060, 0.045, 0], [0.18, 0.08, 1.2, 0]],
+  [[0.045, 0.052, 0.034, 0], [0.165, 0.155, 0.080, 0], [0.460, 0.165, 0.290, 0], [0.034, 0.028, 0.150, 0], [0.080, 0.045, 0.100, 0], [0.07, 0.01, 0.9, 0]],
+  [[0.035, 0.036, 0.062, 0], [0.095, 0.092, 0.135, 0], [0.200, 0.115, 0.250, 0], [0.014, 0.018, 0.085, 0], [0.045, 0.036, 0.085, 0], [0.09, 0.05, 0.7, 0]],
+  [[0.330, 0.280, 0.360, 0], [0.560, 0.480, 0.560, 0], [0.620, 0.310, 0.320, 0], [0.095, 0.145, 0.400, 0], [0.230, 0.125, 0.190, 0], [0.08, 0.02, 0, 0]],
+  [[0.018, 0.011, 0.016, 0], [0.080, 0.048, 0.055, 0], [0.270, 0.050, 0.026, 0], [0.026, 0.009, 0.018, 0], [0.042, 0.016, 0.022, 0], [0.30, 0.10, 0.3, 0]],
 ].map((r) => r.flat());
 const SIGN_V = `${HEAD}in vec2 corner; in vec4 where, tilt, size, look;      // where: middle and distance; tilt: right (half width in w); size: up (half height in w); look: which word, colour, light, lying or standing
 ${VIEW}
@@ -186,16 +200,16 @@ void main() {
   float solid = 0.94 * smoothstep(0.05, 0.6, vFar);
   colour = vec4(mix(fog, c, exp(-vFar * 0.105)) * solid, solid);
 }`;
-const CARD_V = `${HEAD}in vec2 corner; in vec4 where, tilt, size, look;      // as for the signs; look: which picture (48 and up: a light, a hoop of light), colour
+const CARD_V = `${HEAD}in vec2 corner; in vec4 where, tilt, size, look;      // as for the signs; look: which picture (72 and up: a light, a hoop of light), colour
 ${VIEW}
 uniform float time; out vec2 vC; flat out vec4 vLook; out float vFar;
-void main() { vC = corner; vLook = look; vFar = where.w; float up = corner.y * 0.5 + 0.5, sway = look.x == 8.0 ? 0.20 : look.x == 33.0 || look.x == 29.0 || look.x == 31.0 ? 0.05 : look.x == 2.0 || look.x == 3.0 ? 0.02 : 0.0; gl_Position = see(where.xyz + tilt.xyz * (corner.x * tilt.w + sin(time * 1.3 + where.x * 2.0) * sway * up * size.w) + size.xyz * corner.y * size.w); }`;
+void main() { vC = corner; vLook = look; vFar = where.w; float up = corner.y * 0.5 + 0.5, sway = look.x == 8.0 ? 0.20 : look.x == 33.0 || look.x == 29.0 || look.x == 31.0 ? 0.05 : look.x == 2.0 || look.x == 3.0 ? 0.02 : 0.0; if (look.x == 10.0 || look.x == 71.0 || look.x == 64.0) { sway = -0.08; up = 1.0 - up; } gl_Position = see(where.xyz + tilt.xyz * (corner.x * tilt.w + sin(time * 1.3 + where.x * 2.0) * sway * up * size.w) + size.xyz * corner.y * size.w); }`;
 const CARD_F = `${HEAD}in vec2 vC; flat in vec4 vLook; in float vFar;
 uniform vec3 fog; uniform sampler2D pics; out vec4 colour;
 void main() {
   float n = exp(-vFar * 0.105), here_ = smoothstep(0.10, 0.75, vFar); vec3 tint = vLook.yzw;
-  if (vLook.x > 47.5) { float d = length(vC), l = vLook.x > 48.5 ? smoothstep(0.022 + fwidth(d), 0.010, abs(d - 0.94)) + 0.22 * exp(-abs(d - 0.94) * 22.0) * step(d, 1.0) * smoothstep(1.0, 0.97, d) : pow(max(0.0, 1.0 - d), 2.0) * 0.6; colour = vec4(tint * l * n * here_, 0.0); return; }
-  vec4 t = texture(pics, (vec2(mod(vLook.x, 8.0), floor(vLook.x / 8.0)) + clamp(vec2(vC.x, -vC.y) * 0.5 + 0.5, 0.004, 0.996)) * vec2(0.125, 0.16666667)); if (t.a < 0.08) discard; colour = vec4(mix(fog * t.a, t.rgb * tint, n), t.a) * here_;
+  if (vLook.x > 71.5) { float d = length(vC), l = vLook.x > 72.5 ? smoothstep(0.022 + fwidth(d), 0.010, abs(d - 0.94)) + 0.22 * exp(-abs(d - 0.94) * 22.0) * step(d, 1.0) * smoothstep(1.0, 0.97, d) : pow(max(0.0, 1.0 - d), 2.0) * 0.6; colour = vec4(tint * l * n * here_, 0.0); return; }
+  vec4 t = texture(pics, (vec2(mod(vLook.x, 8.0), floor(vLook.x / 8.0)) + clamp(vec2(vC.x, -vC.y) * 0.5 + 0.5, 0.004, 0.996)) * vec2(0.125, 0.11111111)); if (t.a < 0.08) discard; colour = vec4(mix(fog * t.a, t.rgb * tint, n), t.a) * here_;
 }`;
 const SNOW_V = `${HEAD}in vec2 corner; in vec4 a, b; in vec3 tint;     // from and to; a.w how bright, b.w how thick (pixels one radius away)
 ${VIEW}

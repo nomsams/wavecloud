@@ -68,7 +68,12 @@ await test('the ride is smooth: a small step along the song moves the picture a 
 await test('the slices of the tunnel are square to the road and evenly spaced, from just behind you to the far end', () => {
   const q = walk(50.3, 1), dot = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0);
   assert.ok(q[0].s <= 49 && q.at(-1).s >= 50.3 + RINGS - 0.5);
-  q.forEach((x, i) => { assert.ok(Math.abs(dot(x.r, x.r) - 1) < 1e-6 && Math.abs(dot(x.u, x.u) - 1) < 1e-6 && Math.abs(dot(x.r, x.u)) < 1e-6); if (i) { assert.ok(Math.abs(x.s - q[i - 1].s - 0.5) < 1e-9); const d = Math.hypot(...x.c.map((v, k) => v - q[i - 1].c[k])); assert.ok(d > 0.55 && d < 0.65, String(d)); } });
+  q.forEach((x, i) => { assert.ok(Math.abs(dot(x.r, x.r) - 1) < 1e-6 && Math.abs(dot(x.u, x.u) - 1) < 1e-6 && Math.abs(dot(x.r, x.u)) < 1e-6); if (i) { assert.ok(Math.abs(x.s - q[i - 1].s - 0.5) < 1e-9); const d = Math.hypot(...x.c.map((v, k) => v - q[i - 1].c[k])); assert.ok(Math.abs(d / (0.625 * 1.55) - 1) < 0.05, String(d)); } });
+});
+
+await test('at the drop the rings still come two a beat, but further apart: the road goes by half as fast again', () => {
+  const way = (drop) => { const q = walk(50, drop); let d = 0; for (let i = 1; i < q.length; i++) d += Math.hypot(...q[i].c.map((v, k) => v - q[i - 1].c[k])); return d / (q.at(-1).s - q[0].s); };
+  assert.ok(way(1) / way(0) > 1.5 && way(1) / way(0) < 1.6 && way(0.5) > way(0) * 1.2, `${way(0)} ${way(1)}`);
 });
 
 await test('the width follows the melody: long held notes open the tunnel, quick ones draw it tight, a high melody makes it narrower than a low one, silence leaves it alone', () => {
@@ -93,7 +98,7 @@ await test('the particles are all through the tunnel, not in one point, and pass
   const length = (list) => list.reduce((s, f) => s + Math.hypot(...f.a.map((v, i) => v - f.b[i])), 0) / list.length; assert.ok(length(at(100.2, 1.5)) > 10 * length(A), 'long lines at the drop');
 });
 await test('the rides: each has its 64 beats, all come round, also before the song begins; or the one picked, all the time', () => {
-  assert.equal(RIDE, 128); assert.deepEqual([0, 1, 2, 3, 4, 16].map((k) => RIDES[rideAt(k * RIDE + 5)]), ['tokyo', 'sakura', 'sea', 'peak', 'warp', 'tokyo']); assert.equal(RIDES[rideAt(-5)], RIDES.at(-1));
+  assert.equal(RIDE, 128); assert.deepEqual([0, 1, 2, 3, 4, RIDES.length].map((k) => RIDES[rideAt(k * RIDE + 5)]), ['tokyo', 'sakura', 'sea', 'peak', 'warp', 'tokyo']); assert.equal(RIDES[rideAt(-5)], RIDES.at(-1));
   for (const seed of [1, 1280, 1743, 99999]) { const o = RIDES.map((_, k) => rideAt(k * RIDE + 5, 'all', seed)); assert.equal(o[0], 0, 'Tokyo first'); assert.equal(new Set(o).size, RIDES.length, 'each once'); assert.deepEqual(o, RIDES.map((_, k) => rideAt(k * RIDE + 90, 'all', seed))); } assert.notDeepEqual(RIDES.map((_, k) => rideAt(k * RIDE, 'all', 1280)), RIDES.map((_, k) => rideAt(k * RIDE, 'all', 1743)), 'another song, another order'); assert.equal(rideAt(RIDE - 1e-6), 0); assert.equal(rideAt(RIDE), 1);
   for (const r of RIDES) for (const p of [-300, 0, 127, 128, 5000]) assert.equal(RIDES[rideAt(p, r)], r); assert.equal(rideAt(130, 'nonsense'), 1);
   for (let i = 0; i < RIDES.length; i++) for (const c of ['synth', 'mixed', 'theme']) { const l = lightsOf(i, c, [255, 85, 0], 40, 0.5); assert.ok(l.length >= 4 && l.slice(0, 4).every((q) => q.length === 3 && q.every((v) => v >= 0 && v <= 255)), RIDES[i] + c); }
@@ -103,9 +108,15 @@ await test('what stands along an open ride: only there, the far things first, be
   for (const r of RIDES) for (const p of [40.2, 77.9, 300.5]) {
     const q = walk(p), list = things(q, p, r, 3, 1); if (r === 'tokyo' || r === 'warp' || r === 'fractal') { assert.equal(list.length, 0); continue; }
     assert.ok(list.length > 40 && list.length < 800, r + ' ' + list.length); for (let i = 1; i < list.length; i++) assert.ok(list[i].j <= list[i - 1].j);
-    for (const o of list) { assert.ok([o.x, o.y, o.w, o.h, ...o.tint].every(Number.isFinite)); if (o.y - o.h < -0.3 && ![16, 17, 47].includes(o.kind) && o.kind < 48) assert.ok(Math.abs(o.x) > 0.9, r + ': on the road ' + o.kind); }
-    const still = (o) => o.kind < 48 && ![10, 11, 14, 20, 21, 22, 30, 32, 39].includes(o.kind), key = (l, w) => new Set(l.filter(still).map((o) => (w[o.j].s).toFixed(1) + ':' + o.kind + ':' + o.x.toFixed(3))), a = key(list, q), w2 = walk(p + 0.05), b = key(things(w2, p + 0.05, r, 3.02, 0), w2); let same = 0; for (const k of a) if (b.has(k)) same++; assert.ok(a.size > 3 && same > a.size * 0.8, r + ': they stay where they are');
+    for (const o of list) { assert.ok([o.x, o.y, o.w, o.h, ...o.tint].every(Number.isFinite)); if (o.y - o.h < -0.3 && ![16, 17, 47].includes(o.kind) && o.kind < 72) assert.ok(Math.abs(o.x) > 0.9, r + ': on the road ' + o.kind); }
+    const still = (o) => o.kind < 72 && ![10, 11, 14, 20, 21, 22, 30, 32, 39, 64, 65, 66, 67, 68, 69, 71].includes(o.kind), key = (l, w) => new Set(l.filter(still).map((o) => (w[o.j].s).toFixed(1) + ':' + o.kind + ':' + o.x.toFixed(3))), a = key(list, q), w2 = walk(p + 0.05), b = key(things(w2, p + 0.05, r, 3.02, 0), w2); let same = 0; for (const k of a) if (b.has(k)) same++; assert.ok(a.size > 3 && same > a.size * 0.8, r + ': they stay where they are');
   }
   const q = walk(120), mix = things(q, 120, 'all'); assert.ok(mix.length > 0 && mix.every((o) => q[o.j].s >= 128), 'the trees begin where the ride begins');
+});
+await test('what swims looks the way it goes: on the screen it moves to the side its head is on, all the way until you have passed it', () => {
+  const SWIM = [11, 14, 30, 65, 66, 68, 69]; let seen = 0;      // drawn with the head to the right, so a positive width looks right
+  for (const r of ['sea', 'abyss', 'amazon', 'maya']) for (const p of [40.2, 77.9, 300.5, 411.1]) { const at = (q0, t) => { const q = walk(q0); return new Map(things(q, q0, r, t, 0).filter((o) => SWIM.includes(o.kind)).map((o, i, all) => { const s = q[o.j].s; return [s.toFixed(1) + ':' + o.kind + ':' + Math.sign(o.w) + ':' + all.slice(0, i).filter((x) => x.j === o.j && x.kind === o.kind).length, { side: o.x / (s - q0), w: o.w, ahead: s - q0 }]; })); };
+    const a = at(p, 3), b = at(p + 0.1, 3.02); for (const [k, o] of a) { const n = b.get(k); if (!n || n.ahead < 0.5) continue; seen++; assert.ok((n.side - o.side) * o.w > 0, r + ' ' + k + ' goes tail first'); } }
+  assert.ok(seen > 60, String(seen));
 });
 console.log(`${ran} checks passed`);
