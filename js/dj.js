@@ -116,7 +116,7 @@ export class Deck {
   }
   /** echo-out: open / close the send; sec = time between the echoes (set while closed) */
   echo(on, sec) { const t = this.ctx.currentTime; if (on) this.dl.delayTime.setValueAtTime(Math.min(1.9, Math.max(0.05, sec)), t); this.snd.gain.setTargetAtTime(on ? 1 : 0, t, 0.004); }
-  reset(cf) { this.endLoop(true); this.p = { ...neutral(), cf }; this.manual.clear(); this.apply(0.05); }
+  reset(cf) { this.endLoop(true); this.echo(false); this.p = { ...neutral(), cf }; this.manual.clear(); this.apply(0.05); }
   /** Play a snippet in a gapless loop INSTEAD of the song: the song goes on running (it is the clock of the mix) but is not heard. phase = where in the snippet (s) to begin. */
   startLoop(buf, phase, rate, repeat = true) {
     this.endLoop(true);
@@ -153,7 +153,7 @@ export class DJ extends EventTarget {
     this.rms = 0; this.ref = 0; this.lev = 1; this.arc = 1; this.lastOrderFor = null; this.failFor = null;
     this.style = Prefs.get('djStyle') || 'wave'; this.length = Prefs.get('djLength') || 'normal'; this.endless = Prefs.get('djEndless') !== false;
     this.mixer = Prefs.get('djMixer') ?? FLIES[0].id;  // who mixes: one of the flies (flydj.js), or '' for the Auto-DJ
-    this.fly = new FlyDJ();
+    this.fly = new FlyDJ((t) => this.loader.srcOf(t));
     this.set = []; this.ramp = null; this.lastLev = 1; this.lastTick = 0; this.sync = { err: 0, T: 0, x: 0 };
     player.dj = this;
     player.addEventListener('state', () => { if (this.mode !== 'off' && !this.ready && player.playing && this.ensure()) this.start(); });
@@ -390,7 +390,8 @@ export class DJ extends EventTarget {
     if (this.tx) { this.ticker?.setPeriod(50); this.runTx(dt); return; }
     if (!this.preOn) this.easeBack(dt);
     this.preOn = false;
-    if (!p.playing || p.loading || p.repeat === 'one') { this.ticker?.setPeriod(400); return; }
+    if (p.repeat === 'one' || p.sleepMode === 'track') { if (this.plan) { this.plan = null; this.emitChange(); } this.ticker?.setPeriod(400); return; }      // the song is to end by itself
+    if (!p.playing || p.loading) { this.ticker?.setPeriod(400); return; }
     this.autoOrder(A);
     const B = this.nextTrack();
     if (!B || this.failFor === B.id) { this.plan = null; this.ticker?.setPeriod(400); return; }
@@ -429,7 +430,7 @@ export class DJ extends EventTarget {
     if (el.dataset.tid === B.id) return;
     el.dataset.tid = B.id; el.dataset.since = String(performance.now());
     try { el.crossOrigin = new URL(B.url, location.href).origin === location.origin ? null : 'anonymous'; } catch { /* ignore */ }
-    el.src = B.url; el.defaultPlaybackRate = pl.rB; el.preload = 'auto'; el.load(); el.playbackRate = pl.rB;
+    el.src = this.loader.srcOf(B); el.defaultPlaybackRate = pl.rB; el.preload = 'auto'; el.load(); el.playbackRate = pl.rB;
     this.loader.preload(B);
     if (pl.loop) this.loopBufFor(pl);
     if (pl.myA) this.myLoopBuf(pl, 'A');
@@ -444,7 +445,7 @@ export class DJ extends EventTarget {
     const ctx = this.player.ctx;
     (async () => {
       try {
-        const ab = await (await fetch(pl.A.url)).arrayBuffer();
+        const ab = await (await fetch(this.loader.srcOf(pl.A))).arrayBuffer();
         const buf = await ctx.decodeAudioData(ab);
         const sr = buf.sampleRate, i0 = Math.round(L.t0 * sr), n = Math.round(L.len * sr);
         if (i0 < 0 || i0 + n > buf.length) return;
@@ -471,7 +472,7 @@ export class DJ extends EventTarget {
     const ctx = this.player.ctx;
     (async () => {
       try {
-        const buf = await ctx.decodeAudioData(await (await fetch(track.url)).arrayBuffer());
+        const buf = await ctx.decodeAudioData(await (await fetch(this.loader.srcOf(track))).arrayBuffer());
         const mixEnd = pl.startA + (pl.L + 1) * pl.barA, end = side === 'A' ? Math.max(mixEnd, loop.from + loop.len * loop.n) : loop.from + loop.len * loop.n + 5;
         entry.buf = loopBuffer((c, n, r) => ctx.createBuffer(c, n, r), buf, loop, loop.from, Math.min(end, buf.duration + shiftOf(loop)));
       } catch { /* no loop: the mix goes on without it */ }
@@ -573,15 +574,15 @@ export class DJ extends EventTarget {
     o.manual.clear();
     el.playbackRate = pl.rB;
     el.volume = p.audio.volume; el.muted = p.audio.muted;
+    const tx = this.tx = { pl, o, n, handed: false, t0: performance.now(), forceFinish: false, I: 0, ef: 0, lastSeek: 0, T0: pl.synced ? pl.A.mix.bpm * rA : 0, brake: pl.type === 'brake' ? { t0: 0, r0: 1, bOn: false } : null };
     if (pl.type !== 'brake') {                                                 // (a tape stop starts the next song only when A has stopped)
       try { el.currentTime = Math.max(0, tb + 0.05); } catch { /* not seekable yet */ }     // +50 ms: the time a deck needs to start
       const started = el.play();
-      started?.catch((e) => { if (this.tx) this.abort(); this.failFor = pl.B.id; toast(e.name === 'NotAllowedError' ? 'The browser blocked the second deck: tap play once more' : 'Could not start the next deck', 3000); });
+      started?.catch((e) => { if (this.tx !== tx || e.name === 'AbortError') return;       // (paused, or the mix was called off in the meantime)
+        this.abort(); this.failFor = pl.B.id; toast(e.name === 'NotAllowedError' ? 'The browser blocked the second deck: tap play once more' : 'Could not start the next deck', 3000); });
     }
-    const T0 = pl.synced ? pl.A.mix.bpm * rA : 0;
-    this.tx = { pl, o, n, handed: false, t0: performance.now(), forceFinish: false, I: 0, ef: 0, lastSeek: 0, T0, brake: pl.type === 'brake' ? { t0: 0, r0: 1, bOn: false } : null };
     this.plan = pl;
-    this.sync = { err: 0, T: T0, x: 0 };
+    this.sync = { err: 0, T: tx.T0, x: 0 };
     if (pl.quick) this.handover();                                          // "Next": the screen and the lock screen switch at once
     this.emitChange();
   }
@@ -603,7 +604,7 @@ export class DJ extends EventTarget {
     const playing = p.playing;
     const ta = this.clockA(tx, pl, playing);                                                       // the outgoing deck is the clock
     // the outgoing song ran out during the mix (a drawn mix may do that): finish first, or its end would count as "paused" and stop the next song too
-    if (!tx.brake && (tx.forceFinish || (o.el.ended && !tx.la))) { this.finish(); return; }
+    if (tx.forceFinish || (o.el.ended && !tx.la)) { if (tx.brake && !tx.brake.bOn) this.hit(tx); this.finish(); return; }      // (the next song of a tape stop has not been started yet)
     for (const d of [o, n]) {                                                                      // pause / resume both decks together
       if (d === n && tx.brake && !tx.brake.bOn) continue;                                          // (the next song of a tape stop is still waiting)
       if (!playing && !d.el.paused) d.el.pause();
@@ -630,7 +631,7 @@ export class DJ extends EventTarget {
    * moment), its filter closes, and when it has nearly stopped B hits from its first bar. Used for songs that cannot be beat-matched.
    */
   runBrake(tx, ta) {
-    const { pl, o, n } = tx, b = tx.brake, now = performance.now();
+    const { pl, o } = tx, b = tx.brake, now = performance.now();
     if (!b.t0) {
       if (ta < pl.startA) return;
       b.t0 = now; b.r0 = o.el.playbackRate || 1;
@@ -650,16 +651,21 @@ export class DJ extends EventTarget {
       if (t >= pl.brakeT - 0.2) o.p.vol = 1 - ramp(t, pl.brakeT - 0.2, pl.brakeT + 0.3);
     }
     if (!b.bOn && t >= pl.brakeT - (pl.slam ? 0.06 : 0.1)) {                                      // the next song hits
-      b.bOn = true;
-      n.p = { ...neutral(), cf: 1, trim: pl.trimB }; n.manual.clear(); n.apply(0.01);
-      const el = n.el;
-      el.playbackRate = 1;
-      try { el.currentTime = Math.max(0, pl.cueB + (pl.slam ? 0.05 : 0)); } catch { /* not seekable yet */ }       // (+50 ms: the time a deck needs to start)
-      el.play()?.catch(() => { this.failFor = pl.B.id; });
-      this.handover();
+      this.hit(tx);
     }
     o.apply(0.03);
     if (b.bOn && t >= pl.brakeT + (pl.slam ? 0.7 : 0.45)) this.finish();
+  }
+
+  /** The song after a tape stop comes in, on its first bar. */
+  hit(tx) {
+    const { pl, n } = tx, el = n.el;
+    tx.brake.bOn = true;
+    n.p = { ...neutral(), cf: 1, trim: pl.trimB }; n.manual.clear(); n.apply(0.01);
+    el.playbackRate = 1;
+    try { el.currentTime = Math.max(0, pl.cueB + (pl.slam ? 0.05 : 0)); } catch { /* not seekable yet */ }       // (+50 ms: the time a deck needs to start)
+    el.play()?.catch(() => { this.failFor = pl.B.id; });
+    this.handover();
   }
 
   /** Shared tempo glide (both decks) and the phase lock of B onto A's beats. */
@@ -753,6 +759,7 @@ export class DJ extends EventTarget {
     if (!this.enabled) return false;
     const p = this.player;
     if (!p.track || !p.playing) return false;
+    if (!this.tx && (p.repeat === 'one' || p.sleepMode === 'track')) return false;      // no mixes then (tick): a plain Next
     if (this.tx) { this.tx.forceFinish = true; return true; }
     const B = this.nextTrack();
     if (!B) return false;

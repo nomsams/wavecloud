@@ -76,6 +76,7 @@ class CDeck {
   /** a tape stop or a scratch: the pitch goes with the speed, like a record */
   pitchFollows(on) { this.free = on; if (this.kl) this.follow(); else this.preserve(!on); }
   empty() {
+    clearTimeout(this._ls);                                            // a start that was waiting for the beat belongs to the old song
     this.track = null; this.mix = null; this.ready = false; this.cue = 0; this.hot = [null, null, null, null]; this.loop = null;
     this.braking = false; this.glide = null; this.wantPlay = false; this.taps = null; this.gridShift = 0; this.leadP = null; this._ls = null; this.sync = false; this.goal = null; this.handMoved = false; this.lockRate = 1; this.lockTrim = 0; this.ef = 0; this.bend = 0; this.touch = null; this.hold = 0; this._ct = 0; this._at = 0;
   }
@@ -180,7 +181,7 @@ export class Controller extends EventTarget {
     this.stopSeq();
     this.setAuto(false);
     this.setSplit(false);
-    for (const d of this.decks) { d.el.pause(); d.glide = null; d.wantPlay = false; d.touch = null; d.bend = 0; }
+    for (const d of this.decks) { clearTimeout(d._ls); d._ls = null; d.el.pause(); d.glide = null; d.wantPlay = false; d.touch = null; d.bend = 0; }
     clearInterval(this.timer); this.timer = null;
     this.emit('state');
   }
@@ -265,7 +266,7 @@ export class Controller extends EventTarget {
     const el = d.el;
     try { el.crossOrigin = new URL(track.url, location.href).origin === location.origin ? null : 'anonymous'; } catch { /* ignore */ }
     d.brakeOn(false);
-    el.src = track.url; el.playbackRate = 1; el.load();
+    el.src = this.loader.srcOf ? this.loader.srcOf(track) : track.url; el.playbackRate = 1; el.load();
     const m = d.mix;
     if (m) { const P = 60 / m.bpm, U = (m.mt || 4) * P, c = gridAt(m, 0, d.dur || 1e9).o % U; d.cue = c < 0 ? c + U : c; }
     d.hot = (Prefs.get('ctlCues') || {})[track.id]?.slice(0, 4) || [null, null, null, null];
@@ -641,9 +642,10 @@ export class Controller extends EventTarget {
   // ---------------------------------------------------------------- sequencer: play a recording back on the controller
   async playSession(s, from = 0) {
     this.stopSeq();
-    this.seq = { playing: false, session: s, base: 0, idx: 0, busy: true };
+    const mine = this.seq = { playing: false, session: s, base: 0, idx: 0, busy: true };
     this.emit('seq');
     const st = await this.restoreAt(s, from);
+    if (this.seq !== mine) return;                                                            // stopped, closed or another one started while the songs were loading
     const ev = s.ev;
     let idx = 0; while (idx < ev.length && ev[idx][0] < from * 1000) idx++;
     this.seq = { playing: true, session: s, base: performance.now() - from * 1000, idx, busy: false };

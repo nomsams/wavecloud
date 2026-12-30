@@ -7,7 +7,7 @@
 //     in the browser, in a worker, and stores the result in IndexedDB.
 import { applyMyGrid } from './mixedit.js';
 import { CONFIG, MIME } from './config.js';
-import { AudioCache, Prefs, Durations, idbGet, idbSet } from './store.js';
+import { AudioCache, freshUrl, Prefs, Durations, idbGet, idbSet } from './store.js';
 import { computePeaks, peakCount } from './peaks.js';
 import { decodeWC } from './wcdata.js';
 import { computeMix } from './mixinfo.js';
@@ -28,6 +28,8 @@ export class Loader extends EventTarget {
 
   get saveData() { return Prefs.get('saveData') || navigator.connection?.saveData; }
   isCached(track) { return AudioCache.has(track.url, track.size); }
+  /** where to play a song from: its address, which the service worker answers with the stored copy; but not when the site has a newer version of the song */
+  srcOf(track) { return navigator.onLine !== false && AudioCache.stale(track.url, track.size) ? freshUrl(track.url, track.size) : track.url; }
   emit(name, detail) { this.dispatchEvent(new CustomEvent(name, { detail })); }
   mime(track) { return MIME[track.ext] || 'audio/mpeg'; }
   key(track) { return `${track.id}:${track.size || 0}:v7`; }
@@ -86,7 +88,7 @@ export class Loader extends EventTarget {
       track.bpm = wc.header.bpm; track.beatOffset = wc.header.beatOffset; track.keyName = wc.header.key;
       this.emit('pre', { track });
       return wc;
-    })().catch((e) => { console.info('[WaveCloud] no precomputed data for', track.title, e.message); return null; });
+    })().catch((e) => { console.info('[WaveCloud] no precomputed data for', track.title, e.message); setTimeout(() => { if (this.pre.get(track.id) === p) this.pre.delete(track.id); }, 10000); return null; });      // (the network may be back in a while: ask again then)
     this.pre.set(track.id, p);
     while (this.pre.size > 8) this.pre.delete(this.pre.keys().next().value);
     return p;
@@ -132,8 +134,12 @@ export class Loader extends EventTarget {
       await idbSet(this.key(track), result);
       this.emit('analysis', { track, ...result });
       return result;
-    })().catch((e) => { console.warn('[WaveCloud] analysis failed for', track.title, e); this.analyses.delete(mapKey); return null; });
+    })().catch((e) => { console.warn('[WaveCloud] analysis failed for', track.title, e); return null; });
     this.analyses.set(mapKey, p);
+    p.then((r) => {
+      if (!r) this.analyses.delete(mapKey);                                   // failed: may be tried again
+      while (this.analyses.size > MAX_SPECTRA * 2) this.analyses.delete(this.analyses.keys().next().value);
+    });
     return p;
   }
 
@@ -209,7 +215,7 @@ export class Loader extends EventTarget {
     await this.analyse(track).catch(() => null);
     if (this.isCached(track)) return null;
     if (track.dataUrl || this.peaks(track)) {
-      try { await AudioCache.fetchInto(track.url); this.emit('cached', { track }); } catch { /* offline / quota */ }
+      try { await AudioCache.fetchInto(track.url, track.size); this.emit('cached', { track }); } catch { /* offline / quota */ }
       return null;
     }
     return this.getBuffer(track).catch(() => null);

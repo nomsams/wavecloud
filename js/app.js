@@ -164,7 +164,7 @@ function hydrate(root) {
         const t = T(c.dataset.id);
         if (!t) return;
         if (player.track?.id === t.id) player.seekFrac(f);
-        else player.play(t, { queue: view.tracks.length ? view.tracks : pool(), at: t.duration ? f * t.duration : 0, atFrac: t.duration ? 0 : f });
+        else player.play(t, { queue: t.local ? allLocal() : view.tracks.length ? view.tracks : pool(), at: t.duration ? f * t.duration : 0, atFrac: t.duration ? 0 : f });
       },
     });
   });
@@ -182,7 +182,8 @@ const redrawCards = () => visible.forEach(drawCard);
 // ====================================================================== routes
 function parseHash() {
   const [p, qs = ''] = location.hash.replace(/^#\/?/, '').split('?');
-  return { parts: p.split('/').filter(Boolean).map(decodeURIComponent), params: new URLSearchParams(qs) };
+  const plain = (x) => { try { return decodeURIComponent(x); } catch { return x; } };                  // a lone % in a pasted address
+  return { parts: p.split('/').filter(Boolean).map(plain), params: new URLSearchParams(qs) };
 }
 
 function route() {
@@ -637,8 +638,8 @@ loader.addEventListener('peaks', (e) => {
 /** a sideways swipe changes the song: left = next, right = previous (the same as the next / previous buttons) */
 const SWIPE_MIN = 70;                      // px
 function swipeSong(dx) {
-  if (!player.track || stage.game?.on) return;                       // not while a Hero game is on: the finger is playing
-  if (dx < 0) player.next(); else player.prev();
+  if (!player.track || (stage.game?.on && sheet.classList.contains('open'))) return;                       // not while a Hero game is on: the finger is playing
+  if (dx < 0) player.skipTrack(); else player.prev();
   navigator.vibrate?.(12);
 }
 
@@ -688,7 +689,7 @@ function openSheet() {
   syncChrome();
   history.pushState({ sheet: 1 }, '', location.href);
   stage.setTrack(player.track);
-  renderQueue(); schedule();
+  renderQueue(); schedule(); syncWake();
 }
 function closeSheet(fromPop = false) {
   if (!sheet.classList.contains('open')) return;
@@ -696,7 +697,7 @@ function closeSheet(fromPop = false) {
   stage.suspend();
   immersive.leave();
   document.body.classList.remove('noscroll');
-  syncChrome(); miniBg = 0; schedule();
+  syncChrome(); miniBg = 0; schedule(); syncWake();
   if (!fromPop && history.state?.sheet) history.back();
 }
 addEventListener('popstate', (e) => { if (sheet.classList.contains('open') && !e.state?.sheet) closeSheet(true); });
@@ -705,7 +706,8 @@ function renderQueue() {
   const box = $('#queueList');
   if (!box || !sheet.classList.contains('open')) return;
   const items = player.upcoming;
-  box.innerHTML = items.slice(0, 300).map((t, i) => `<li><button class="q-item${i === player.pos ? ' current' : ''}" data-act="jump" data-pos="${i}">
+  const from = Math.max(0, player.pos - 250);                                // (a very long queue: the part around the song)
+  box.innerHTML = items.slice(from, from + 300).map((t, k) => [t, k + from]).map(([t, i]) => `<li><button class="q-item${i === player.pos ? ' current' : ''}" data-act="jump" data-pos="${i}">
       <span class="q-art">${coverHTML(t)}</span><span class="q-text"><b>${esc(t.title)}</b><small>${esc(t.artist || 'Unknown artist')}</small></span><span class="q-dur">${t.duration ? fmtTime(t.duration) : ''}</span></button></li>`).join('')
     || '<li class="empty-note">Queue is empty</li>';
   $('.q-item.current', box)?.scrollIntoView({ block: 'nearest' });
@@ -970,9 +972,11 @@ $('#themeBtn')?.addEventListener('click', () => {
 });
 
 document.addEventListener('keydown', (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;                                // (defaultPrevented: the car in Drive took the key)
+  if (!ctl.root.hidden) return;                                                                        // the DJ controller is open: its songs are playing, not this player
   const tag = (e.target.tagName || '').toLowerCase();
   if (['input', 'textarea', 'select'].includes(tag) && !(tag === 'input' && e.target.type === 'range')) { if (e.key === 'Escape') e.target.blur(); return; }
+  if (tag === 'input' && e.key.startsWith('Arrow')) return;                                            // the arrows move the slider that is selected, not the song
   switch (e.key) {
     case 'Escape': if ($('#modal').classList.contains('open')) closeModal(); else if (immersive.full) immersive.setFull(false); else closeSheet(); break;
     case 'f': case 'F': if (sheet.classList.contains('open') && stage.mode !== 'dj') immersive.setFull(!immersive.full); break;
@@ -1030,20 +1034,30 @@ document.addEventListener('submit', (e) => {
 });
 
 // Screen Wake Lock: Settings picks Off / Only while charging (dock mode) / Always; Disco mode always keeps the screen on
-let wakeLock = null, battery = null;
+let wakeLock = null, wakeBusy = false, battery = null;
 const wakeMode = () => { const w = Prefs.get('wake'); return w === true || w === 'always' ? 'always' : w === 'charging' ? 'charging' : 'off'; };
 navigator.getBattery?.().then((b) => { battery = b; b.addEventListener('chargingchange', () => syncWake()); syncWake(); }).catch(() => {});
+const wantWake = () => player.playing && !document.hidden && (wakeMode() === 'always' || (wakeMode() === 'charging' && !!battery?.charging) || (sheet.classList.contains('open') && (stage.mode === 'disco' || immersive.full)) || flyPage.isOpen);
+/** One at a time: two requests under way would leave a lock that nobody releases, and the screen would never go off. */
 async function syncWake() {
-  if (!navigator.wakeLock) return;
-  const want = player.playing && !document.hidden && (wakeMode() === 'always' || (wakeMode() === 'charging' && !!battery?.charging) || (sheet.classList.contains('open') && (stage.mode === 'disco' || immersive.full)) || flyPage.isOpen);
-  if (want && !wakeLock) {
-    try { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } catch { /* refused (low battery etc.) */ }
-  } else if (!want && wakeLock) { try { await wakeLock.release(); } catch { /* ignore */ } wakeLock = null; }
+  if (!navigator.wakeLock || wakeBusy) return;
+  wakeBusy = true;
+  try {
+    for (let i = 0; i < 4 && wantWake() !== !!wakeLock; i++) {                  // (what is wanted may have changed while the browser was answering)
+      if (wakeLock) { const l = wakeLock; wakeLock = null; await l.release().catch(() => {}); }
+      else { const l = wakeLock = await navigator.wakeLock.request('screen'); l.addEventListener('release', () => { if (wakeLock === l) wakeLock = null; }); }
+    }
+  } catch { /* refused (low battery etc.) */ } finally { wakeBusy = false; }
 }
+stage.onMode = syncWake;
 player.addEventListener('state', syncWake);
 document.addEventListener('visibilitychange', syncWake);
 
 addEventListener('hashchange', route);
+addEventListener('wc-shared', () => {                                 // likes and playlists changed in another tab
+  likes = new Set(Prefs.get('likes')); myLists = Prefs.get('playlists');
+  renderSide(); syncUI(); refreshView();
+});
 
 // coming back to the app after a while: clear the icon badge and quietly look for new tracks
 let lastCheck = Date.now();
@@ -1057,6 +1071,7 @@ async function refreshLibrary({ quiet = false } = {}) {
   try {
     const fresh = await loadLibrary();
     const old = lib;
+    if (old.tracks.length && (!fresh.tracks.length || (fresh.source === 'github' && old.source !== 'github'))) throw new Error('no song list just now');      // offline: keep the one we have
     const added = fresh.tracks.filter((t) => !old.byId.has(t.id)).length;
     lib = new Library(fresh.tracks.map((t) => (old.byId.has(t.id) ? Object.assign(old.get(t.id), t, { peaks: t.peaks || old.get(t.id).peaks }) : t)), fresh.source);
     libError = '';

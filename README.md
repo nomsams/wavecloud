@@ -214,6 +214,8 @@ A SoundCloud-inspired music site that lives entirely in a GitHub repo and is ser
   never revalidated, and an app update only replaces `wavecloud-shell-*`, so a new release never throws them away (keep those two names). `CONFIG.audioCacheMaxMB` is 0: no limit, nothing is pushed out; a number in MB brings the
   old LRU eviction back. The first saved song asks the browser for persistent storage. A replaced song is noticed by its size in `songs/index.json` (analysis files and GIFs carry `?v=<size>` in their address), and the list of saved songs
   is rebuilt from Cache Storage if localStorage lost it. Settings → Offline cache → Clear empties both caches. `node tools/test-sw.mjs` runs the real `sw.js` against a mock Cache Storage.
+  A new version is installed whole or not at all (a file that does not arrive leaves the old version in place), and the last lists (`index.json`, `playlist.m3u`) move over to it, so the library is there offline right after an update.
+  `node tools/test-player.mjs` runs the real player, queue, DJ and DJ controller on make-believe audio elements (quick song changes, shuffle, repeat, failed songs, Next in every DJ state, two tabs).
 - **Swipe to change song**: a sideways swipe on the full player (not on the waveform, seek bar, queue, dancers or the DJ page) or on the mini bar goes to the next song (left) or the previous one (right); it takes 100 px or a quick flick (`swipeSong` in `js/app.js`).
   The settings panels of Disco mode close on a tap outside them (`closePanelsOnOutsideTap` in `js/stage.js`); the tap is used up by closing, and a drag does not count.
 - **Full screen** (the button beside the view tabs, or `F`, `js/immersive.js`): the controls fade away after 3 seconds and the first tap only

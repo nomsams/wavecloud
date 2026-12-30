@@ -99,6 +99,7 @@ export async function loadLibrary() {
 const RUSSIAN_TITLES = new Set(['mtea yalbo', 'malo mtea yalbo', 'metro 2034', 'metro', 'bmw', 'bmw(2)', 'dalonobojshik(1)', 'dalnobojshik', 'dalonobojshik', 'nam vse ravno', 'dolphin', 'ahegao hardstyle']);
 export const isRussian = (t) => /[\u0400-\u04FF]/.test(`${t.title} ${t.artist} ${t.album}`) || RUSSIAN_TITLES.has(String(t.title).toLowerCase().replace(/\s*\(\d+\)$/, '').trim()) || RUSSIAN_TITLES.has(String(t.title).toLowerCase().trim());
 
+let current = null;            // the library in use (a refresh makes a new one)
 export class Library {
   constructor(tracks, source) {
     for (const t of tracks) if (isRussian(t) && !(t.tags || []).includes('R')) t.tags = [...(t.tags || []), 'R'];
@@ -106,7 +107,8 @@ export class Library {
     this.source = source;
     this.byId = new Map(tracks.map((t) => [t.id, t]));
     for (const t of tracks) applyMyGrid(t);                      // your tempo and beat grid (DJ controller, Mix lab) instead of the analysed one
-    if (typeof addEventListener === 'function') addEventListener('storage', (e) => { if (e.key === GRID_KEY) for (const t of this.tracks) applyMyGrid(t); });   // changed in another tab
+    if (!current && typeof addEventListener === 'function') addEventListener('storage', (e) => { if (e.key === GRID_KEY) for (const t of current.tracks) applyMyGrid(t); });   // changed in another tab
+    current = this;
   }
   get(id) { return this.byId.get(id) || null; }
   get tags() {

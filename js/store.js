@@ -5,9 +5,10 @@ import { CONFIG } from './config.js';
 const PREF_KEY = 'wavecloud.prefs.v1';
 const defaults = {
   theme: 'red', themeV: 1, volume: 0.9, shuffle: false, repeat: 'off', bass: false,
-  likes: [], recent: [], saveData: false, viz: 'art', stage: 'wave', last: null, sort: 'time', tag: '', playlists: [], wake: 'off', logo: 'cloud', eq: null, haptic: true, alerts: false, seenVersion: '', barExtras: 'on', barRing: 'on', tunnelRide: 'all', zoomKind: 'all', hideR: false, dancer: false, dancerLook: '', dancerStage: 'auto', barStyle: 'tubes', barPlace: 'mirror', barColor: 'synth', barsV: 1, idleFull: true, beatNudge: 0, dancerMove: 'auto', dancerSpeed: 1, dancerSize: 1, dancerReflect: true, dancerTint: true, dancerPos: null, gif: false, gifCur: '', gifSwitch: 16, gifFeel: 'even', gifShift: 0, gifSize: 1, gifBounce: true, gifLoops: {}, gifPos: null, djStyle: 'wave', djLength: 'normal', djEndless: true, taste: {},
+  likes: [], recent: [], saveData: false, viz: 'art', stage: 'wave', last: null, sort: 'time', tag: '', playlists: [], wake: 'off', logo: 'cloud', eq: null, haptic: true, alerts: false, seenVersion: '', barExtras: 'on', barRing: 'on', tunnelRide: 'all', zoomKind: 'all', hideR: false, dancer: false, dancerLook: '', dancerStage: 'auto', barStyle: 'tubes', barPlace: 'mirror', barColor: 'synth', barsV: 1, idleFull: true, beatNudge: 0, dancerMove: 'auto', dancerSpeed: 1, dancerSize: 1, dancerReflect: true, dancerTint: true, dancerPos: null, gif: false, gifCur: '', gifSwitch: 16, gifFeel: 'even', gifShift: 0, gifSize: 1, gifBounce: true, gifLoops: {}, gifPos: null, djStyle: 'wave', djLength: 'normal', djEndless: true, taste: {}, saveV: 1,
 };
 let prefs = { ...defaults };
+const dirty = new Set();          // what was changed in this tab: only that is written, so that two tabs (the player and the Mix lab) do not undo each other's changes
 try {
   const had = JSON.parse(localStorage.getItem(PREF_KEY) || '{}');
   // red, black and white became the default look: settings saved before that carry the old default ("Match device") without anyone having picked it
@@ -22,17 +23,34 @@ try {
   if ((had.presetV || 0) < 2) { Object.assign(had, { gifHq: false, gifContent: 'nssfw', gifSwitch: 16, gifFeel: 'smooth', gifBeat: 'off', gifShape: 'dot', gifBars: false, gifLight: 'off', gifShot: 'bar', gifGlass: false, gifGlow: true, gifBlack: 'off', gifSlow: 'all', gifMother: 'off', presetV: 2 }); }
   if (!had.gifContentV) { if (had.gifCur) had.gifContent = 'nssfw'; had.gifContentV = 2; }
   prefs = { ...defaults, ...had };
+  const raw = JSON.parse(localStorage.getItem(PREF_KEY) || '{}');
+  for (const k of new Set([...Object.keys(raw), ...Object.keys(had)])) if (JSON.stringify(raw[k]) !== JSON.stringify(had[k])) dirty.add(k);      // brought up to date above
 } catch { /* ignore */ }
-let saveTimer, touched = false;
+const readStored = () => { try { return JSON.parse(localStorage.getItem(PREF_KEY) || 'null'); } catch { return null; } };
+function writePrefs() {
+  const now = readStored(), all = !now || now.saveV !== prefs.saveV;                                  // (settings from before this way of saving: everything once)
+  try { localStorage.setItem(PREF_KEY, JSON.stringify(all ? prefs : { ...now, ...Object.fromEntries([...dirty].map((k) => [k, prefs[k]])) })); dirty.clear(); } catch { /* quota */ }
+}
+/** lists that grow, the same in every tab: a change in another tab is taken over at once (js/app.js listens to 'wc-shared') */
+const SHARED = ['likes', 'playlists', 'recent', 'taste'];
+addEventListener('storage', (e) => {
+  if (e.key !== PREF_KEY || !e.newValue) return;
+  const now = readStored(); if (!now) return;
+  for (const k of SHARED) if (now[k] !== undefined && !dirty.has(k)) prefs[k] = now[k];
+  dispatchEvent(new Event('wc-shared'));
+});
+let saveTimer;
 export const Prefs = {
   get: (k) => prefs[k],
   set(k, v) {
     prefs[k] = v;
-    touched = true;
+    dirty.add(k);
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => { try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch { /* quota */ } }, 150);
+    saveTimer = setTimeout(writePrefs, 150);
   },
-  flush() { if (!touched) return; try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch { /* ignore */ } },
+  /** only for this page: not saved */
+  use(k, v) { prefs[k] = v; },
+  flush() { if (dirty.size) writePrefs(); },
 };
 addEventListener('pagehide', () => Prefs.flush());
 
@@ -103,9 +121,14 @@ function keepSafe() {
 /** the stored copy is the one the site lists now (the size in the list is the file's size; a copy without a known size is trusted) */
 const sameSize = (m, size) => !size || !m.exact || Math.abs(m.size - size) <= Math.max(2048, size * 0.01);
 
+/** an address the service worker does not have in its store: the network answers */
+export const freshUrl = (url, size) => url + (url.includes('?') ? '&' : '?') + 'v=' + size;
+
 export const AudioCache = {
   supported: 'caches' in self,
   has: (url, size) => !!meta[url] && sameSize(meta[url], size),
+  /** there is a stored copy, but the site has another version of the song by now */
+  stale: (url, size) => !!meta[url] && !sameSize(meta[url], size),
   async get(url, size) {
     if (!this.supported || !meta[url]) return null;
     try {
@@ -142,9 +165,9 @@ export const AudioCache = {
     saveMeta();
   },
   /** Download straight into Cache Storage: the bytes never sit in JS memory. */
-  async fetchInto(url) {
+  async fetchInto(url, size = 0) {
     if (!this.supported) return false;
-    const r = await fetch(url);
+    const r = await fetch(this.stale(url, size) ? freshUrl(url, size) : url);      // (the plain address would be answered with the old copy by the service worker)
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const known = Number(r.headers.get('content-length'));
     const c = await caches.open(AUDIO_CACHE);

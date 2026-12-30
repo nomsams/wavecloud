@@ -31,7 +31,7 @@ export class SheetStage {
     this.bpmEl = document.getElementById('discoBpm');
     this.linkBtn = document.getElementById('discoLink');
     this.buzzBtn = document.getElementById('discoBuzz');
-    this.linked = false; this._bassBefore = false; this._onset = null;
+    this.linked = false; this._onset = null;
     this.wave = document.getElementById('sheetWave');
     this.msg = document.querySelector('#sheet .s-msg');
     this.seek = document.getElementById('sheetSeek');
@@ -42,15 +42,16 @@ export class SheetStage {
       const b = e.target.closest('[data-stage]');
       if (b) this.setMode(b.dataset.stage);
     });
-    this.heroFly = new HeroFly({ onChange: () => { this.syncHeroHint(); this.onChange(); } });          // the note fly listens to the song for the TUNE and LEAD lanes
+    this.heroFly = new HeroFly({ srcOf: (t) => this.loader.srcOf(t), onChange: () => { this.syncHeroHint(); this.onChange(); } });          // the note fly listens to the song for the TUNE and LEAD lanes
     this.guitar = new HeroGame(); this.drive = new DriveGame();                        // the two games of Hero; `game` is the one that is on
     this.clock = new SmoothClock(); this.heroAt = 0;
     this.buildHeroBar();
     document.addEventListener('keydown', (e) => {                                     // Drive: the arrow keys (or A and D) change lane
-      if (!this.drive.on || this.mode !== 'hero' || e.target.closest?.('input, select, textarea')) return;
-      const d = e.key === 'ArrowLeft' || e.key === 'a' ? -1 : e.key === 'ArrowRight' || e.key === 'd' ? 1 : 0;
+      if (!this.drive.on || this.mode !== 'hero' || !this.sheetEl.classList.contains('open') || e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('input, select, textarea')) return;
+      const d = e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A' ? -1 : e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D' ? 1 : 0;
       if (d) { e.preventDefault(); this.drive.steer(this.drive.target + d, performance.now()); }
     });
+    addEventListener('online', () => { if (this.failed) { this.failed = false; this.refresh(); } });      // the picture could not be fetched: again, now that there is a network
     this.bindWaveDrag();
     this.bindSeekBar();
     this.linkBtn.addEventListener('click', () => {
@@ -218,25 +219,25 @@ export class SheetStage {
   setMode(m) {
     const was = this.mode;
     if (was === 'hero' && m !== 'hero') { this.guitar.stop(); this.drive.stop(); if (phone) this.heroFly.rest(); }
-    Prefs.set('stage', m);
+    Prefs.set('stage', m); this.failed = false;
     this.syncTabs(); this.syncHero();
     if (m === 'disco') { this.startDisco(); if (Prefs.get('discoBass') !== false) this.enableLink(); }
     else if (was === 'disco') this.disableLink();
-    this.refresh();
+    this.refresh(); this.onMode?.();
   }
 
-  // Disco + Bass Boost: entering Disco turns Bass Boost on (remembering whether it was on), leaving restores it,
+  // Disco + Bass Boost: entering Disco turns Bass Boost on (only for now: your own setting is not changed), leaving goes back to your setting,
   // and while linked the bass punch pulses with the kick.
   enableLink() {
     if (this.linked) return;
-    this._bassBefore = this.player.bass;
-    if (!this.player.bass) this.player.setBass(true);
+    if (!this.player.bass) this.player.setBass(true, { save: false });
     this.linked = true;
   }
   disableLink() {
     if (!this.linked) return;
     this.linked = false;
-    if (!this._bassBefore && this.player.bass) this.player.setBass(false); else this.player.applyBass();
+    const own = !!Prefs.get('bass');
+    if (this.player.bass !== own) this.player.setBass(own, { save: false }); else this.player.applyBass();
   }
   suspend() { if (this.linked) this.player.applyBass(); }   // sheet closed: stop pumping
   syncLink() {
@@ -383,7 +384,7 @@ export class SheetStage {
     const t = this.track;
     if (!t || !this.wave.isConnected) return;
     const dur = this.duration, time = this.time, prog = dur ? clamp(time / dur, 0, 1) : 0, disco = this.mode === 'disco';
-    if (disco && !this.disco.analyser && this.player.analyser) this.startDisco();    // graph already exists (e.g. Bass Boost was used)
+    if (disco && !this.disco.analyser && this.player.analyser) { this.startDisco(); if (Prefs.get('discoBass') !== false) this.enableLink(); }    // graph already exists (e.g. Bass Boost was used)
 
     if (!this.player.playing) restPaces();
     // a picture that fills the whole screen (the Night tunnel; Drive in full screen): nothing behind it can be seen, so nothing behind it is drawn. In full screen the waveform is not to be seen either, once it has faded out

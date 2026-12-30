@@ -702,7 +702,14 @@ export function initController({ player, loader, library, dj }) {
   }
 
   // ------------------------------------------------------------------ opening and closing (full screen, landscape)
-  let wake = null;
+  let wake = null, asking = false;
+  async function keepOn() {                                                                  // the screen stays on while the controller is open
+    if (wake || asking || root.hidden || !navigator.wakeLock) return;
+    asking = true;
+    try { const w = await navigator.wakeLock.request('screen'); if (root.hidden) w.release().catch(() => {}); else { wake = w; w.addEventListener('release', () => { if (wake === w) wake = null; }); } } catch { /* refused */ }
+    asking = false;
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) keepOn(); });    // (the browser takes the lock away from a hidden page)
   const fit = () => { const w = root.clientWidth, h = root.clientHeight, u = Math.min(w / 1000, h / 440); stage.style.setProperty('--u', u.toFixed(4) + 'px'); stage.style.width = 1000 * u + 'px'; stage.style.height = 440 * u + 'px'; };
   addEventListener('resize', () => { if (!root.hidden) fit(); });
   addEventListener('orientationchange', () => setTimeout(() => { if (!root.hidden) fit(); }, 200));
@@ -715,7 +722,7 @@ export function initController({ player, loader, library, dj }) {
     // full screen and landscape are best effort (an iPhone allows neither): nothing waits for them
     const fs = root.requestFullscreen ? root.requestFullscreen({ navigationUI: 'hide' }) : Promise.reject(new Error('no fullscreen'));
     Promise.resolve(fs).catch(() => {}).then(() => screen.orientation?.lock?.('landscape')).catch(() => {}).then(fit);
-    Promise.resolve(navigator.wakeLock?.request('screen')).then((w) => { wake = w || null; }).catch(() => {});
+    keepOn();
   }
   function close() {
     if (root.hidden) return;

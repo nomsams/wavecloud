@@ -290,7 +290,7 @@ function planBase(env, A, B) {
     why.ratio = ratio - 1;
     if (Math.abs(ratio - 1) > MAX_RATE_GAP) {
       // Tempos too far apart to match: two beats overlapping for 15 s sound like a mistake. A DJ throws A out in an echo on a phrase line and lets B hit on its first bar.
-      const sp = full && env.slam && pairRand(A, B, 'slam') < 0.7 ? slamPlan() : null;
+      const sp = full && !quick && env.slam && pairRand(A, B, 'slam') < 0.7 ? slamPlan() : null;
       return sp || plain('tempos too far apart', true);
     }
     // beats per bar of each song (4/4 unless the analysis found 3/4). Different meters cannot be phrase-aligned: they get a soft beat-synced crossfade.

@@ -10,7 +10,7 @@
 //    everything else goes straight to the network.
 //  - periodic background sync (installed Chrome on Android): looks for tracks you have not seen yet, puts a number on
 //    the app icon and (if you allowed it) shows a notification. No push server involved.
-const VERSION = 'wavecloud-shell-v124';
+const VERSION = 'wavecloud-shell-v125';
 const AUDIO_CACHE = 'wavecloud-audio-v1';      // keep these two names: a new name would throw away everything that was downloaded
 const MEDIA_CACHE = 'wavecloud-media-v1';
 const MEDIA = /\/(?:songs|gifs)\/.*\.(?:wcdata|art|jpe?g|png|webp|gif|svg)$|\/fly\/notes-(?:big\d?|second\d?|judge\d?)\.(?:f16|json)$/i;      // (the big note fly, 1.5 MB as .f16 (6 MB as .json): fetched once, when Hero first listens to a song; a better one gets a new file name)
@@ -26,19 +26,37 @@ const SHELL = [
   'js/flydj.js', 'js/flypage.js', 'js/flyart.js', 'js/flymind.js', 'css/fly.css', 'fly/features.js', 'fly/eye.js', 'fly/net.js', 'fly/beats.js', 'fly/grid.js', 'fly/djfeat.js', 'fly/djnet.js', 'fly/ear.worker.js', 'fly/kicks.js', 'fly/mel.json', 'fly/beat.json', 'fly/dj-practised.json', 'fly/dj-dropmix.json',
   'mixlab.html', 'js/mixlab.js', 'js/mixedit.js', 'js/mixview.js', 'js/mixstory.js', 'js/mixops.js', 'js/mixsay.js', 'js/mixcontrols.js', 'js/mixdraw.js', 'js/mixpractice.js', 'js/practice.js', 'js/recmix.js', 'js/recsend.js', 'css/mixlab.css',
   'assets/icon.svg', 'assets/icon-192.png', 'assets/icon-512.png',
+  'js/dropbox.js', 'fly/netfile.js',
 ];
+const LIST = /\/(?:index\.json|playlist\.m3u|clips\/clips\.json)$/;      // asked from the network every time, the stored one when there is none
 const AUDIO = /\.(mp3|wav|ogg|oga|opus|m4a|aac|flac|weba|webm)$/i;
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => Promise.allSettled(SHELL.map((u) => c.add(new Request(u, { cache: 'reload' }))))).then(() => self.skipWaiting()));
+  e.waitUntil(install().then(() => self.skipWaiting()));
 });
 
+/** All files of the new version, or none: when the network drops halfway the install fails, the version on the device goes on working (offline too) and the browser tries again later. */
+async function install() {
+  const had = (await caches.keys()).includes(VERSION), cache = await caches.open(VERSION);
+  const one = async (u) => {
+    const res = await fetch(new Request(u, { cache: 'reload' }));
+    if (res.status >= 500) throw new Error('HTTP ' + res.status);
+    if (res.ok) await cache.put(new Request(u), res);
+  };
+  try { await Promise.all(SHELL.map((u) => one(u).catch(() => one(u)))); }
+  catch (e) { if (!had) await caches.delete(VERSION); throw e; }
+}
+
 self.addEventListener('activate', (e) => {
-  e.waitUntil(
-    caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('wavecloud-shell-') && k !== VERSION).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim())
-  );
+  e.waitUntil((async () => {
+    const olds = (await caches.keys()).filter((k) => k.startsWith('wavecloud-shell-') && k !== VERSION), now = await caches.open(VERSION);
+    for (const k of olds.reverse()) {                              // the lists (songs, GIFs, clips) move over: without them the library would be empty when the next start is offline
+      const old = await caches.open(k);
+      for (const req of await old.keys()) if (LIST.test(new URL(req.url).pathname) && !(await now.match(req))) await now.put(req, await old.match(req));
+      await caches.delete(k);
+    }
+    await self.clients.claim();
+  })());
 });
 
 self.addEventListener('fetch', (e) => {
@@ -49,7 +67,7 @@ self.addEventListener('fetch', (e) => {
   if (AUDIO.test(url.pathname)) { e.respondWith(audio(req, url)); return; }
   if (req.headers.has('range')) return;
 
-  if (url.pathname.endsWith('/index.json') || url.pathname.endsWith('/playlist.m3u') || url.pathname.endsWith('/clips/clips.json')) {
+  if (LIST.test(url.pathname)) {
     e.respondWith(networkFirst(req));
   } else if (MEDIA.test(url.pathname) || VIDEO.test(url.pathname)) {
     e.respondWith(mediaFirst(req));
@@ -60,13 +78,11 @@ self.addEventListener('fetch', (e) => {
 
 async function networkFirst(req) {
   const cache = await caches.open(VERSION);
-  try {
-    const res = await fetch(req);
-    if (res.ok) cache.put(req, res.clone());
-    return res;
-  } catch {
-    return (await cache.match(req)) || new Response('{"tracks":[]}', { headers: { 'Content-Type': 'application/json' } });
-  }
+  const net = fetch(req).then((res) => { if (res.ok) cache.put(req, res.clone()); return res; }, () => null);
+  const old = await cache.match(req);
+  if (!old) return (await net) || new Response('', { status: 503 });              // (not an empty list: that would look as if there were no songs)
+  const res = await Promise.race([net, new Promise((r) => setTimeout(r, 6000, null))]);      // a network that hangs must not keep the app waiting
+  return res && (res.ok || (res.status < 500 && res.status !== 403 && res.status !== 429)) ? res : old;      // the site has a hiccup: the list we have
 }
 
 /** Covers, analysis files and GIFs: the copy on the device is the answer; the network is only asked once (a changed file gets a new
@@ -81,11 +97,20 @@ async function mediaFirst(req) {
 }
 
 async function staleWhileRevalidate(req, e) {
-  const cache = await caches.open(VERSION);
-  const hit = await cache.match(req, { ignoreSearch: req.mode === 'navigate' });
-  const net = fetch(req).then((res) => { if (res.ok) cache.put(req, res.clone()); return res; }).catch(() => null);
-  if (hit) { e.waitUntil(net); return hit; }
-  return (await net) || (await cache.match('index.html')) || Response.error();
+  const cache = await caches.open(VERSION), page = req.mode === 'navigate';
+  const hit = await cache.match(req, { ignoreSearch: page });
+  const load = () => fetch(req).then((res) => { if (res.ok) cache.put(req, res.clone()); return res; }).catch(() => null);
+  if (hit) { e.waitUntil(siteIsNewer().then((newer) => (newer ? null : load()))); return hit; }
+  return (await load()) || (page && (await cache.match('index.html'))) || Response.error();      // (the start page only stands in for a page: as a script it would stop the whole app)
+}
+
+/** Is there a newer version on the site? Then the files here are left alone, or the old version would be mixed with files of the new one; the new service worker brings them all at once. */
+let site = null;
+function siteIsNewer() {
+  if (!site || Date.now() - site.at > 60000) {
+    site = { at: Date.now(), newer: fetch(new URL('sw.js', self.registration.scope).href, { cache: 'no-cache' }).then((r) => (r.ok ? r.text() : '')).then((t) => { const m = /const VERSION = '([^']+)'/.exec(t); return !!m && m[1] !== VERSION; }).catch(() => false) };
+  }
+  return site.newer;
 }
 
 /** Cached track -> a correct 200/206 response (Range-aware); not cached -> plain network request (Range passes through). */

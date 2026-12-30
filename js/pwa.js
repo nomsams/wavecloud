@@ -55,7 +55,7 @@ export async function saveOffline(tracks, onProgress) {
       const t = todo[i];
       if ((t.size || 0) > room) { skipped++; continue; }              // would push older songs out of the cache
       onProgress?.(i + 1, todo.length, t);
-      try { await AudioCache.fetchInto(t.url); saved++; room -= t.size || 0; } catch { failed++; }
+      try { await AudioCache.fetchInto(t.url, t.size); saved++; room -= t.size || 0; } catch { failed++; }
     }
     const bits = [`Saved ${saved} track${saved === 1 ? '' : 's'} for offline`];
     if (skipped) bits.push(`${skipped} did not fit in the ${fmtBytes(cap)} cache`);

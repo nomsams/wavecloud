@@ -1502,7 +1502,7 @@ async function start() {
   });
   new ResizeObserver(() => drawAll()).observe($('#stage'));
   new ResizeObserver(() => drawAll()).observe($('#maps'));
-  const [ha, hb] = location.hash.slice(1).split('/').map((v) => byId(decodeURIComponent(v || '')));
+  const [ha, hb] = location.hash.slice(1).split('/').map((v) => { try { return byId(decodeURIComponent(v || '')); } catch { return null; } });
   if (practice.resume()) { /* back at the practice pair you were on */ } else if (ha && hb) pick(ha, hb); else randomPair();
   window.__lab = { S, preview, extent };                                     // for tests
 }

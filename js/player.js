@@ -47,8 +47,8 @@ export class Player extends EventTarget {
   bindAudio(a) {
     this._ac?.abort();
     const ac = (this._ac = new AbortController()), o = { signal: ac.signal };
-    a.addEventListener('play', () => { this.ctx?.resume?.(); this.syncSession(); this.emit('state'); }, o);
-    a.addEventListener('pause', () => { this.syncSession(); this.emit('state'); this.persist(true); }, o);
+    a.addEventListener('play', () => { this.wanted = true; this.ctx?.resume?.(); this.syncSession(); this.emit('state'); }, o);
+    a.addEventListener('pause', () => { if (!a.ended) this.wanted = false; this.syncSession(); this.emit('state'); this.persist(true); }, o);
     a.addEventListener('playing', () => { this.loading = false; this.syncSession(); this.emit('state'); }, o);
     a.addEventListener('waiting', () => { this.loading = true; this.emit('state'); }, o);
     a.addEventListener('canplay', () => { this.loading = false; this.emit('state'); }, o);
@@ -67,7 +67,7 @@ export class Player extends EventTarget {
   /** A second <audio> element for the DJ engine (same settings as the main one). */
   makeDeckElement() {
     const a = new Audio();
-    a.preload = 'auto'; a.setAttribute('playsinline', ''); a.volume = Prefs.get('volume');
+    a.preload = 'auto'; a.setAttribute('playsinline', ''); a.volume = Prefs.get('volume'); a.muted = this.audio.muted;
     try { a.style.display = 'none'; (document.body || document.documentElement).appendChild(a); } catch { /* ignore */ }
     this.decks.push(a);
     return a;
@@ -78,8 +78,12 @@ export class Player extends EventTarget {
     this.audio = el;
     this.bindAudio(el);
     this.track = track;
-    const qi = this.queue.indexOf(track);
-    if (qi >= 0) this.pos = this.order.indexOf(qi);
+    const n = this.nextTrack();                                     // (the same song can be in the queue twice: the coming one is meant)
+    if (n?.track === track) this.advance(n);
+    else {
+      const ahead = this.order.findIndex((qi, i) => i > this.pos && this.queue[qi] === track), any = this.queue.indexOf(track);
+      if (ahead >= 0) this.pos = ahead; else if (any >= 0) this.pos = this.order.indexOf(any);
+    }
     this.token++; this._retried = null; this.loading = false; this.blobUrl = null;
     if (isFinite(el.duration) && el.duration > 0) { track.duration = el.duration; Durations.set(track.id, el.duration); }
     this.handing = true;
@@ -103,10 +107,10 @@ export class Player extends EventTarget {
         if (this.loader.isCached(t)) src = await this.loader.cachedBlobUrl(t);     // fall back to the stored copy
         if (token !== this.token) { if (src) URL.revokeObjectURL(src); return; }
         const prev = this.blobUrl; this.blobUrl = src;
-        a.src = src || t.url;
+        a.src = src || this.loader.srcOf(t);
         if (prev) setTimeout(() => URL.revokeObjectURL(prev), 1500);
-        if (at > 0.5) a.addEventListener('loadedmetadata', () => { a.currentTime = at; }, { once: true });
-        a.play().catch(() => {});
+        if (at > 0.5) a.addEventListener('loadedmetadata', () => { if (token === this.token) a.currentTime = at; }, { once: true });
+        if (this.wanted) a.play().catch(() => {});                        // (a restored song that was never started stays quiet)
       }, 400);
       return;
     }
@@ -155,12 +159,13 @@ export class Player extends EventTarget {
       for (let i = idx.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [idx[i], idx[j]] = [idx[j], idx[i]]; }
       if (startIdx >= 0) { idx.splice(idx.indexOf(startIdx), 1); idx.unshift(startIdx); }
     }
-    this.order = idx;
+    this.order = idx; this.nextOrder = null;
     this.pos = startIdx >= 0 ? idx.indexOf(startIdx) : -1;
   }
 
   setQueue(tracks, start) {
     this.queue = tracks.slice();
+    if (start && !this.queue.includes(start)) this.queue.unshift(start);        // picked from outside the list (filtered away, or no longer in it): it plays first, then the list
     this.buildOrder(start ? this.queue.indexOf(start) : -1);
     this.emit('queue');
   }
@@ -199,7 +204,7 @@ export class Player extends EventTarget {
     this.dj?.cancel();                              // a manual track change ends any mix that is running
     const token = ++this.token;
     const a = this.audio;
-    this.track = track;
+    this.track = track; this.wanted = autoplay;
     this.loading = true;
     this.emit('track'); this.emit('state');
 
@@ -213,9 +218,9 @@ export class Player extends EventTarget {
     const prev = this.blobUrl;
     this.blobUrl = null;
     this._retried = null;
-    a.src = track.url;
+    a.src = this.loader.srcOf(track);
     if (prev) setTimeout(() => URL.revokeObjectURL(prev), 1500);
-    if (at > 0 || atFrac > 0) a.addEventListener('loadedmetadata', () => { a.currentTime = at > 0 ? at : atFrac * a.duration; this.emit('time'); }, { once: true });
+    if (at > 0 || atFrac > 0) a.addEventListener('loadedmetadata', () => { if (token !== this.token) return; a.currentTime = at > 0 ? at : atFrac * a.duration; this.emit('time'); }, { once: true });
 
     let started = null;
     if (autoplay) {
@@ -228,7 +233,7 @@ export class Player extends EventTarget {
     if (started) {
       try { await started; }
       catch (e) {
-        if (e.name === 'NotAllowedError') { this.loading = false; this.emit('state'); toast('Tap play to start'); }
+        if (e.name === 'NotAllowedError') { this.wanted = false; this.loading = false; this.emit('state'); toast('Tap play to start'); }
         else if (e.name !== 'AbortError' && e.name !== 'NotSupportedError') { this.loading = false; this.emit('state'); }   // NotSupportedError is reported by the error handler
       }
       if (token === this.token && autoplay && document.hidden && a.paused && !a.error) a.play().catch(() => {});   // started from the lock screen: try once more
@@ -248,15 +253,24 @@ export class Player extends EventTarget {
     }, cached ? 300 : 2500);
   }
 
+  /** What comes after this song. Only looks: the preloader and the DJ ask all the time, `advance` is what moves the queue. */
   nextTrack() {
     if (!this.order.length) return null;
-    let p = this.pos + 1;
-    if (p >= this.order.length) {
-      if (this.repeat !== 'all') return null;
-      if (this.shuffle) this.buildOrder(-1);
-      p = 0;
+    const p = this.pos + 1;
+    if (p < this.order.length) return { track: this.queue[this.order[p]], pos: p };
+    if (this.repeat !== 'all') return null;
+    if (!this.shuffle) return { track: this.queue[this.order[0]], pos: 0 };
+    if (this.nextOrder?.length !== this.queue.length) {               // the next round is shuffled once, and does not begin with the song that just played
+      const idx = this.queue.map((_, i) => i);
+      for (let i = idx.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [idx[i], idx[j]] = [idx[j], idx[i]]; }
+      if (idx.length > 1 && this.queue[idx[0]] === this.track) idx.push(idx.shift());
+      this.nextOrder = idx;
     }
-    return { track: this.queue[this.order[p]], pos: p };
+    return { track: this.queue[this.nextOrder[0]], pos: 0, order: this.nextOrder };
+  }
+  advance(n) {
+    this.pos = n.pos;
+    if (n.order) { this.order = n.order; this.nextOrder = null; this.emit('queue'); }
   }
 
   async preloadNext() {
@@ -275,7 +289,7 @@ export class Player extends EventTarget {
   next() {
     const n = this.nextTrack();
     if (!n) { this.audio.currentTime = 0; this.audio.pause(); this.emit('state'); return; }
-    this.pos = n.pos;
+    this.advance(n);
     return this.load(n.track);
   }
 
@@ -301,12 +315,12 @@ export class Player extends EventTarget {
     if (this.sleepMode === 'track') {           // sleep timer "end of this track": stop here, line up the next song
       this.setSleep(null);
       const n = this.nextTrack();
-      if (n) { this.pos = n.pos; this.load(n.track, { autoplay: false }); }
+      if (n) { this.advance(n); this.load(n.track, { autoplay: false }); }
       this.emit('state');
       toast('Sleep timer: stopped after this track');
       return;
     }
-    if (this.repeat === 'one') { this.audio.currentTime = 0; this.audio.play(); return; }
+    if (this.repeat === 'one') { this.audio.currentTime = 0; this.audio.play().catch(() => {}); return; }
     this.next();
   }
 
@@ -339,7 +353,8 @@ export class Player extends EventTarget {
   toggleMute() { const m = !this.audio.muted; for (const a of this.decks) a.muted = m; this.emit('volume'); }
   setShuffle(on) {
     this.shuffle = !!on; Prefs.set('shuffle', this.shuffle);
-    if (this.queue.length) this.buildOrder(this.track ? this.queue.indexOf(this.track) : -1);
+    const at = this.order[this.pos];
+    if (this.queue.length) this.buildOrder(!this.track ? -1 : this.queue[at] === this.track ? at : this.queue.indexOf(this.track));
     this.emit('mode'); this.emit('queue');
   }
   cycleRepeat() {
@@ -422,9 +437,10 @@ export class Player extends EventTarget {
     set(comp.ratio, on ? 5 : 1);
   }
 
-  setBass(on) {
+  /** save = false: only for now (the bass link of Disco), your own choice stays what it was */
+  setBass(on, { save = true } = {}) {
     this.bass = !!on;
-    Prefs.set('bass', this.bass);
+    if (save) Prefs.set('bass', this.bass);
     if (this.bass && !this.ensureGraph()) { this.bass = false; Prefs.set('bass', false); toast('Bass Boost is not supported in this browser'); }
     this.ctx?.resume?.();
     this.applyBass();
@@ -456,7 +472,7 @@ export class Player extends EventTarget {
     if (!('mediaSession' in navigator)) return;
     const ms = navigator.mediaSession;
     const h = (name, fn) => { try { ms.setActionHandler(name, fn); } catch { /* unsupported */ } };
-    h('play', () => this.toggle());
+    h('play', () => { if (!this.playing) this.toggle(); });
     h('pause', () => this.pause());
     h('previoustrack', () => this.prev());
     h('nexttrack', () => this.skipTrack());

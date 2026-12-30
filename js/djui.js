@@ -50,7 +50,12 @@ export function initDjUi({ dj, player, loader, stage, getTrack }) {
 
   const decks = [0, 1].map((i) => panel.querySelector(`.dj-deck[data-d="${i}"]`));
   const f = (d, name) => d.querySelector(`[data-f=${name}]`);
-  const active = () => document.activeElement;
+  // the slider that is being moved: held down, or changed a moment ago (with the keys). A slider keeps the focus after it was let go, which would leave it standing still for the rest of the mix
+  let held = null, last = null, lastAt = 0;
+  panel.addEventListener('pointerdown', (e) => { held = e.target.closest('input[type=range]'); });
+  for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => { held = null; }, true);
+  panel.addEventListener('input', (e) => { last = e.target; lastAt = performance.now(); });
+  const active = () => held || (performance.now() - lastAt < 800 ? last : null);
 
   // ---- controls
   $('#djMode', panel).addEventListener('click', (e) => { const b = e.target.closest('[data-m]'); if (b) dj.setMode(b.dataset.m); });

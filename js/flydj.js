@@ -23,8 +23,9 @@ export const FLIES = [
 const KEEP = 6;                       // songs kept listened to
 
 export class FlyDJ {
-  constructor() {
-    this.songs = new Map();           // track id -> {ear} when heard, {wait: true} while listening, {failed: true}
+  constructor(srcOf = (t) => t.url) {
+    this.srcOf = srcOf;
+    this.songs = new Map();           // track id -> {ear} when heard, {wait: true} while listening, {failed: when (ms)}
     this.brains = new Map();          // fly id -> net, or null while it is fetched
     this.plans = new Map();
     this.worker = null; this.jobs = new Map(); this.wanted = []; this.busy = false;
@@ -46,18 +47,18 @@ export class FlyDJ {
   want(...tracks) { this.wanted = tracks; this.pump(); }
   async pump() {
     if (this.busy) return;
-    const track = (this.wanted || []).find((t) => t?.url && t.mix && !this.songs.has(t.id));
+    const track = (this.wanted || []).find((t) => t?.url && t.mix && (!this.songs.has(t.id) || Date.now() - this.songs.get(t.id).failed > 60000));      // (failed: once more after a minute)
     if (!track) return;
     this.busy = true;
     const entry = {};
     this.songs.set(track.id, entry);
     while (this.songs.size > KEEP) this.songs.delete(this.songs.keys().next().value);
-    try { entry.ear = await this.listen(track); } catch { entry.failed = true; }
+    try { entry.ear = await this.listen(track); } catch { entry.failed = Date.now(); }
     this.busy = false;
     this.pump();
   }
   async listen(track) {
-    const bytes = await (await fetch(track.url)).arrayBuffer();
+    const bytes = await (await fetch(this.srcOf(track))).arrayBuffer();
     const audio = await new OfflineAudioContext(1, 1, RATE).decodeAudioData(bytes);
     const pcm = new Float32Array(audio.length);
     for (let c = 0; c < audio.numberOfChannels; c++) { const d = audio.getChannelData(c); for (let k = 0; k < pcm.length; k++) pcm[k] += d[k] / audio.numberOfChannels; }

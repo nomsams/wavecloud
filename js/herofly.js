@@ -33,7 +33,8 @@ export function joinCurves(parts) {
 
 export class HeroFly {
   /** @param onChange called when the progress or the answer changes */
-  constructor({ onChange = () => {}, base = new URL('../fly/', import.meta.url) } = {}) {
+  constructor({ onChange = () => {}, base = new URL('../fly/', import.meta.url), srcOf = (t) => t.url } = {}) {
+    this.srcOf = srcOf;                                                 // where to read a song (loader.srcOf: past an old stored copy when the song was replaced)
     this.onChange = onChange; this.base = base; this.songs = new Map(); this.job = null;
   }
   /** the notes of a track [{ midi, on, off, p }], or null while the fly is still listening (or could not hear it) */
@@ -43,8 +44,9 @@ export class HeroFly {
 
   /** start listening to this track (if it has not been heard); a track that is wanted drops the one the workers were busy with. kept: only take what was heard on an earlier visit, do not listen now */
   want(track, kept = false) {
-    if (!track?.id || !track.url || this.songs.has(track.id)) return;
-    if (typeof Worker === 'undefined') return;
+    if (!track?.id || !track.url || typeof Worker === 'undefined') return;
+    const had = this.songs.get(track.id);
+    if (had && !(had.failed && Date.now() - had.failed > 30000)) return;                       // (failed: tried again after a while, the network may be back)
     const entry = { progress: 0, notes: null, failed: false };
     this.songs.set(track.id, entry);
     if (this.job) this.job.cancel();
@@ -55,15 +57,16 @@ export class HeroFly {
   rest() { if (this.job) { this.job.cancel(); this.job = null; } }
 
   run(track, entry, kept = false) {
+    // what was heard on an earlier visit counts, unless the song was replaced since (another size)
     const [file, count] = pickNet(), key = new Request(`${location.origin}/__herofly/${encodeURIComponent(track.id)}/${file}/${READING}`), workers = [];
     let dead = false;
     const job = { cancel: () => { dead = true; for (const w of workers) w.terminate(); if (!entry.notes) this.songs.delete(track.id); } };
     (async () => {
       try {
-        const cache = await caches.open(CACHE).catch(() => null), hit = cache && await cache.match(key).catch(() => null);
-        if (hit) { entry.notes = await hit.json(); entry.progress = 1; this.onChange(); return; }
+        const cache = await caches.open(CACHE).catch(() => null), hit = cache && await cache.match(key).catch(() => null), heardSize = Number(hit?.headers.get('X-Size')) || 0;
+        if (hit && (!heardSize || !track.size || heardSize === track.size)) { entry.notes = await hit.json(); entry.progress = 1; this.onChange(); return; }
         if (kept) { if (this.songs.get(track.id) === entry) this.songs.delete(track.id); return; }
-        const bytes = await (await fetch(track.url)).arrayBuffer();
+        const bytes = await (await fetch(this.srcOf(track))).arrayBuffer();
         const audio = await new OfflineAudioContext(1, 1, RATE).decodeAudioData(bytes);
         if (dead) return;
         let pcm = new Float32Array(audio.length);
@@ -72,7 +75,7 @@ export class HeroFly {
         const pair = SECOND[file] || null, finish = (list) => {
           const notes = list.filter((n) => n.on < audio.duration).sort((a, b) => a.on - b.on || a.midi - b.midi);
           entry.notes = notes; entry.progress = 1;
-          if (cache) cache.put(key, new Response(JSON.stringify(notes), { headers: { 'Content-Type': 'application/json' } })).catch(() => {});
+          if (cache) cache.put(key, new Response(JSON.stringify(notes), { headers: { 'Content-Type': 'application/json', 'X-Size': String(track.size || 0) } })).catch(() => {});
           this.onChange();
         };
         if (pair && typeof navigator !== 'undefined' && navigator.gpu) {                              // the graphics card first: one worker, seconds instead of minutes
@@ -110,7 +113,7 @@ export class HeroFly {
         }
         finish(results.flat());
       } catch {
-        if (!dead) { entry.failed = true; this.onChange(); }
+        if (!dead) { entry.failed = Date.now(); this.onChange(); }
       } finally {
         for (const w of workers) w.terminate();
       }

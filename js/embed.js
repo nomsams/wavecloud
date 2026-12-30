@@ -24,7 +24,7 @@ const root = $('#embed');
   const queue = list ? lib.tracks.filter((t) => t.folder === list) : lib.tracks;
   const track = lib.get(q.get('track')) || queue[0];
   if (!track) { root.innerHTML = `<div class="loading">Track not found.</div>`; return; }
-  Prefs.set('viz', ['wave', 'spec', 'art'].includes(q.get('mode')) ? q.get('mode') : 'art');
+  Prefs.use('viz', ['wave', 'spec', 'art'].includes(q.get('mode')) ? q.get('mode') : 'art');
 
   const loader = new Loader();
   const player = new Player(loader);

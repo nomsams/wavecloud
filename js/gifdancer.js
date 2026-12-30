@@ -95,6 +95,7 @@ export class GifDancer {
     this.loops = new Map();           // id -> { P, beats }: the loop length picked for this tempo (kept until the tempo moves by 6 %)
     this.live = null; this.out = null; this.t0 = 0;        // the GIF on the floor, the one that is leaving, and when the change began
     this.warm = new Set();
+    this.missed = new Map();                                              // GIFs that could not be read -> when: asked for again after a while, not on every frame
     this.sidecar = {};                // clips/clips.json: what the clip lab found out about video clips (by file name)
     this.segs = []; this.planFor = null; this.partsCache = new Map(); this.trimCache = new Map(); this.layers = new Map(); this.energy = 0.5; this.tDur = 520;      // the visual DJ: which clip plays in which part of the song            // GIFs that were fetched ahead of their turn
     this.shownFrame = -1; this.shownId = null; this.lastBox = '';
@@ -119,7 +120,8 @@ export class GifDancer {
     try {
       const dir = new URL(CONFIG.gifsDir, document.baseURI), res = await fetch(new URL('index.json', dir), { cache: 'no-cache' });
       if (!res.ok) return;
-      const list = (await res.json()).gifs || [];
+      const list = (await res.json()).gifs;
+      if (!Array.isArray(list)) return;                                     // not the list (offline): keep what is on the device
       this.builtin = list.filter((g) => g && /^[\w.-]+\.gif$/i.test(g.file)).map((g) => ({ id: 'b:' + g.file, name: g.name || g.file, url: new URL(g.file, dir).href + '?v=' + (g.bytes || 0), bytes: g.bytes || 0, builtin: true }));
       this.fillPanel(); this.onChange();
       this.pruneStored(dir);
@@ -148,7 +150,8 @@ export class GifDancer {
     try {
       const dir = new URL(CONFIG.clipsDir, document.baseURI), res = await fetch(new URL('index.json', dir), { cache: 'no-cache' });
       if (!res.ok) return;
-      const list = (await res.json()).videos || [];
+      const list = (await res.json()).videos;
+      if (!Array.isArray(list)) return;                                     // (as above)
       const videos = list.filter((v) => v && /^[\w.-]+\.mp4$/i.test(v.file)).map((v) => ({
         id: 'v:' + v.file, kind: 'video', builtin: true, name: v.name || v.file, key: v.key || '', bytes: v.bytes || 0, url: new URL(v.file, dir).href + '?v=' + (v.bytes || 0),
         credit: [v.author, v.licence, v.source].filter(Boolean).join(' · '),
@@ -653,8 +656,8 @@ export class GifDancer {
   get(item) {
     const hit = this.cache.get(item.id);
     if (hit && !(hit instanceof Promise)) { this.cache.delete(item.id); this.cache.set(item.id, hit); return hit; }   // most recently used last
-    if (!hit) {
-      const p = (item.kind === 'video' ? (item.blob ? Promise.resolve(item.blob) : fetch(item.url).then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then((b) => { item.blob = new Blob([b], { type: 'video/mp4' }); return item.blob; })).then((b) => this.readClip(item, b)) : item.blob ? readGif(item.blob) : fetch(item.url).then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(readGif)).then((g) => { this.cache.set(item.id, g); this.trim(); this.onChange(); }).catch(() => { this.cache.delete(item.id); toast(`${item.name} could not be read`); });
+    if (!hit && performance.now() - (this.missed.get(item.id) ?? -1e9) > 20000) {
+      const p = (item.kind === 'video' ? (item.blob ? Promise.resolve(item.blob) : fetch(item.url).then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then((b) => { item.blob = new Blob([b], { type: 'video/mp4' }); return item.blob; })).then((b) => this.readClip(item, b)) : item.blob ? readGif(item.blob) : fetch(item.url).then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(readGif)).then((g) => { this.missed.delete(item.id); this.cache.set(item.id, g); this.trim(); this.onChange(); }).catch(() => { this.cache.delete(item.id); if (!this.missed.has(item.id)) toast(`${item.name} could not be read`); this.missed.set(item.id, performance.now()); });
       this.cache.set(item.id, p);
     }
     return null;
@@ -778,7 +781,7 @@ export class GifDancer {
     const after = this.current(at.b + 32 + 4 * every);
     if (after && after !== next && after !== want && !after.blob && !this.warm.has(after.id)) {
       this.warm.add(after.id);
-      fetch(after.url).then((r) => r.blob()).catch(() => this.warm.delete(after.id));
+      fetch(after.url).then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); }).catch(() => this.warm.delete(after.id));
     }
   }
   draw(now = performance.now()) {

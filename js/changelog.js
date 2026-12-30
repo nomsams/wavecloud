@@ -2,6 +2,17 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.72.1', date: '2026-12-30', title: 'A big round of bug fixes',
+    items: [
+      'Without internet right after an update, the app opens as it should: an update is now installed whole or not at all, your songs are still listed, and the GIFs and clips on the device are kept.',
+      'Two tabs no longer undo each other: a like or a playlist from one shows up in the other.',
+      'Songs: a quick change of song starts at the beginning, a song that could not be loaded does not start by itself later, shuffle does not begin a new round with the song that just played, and a song that was replaced plays in its new version.',
+      'Auto-DJ: Next always goes to the next song (it could go silent, or say that it could not mix), no echo is left behind, and the sleep timer at the end of the track is kept.',
+      'DJ controller: nothing starts by itself after you close it or load another song, the keys no longer reach the player behind it, and the screen stays on.',
+      'Disco no longer turns on your Bass Boost for good (if yours is stuck on, turn it off once), and the screen stays on while it runs. The steering keys of Drive no longer skip through the song.',
+    ],
+  },
+  {
     v: '3.72.0', date: '2026-12-30', title: 'Endless fractal zooms, and lighter on phones',
     items: [
       'New in Disco, under Bars: Fractal zoom, a dive in neon colours that never ends. Six kinds (Mandelbrot, Julia spirals, Burning Ship, Kaleidoscope, Neon spiral and Cyber temple), one opening inside the other, or stay on the one you like. The beat drives it forward and the colours follow the music.',
