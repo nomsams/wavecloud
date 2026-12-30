@@ -1,4 +1,4 @@
-// The last row of the sheet of js/drivepics.js: the cities of tomorrow. Two neon signs, a tower of red steel, a carp made of light, a ruined high-rise, a works with chimneys, an electricity pylon and a palm of neon tubes.
+// The tenth row of the sheet of js/drivepics.js: the cities of tomorrow. Two neon signs, a tower of red steel, a carp made of light, a ruined high-rise, a works with chimneys, an electricity pylon and a palm of neon tubes.
 // Each is drawn on a square of 512 x 512, its foot at the bottom. No image files.
 import { rnd, poly, stroke, down, dot, shine } from './worldpics.js';
 

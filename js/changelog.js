@@ -2,6 +2,18 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.75.0', date: '2026-12-30', title: 'Sweets and dreams',
+    items: [
+      'Six new worlds in Drive (Hero), and the same six as rides in the Night tunnel (Disco, Bars, Ride).',
+      'Chocolate factory: a river of chocolate, chocolate waterfalls, glass pipes full of sweets, giant lollipops and trees of cotton candy.',
+      'Candy rain: round sweets in every colour fall and bounce beside the road, past huge cupcakes. In Drive you go under rainbows.',
+      'Gingerbread village: houses with icing, candy cane lamp posts and hopping gingerbread men.',
+      'Toy room: you are as small as a toy, among giant teddy bears and balls. In Drive a toy train passes by.',
+      'Wonderland: giant mushrooms and teacups that turn in the air. In Drive, look for the grin in the sky.',
+      'Cloud kingdom: castles on clouds, balloons, and whales that swim through the sky.',
+    ],
+  },
+  {
     v: '3.74.0', date: '2026-12-30', title: 'Neon cities, wastelands, and past all the planets',
     items: [
       'Seven new worlds in Drive (Hero): Neo Tokyo in the rain, a road high above a city, two synthwave roads (palms of light, pyramids of wire), a wasteland of ruins, iron works, and a glass road through space.',

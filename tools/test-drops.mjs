@@ -109,8 +109,8 @@ await test('what stands along an open ride: only there, the far things first, be
   for (const r of RIDES) for (const p of [40.2, 77.9, 300.5]) {
     const q = walk(p), list = things(q, p, r, 3, 1); if (r === 'tokyo' || r === 'warp' || r === 'fractal') { assert.equal(list.length, 0); continue; }
     assert.ok(list.length > (r === 'planets' ? 4 : 40) && list.length < 800, r + ' ' + list.length); for (let i = 1; i < list.length; i++) assert.ok(list[i].j <= list[i - 1].j);
-    for (const o of list) { assert.ok([o.x, o.y, o.w, o.h, ...o.tint].every(Number.isFinite)); if (o.y - o.h < -0.3 && ![16, 17, 47].includes(o.kind) && o.kind < 80) assert.ok(Math.abs(o.x) > 0.9, r + ': on the road ' + o.kind); }
-    const still = (o) => o.kind < 80 && ![75, 10, 11, 14, 20, 21, 22, 30, 32, 39, 64, 65, 66, 67, 68, 69, 71].includes(o.kind), key = (l, w) => new Set(l.filter(still).map((o) => (w[o.j].s).toFixed(1) + ':' + o.kind + ':' + o.x.toFixed(3))), a = key(list, q), w2 = walk(p + 0.05), b = key(things(w2, p + 0.05, r, 3.02, 0), w2); let same = 0; for (const k of a) if (b.has(k)) same++; if (r !== 'planets') assert.ok(a.size > 3 && same > a.size * 0.8, r + ': they stay where they are');
+    for (const o of list) { assert.ok([o.x, o.y, o.w, o.h, ...o.tint].every(Number.isFinite)); if (o.y - o.h < -0.3 && ![16, 17, 47].includes(o.kind) && o.kind < 96) assert.ok(Math.abs(o.x) > 0.9, r + ': on the road ' + o.kind); }
+    const still = (o) => o.kind < 96 && ![75, 91, 93, 10, 11, 14, 20, 21, 22, 30, 32, 39, 64, 65, 66, 67, 68, 69, 71].includes(o.kind), key = (l, w) => new Set(l.filter(still).map((o) => (w[o.j].s).toFixed(1) + ':' + o.kind + ':' + o.x.toFixed(3))), a = key(list, q), w2 = walk(p + 0.05), b = key(things(w2, p + 0.05, r, 3.02, 0), w2); let same = 0; for (const k of a) if (b.has(k)) same++; if (r !== 'planets') assert.ok(a.size > 3 && same > a.size * 0.8, r + ': they stay where they are');
   }
   const q = walk(120), mix = things(q, 120, 'all'); assert.ok(mix.length > 0 && mix.every((o) => q[o.j].s >= 128), 'the trees begin where the ride begins');
 });

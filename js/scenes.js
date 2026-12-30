@@ -13,9 +13,11 @@ export const KINDS = {
   east: ['sakura', 'torii', 'lanterns', 'wall', 'taj'],
   sand: ['egypt', 'petra', 'canyon', 'balloons'],
   old: ['rome', 'paris'],
+  sweet: ['choco', 'candy', 'ginger'],
+  dream: ['toys', 'wonder', 'clouds'],
 };
 /** how well two kinds go together, 0..1; the ones that are not here do not especially */
-const FRIENDS = { neon: { synth: 0.8, dark: 0.8, ice: 0.7, space: 0.6, east: 0.6, old: 0.3 }, synth: { space: 0.7, water: 0.5, sand: 0.3 }, dark: { sand: 0.4, space: 0.4, ice: 0.3 }, space: { ice: 0.5, green: 0.2 }, ice: { old: 0.3, east: 0.3 }, water: { green: 0.6, old: 0.5, east: 0.3 }, green: { sand: 0.4, east: 0.5 }, east: { old: 0.4 }, sand: { old: 0.6 } };
+const FRIENDS = { neon: { synth: 0.8, dark: 0.8, ice: 0.7, space: 0.6, east: 0.6, old: 0.3 }, synth: { space: 0.7, water: 0.5, sand: 0.3 }, dark: { sand: 0.4, space: 0.4, ice: 0.3 }, space: { ice: 0.5, green: 0.2 }, ice: { old: 0.3, east: 0.3 }, water: { green: 0.6, old: 0.5, east: 0.3 }, green: { sand: 0.4, east: 0.5 }, east: { old: 0.4 }, sand: { old: 0.6 }, sweet: { dream: 0.9, ice: 0.4, neon: 0.3, east: 0.3 }, dream: { space: 0.5, green: 0.5, neon: 0.3, sand: 0.3 } };
 const KIND = Object.fromEntries(Object.entries(KINDS).flatMap(([k, list]) => list.map((name) => [name, k])));
 export const kindOf = (name) => KIND[name] || null;
 /** how likely one scene is to follow another, before what has been seen lately counts */
