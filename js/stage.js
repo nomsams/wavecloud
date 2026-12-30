@@ -4,6 +4,7 @@
 //   disco  live FFT lights: kick blinks on the beat, melodies in colour (see disco.js)
 // Drag the waveform to scrub; the thin bar underneath jumps anywhere in the track.
 import { Prefs } from './store.js';
+import { phone, restPaces } from './pace.js';
 import { artReady, drawBackdrop, drawWindowWave, drawWindowSpectro, getAccent, fit } from './waveform.js';
 import { drawHero, extractNotes, HeroGame, laneAtX, DIFFS } from './hero.js';
 import { DriveGame, DRIVES, drawDrive, driveLaneAtX } from './drive.js';
@@ -11,7 +12,7 @@ import { HeroFly } from './herofly.js';
 import { SmoothClock } from './clock.js';
 import { gridAt } from './gridmap.js';
 import { DiscoEngine, drawDisco } from './disco.js';
-import { BAR_STYLES, BAR_PLACES, BAR_COLOURS } from './bars.js';
+import { BAR_STYLES, BAR_PLACES, BAR_COLOURS, SCREENS, OPAQUE } from './bars.js';
 import { Dancer } from './dancer.js';
 import { GifDancer } from './gifdancer.js';
 import { clamp, toast } from './util.js';
@@ -101,7 +102,7 @@ export class SheetStage {
   // ---------- the frequency bars: how they look and where they stand ----------
   buildBars() {
     const panel = this.barsPanel = document.getElementById('barsPanel');
-    const rows = [['barStyle', 'Style', BAR_STYLES], ['tunnelRide', 'Ride', [['all', 'All, one after the other'], ['tokyo', 'Tokyo'], ['sakura', 'Cherry blossom'], ['sea', 'Atlantis'], ['peak', 'Mountains'], ['balloons', 'Balloons'], ['rio', 'Rio'], ['canyon', 'Canyon'], ['amazon', 'Amazon'], ['floating', 'Floating mountains'], ['siberia', 'Siberia'], ['pole', 'North Pole'], ['lanterns', 'Sky lanterns'], ['egypt', 'Pyramids'], ['safari', 'Savanna'], ['warp', 'Space warp']]], ['barPlace', 'Place', BAR_PLACES], ['barColor', 'Colours', BAR_COLOURS], ['barExtras', 'Extras', [['on', 'Sparks, pulses, glow beads'], ['off', 'Off']]], ['barRing', 'Circles', [['on', 'Kick ring, burst and droplets'], ['off', 'Off']]]];
+    const rows = [['barStyle', 'Style', BAR_STYLES], ['tunnelRide', 'Ride', [['all', 'All, one after the other'], ['tokyo', 'Tokyo'], ['sakura', 'Cherry blossom'], ['sea', 'Atlantis'], ['peak', 'Mountains'], ['balloons', 'Balloons'], ['rio', 'Rio'], ['canyon', 'Canyon'], ['amazon', 'Amazon'], ['floating', 'Floating mountains'], ['siberia', 'Siberia'], ['pole', 'North Pole'], ['lanterns', 'Sky lanterns'], ['egypt', 'Pyramids'], ['safari', 'Savanna'], ['warp', 'Space warp'], ['fractal', 'Fractal']]], ['zoomKind', 'Fractal', [['all', 'All, one inside the other'], ['mandel', 'Mandelbrot'], ['julia', 'Julia spirals'], ['ship', 'Burning Ship'], ['mirror', 'Kaleidoscope'], ['spiral', 'Neon spiral'], ['temple', 'Cyber temple']]], ['barPlace', 'Place', BAR_PLACES], ['barColor', 'Colours', BAR_COLOURS], ['barExtras', 'Extras', [['on', 'Sparks, pulses, glow beads'], ['off', 'Off']]], ['barRing', 'Circles', [['on', 'Kick ring, burst and droplets'], ['off', 'Off']]]];
     panel.innerHTML = rows.map(([key, label, list]) => `<div class="bars-row" role="group" aria-label="${label}"><span>${label}</span>${list.map(([v, name]) => `<button data-key="${key}" data-v="${v}">${name}</button>`).join('')}</div>`).join('');
     document.getElementById('discoBars').addEventListener('click', () => { panel.hidden = !panel.hidden; if (this.dancer) this.dancer.panel.hidden = true; if (this.gifs) this.gifs.panel.hidden = true; });
     document.getElementById('discoDanceSet')?.addEventListener('click', () => { panel.hidden = true; if (this.gifs) this.gifs.panel.hidden = true; });
@@ -111,7 +112,7 @@ export class SheetStage {
       if (!b) return;
       Prefs.set(b.dataset.key, b.dataset.v);
       if (b.dataset.key === 'barStyle' && b.dataset.v === 'fall') Prefs.set('barColor', 'mixed');       // Light fall starts in all its colours (Theme and Synthwave can be picked after)
-      if (b.dataset.key === 'barStyle' && b.dataset.v === 'tunnel') Prefs.set('barColor', 'synth');     // and the Night tunnel in the colours of the night drive
+      if (b.dataset.key === 'barStyle' && OPAQUE.includes(b.dataset.v)) Prefs.set('barColor', 'synth');     // and the Night tunnel and the Fractal zoom in the colours of the night drive
       this.syncBars(); this.onChange();
     });
     this.syncBars();
@@ -119,10 +120,11 @@ export class SheetStage {
   syncBars() {
     for (const b of this.barsPanel.querySelectorAll('[data-key]')) { const on = Prefs.get(b.dataset.key) === b.dataset.v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
     // anything but the original look is drawn in front of the party stage, where it can be seen
-    const fall = ['fall', 'tunnel'].includes(Prefs.get('barStyle'));       // a backdrop: it stays behind the party stage, and has no place or extras of its own
+    const fall = SCREENS.includes(Prefs.get('barStyle'));       // a backdrop: it stays behind the party stage, and has no place or extras of its own
     this.sheetEl.classList.toggle('bars-front', !fall && (Prefs.get('barStyle') !== 'led' || Prefs.get('barPlace') !== 'middle'));
     for (const b of this.barsPanel.querySelectorAll('[data-key="barPlace"], [data-key="barExtras"], [data-key="barRing"]')) b.closest('.bars-row').hidden = fall;
     this.barsPanel.querySelector('[data-key="tunnelRide"]').closest('.bars-row').hidden = Prefs.get('barStyle') !== 'tunnel';
+    this.barsPanel.querySelector('[data-key="zoomKind"]').closest('.bars-row').hidden = Prefs.get('barStyle') !== 'zoom';
   }
   /** what drawDisco needs: the choice, and which part of the screen the controls leave free */
   barLook(now) {
@@ -131,7 +133,7 @@ export class SheetStage {
       const box = this.sheetEl.getBoundingClientRect(), edge = (q, side) => this.sheetEl.querySelector(q).getBoundingClientRect()[side] - box.top;
       this.free = { at: now, full, top: full ? 0 : edge('.disco-btns', 'bottom'), bottom: full ? box.height : edge('.sheet-info', 'top') };
     }
-    return { ...this.free, style: Prefs.get('barStyle'), ride: Prefs.get('tunnelRide'), place: Prefs.get('barPlace'), colours: Prefs.get('barColor'), extras: Prefs.get('barExtras') !== 'off' && Prefs.get('barStyle') !== 'off', ring: Prefs.get('barRing') !== 'off' };
+    return { ...this.free, style: Prefs.get('barStyle'), ride: Prefs.get('tunnelRide'), zoom: Prefs.get('zoomKind'), place: Prefs.get('barPlace'), colours: Prefs.get('barColor'), extras: Prefs.get('barExtras') !== 'off' && Prefs.get('barStyle') !== 'off', ring: Prefs.get('barRing') !== 'off' };
   }
 
   get mode() { const m = Prefs.get('stage'); return m === 'spec' || m === 'hero' || m === 'disco' || m === 'dj' ? m : 'wave'; }
@@ -171,7 +173,7 @@ export class SheetStage {
     this.heroBar.addEventListener('click', (e) => {
       const b = e.target.closest('[data-g]'); if (!b) return;
       if (b.dataset.g === 'world') { this.drive.travel(); return; }
-      if (b.dataset.g === 'exit') this.game.stop(); else { Prefs.set('heroDiff', b.dataset.g); this.beginGame(b.dataset.g); }
+      if (b.dataset.g === 'exit') { this.game.stop(); this.refresh(); } else { Prefs.set('heroDiff', b.dataset.g); this.beginGame(b.dataset.g); }
       this.syncHero(); this.onChange();
     });
   }
@@ -179,6 +181,7 @@ export class SheetStage {
   beginGame(d) {
     this.guitar.stop(); this.drive.stop(); this.clock = new SmoothClock();
     if (DRIVES[d]) this.drive.start(d); else this.guitar.start(DIFFS[d] ? d : 'easy');
+    if (phone) { if (this.drive.on) this.heroFly.rest(); this.heroFly.want(this.track, this.drive.on); }      // a phone has one chip for both: while Drive is on, only notes that were heard before are used
   }
   startGame() { this.beginGame(Prefs.get('heroDiff')); this.syncHero(); }
   syncHero() {
@@ -214,7 +217,7 @@ export class SheetStage {
 
   setMode(m) {
     const was = this.mode;
-    if (was === 'hero' && m !== 'hero') { this.guitar.stop(); this.drive.stop(); }
+    if (was === 'hero' && m !== 'hero') { this.guitar.stop(); this.drive.stop(); if (phone) this.heroFly.rest(); }
     Prefs.set('stage', m);
     this.syncTabs(); this.syncHero();
     if (m === 'disco') { this.startDisco(); if (Prefs.get('discoBass') !== false) this.enableLink(); }
@@ -242,6 +245,8 @@ export class SheetStage {
     this.linkBtn.textContent = on ? 'Bass link · on' : 'Bass link · off';
     if (this.buzzBtn) { const h = Prefs.get('haptic') !== false; this.buzzBtn.classList.toggle('on', h); this.buzzBtn.textContent = h ? 'Haptics · on' : 'Haptics · off'; }
   }
+  /** a moving picture that fills the graphics chip: 60 a second are enough on a phone that shows 120 (js/app.js) */
+  get heavy() { return phone && ((this.mode === 'disco' && OPAQUE.includes(Prefs.get('barStyle'))) || (this.mode === 'hero' && this.drive.on)); }
   toggleMode() { this.setMode({ wave: 'spec', spec: 'hero', hero: 'disco', disco: 'dj', dj: 'wave' }[this.mode]); }
 
   /** Needs the Web Audio graph (an analyser on the output). Built lazily on the first Disco tap (a user gesture). */
@@ -275,7 +280,7 @@ export class SheetStage {
   holdArt() {
     const bg = this.bg;
     this.fadeEl?.remove();
-    if (!bg.width || !this.sheetEl.classList.contains('open')) return;           // the player is not on screen
+    if (this._covered || !bg.width || !this.sheetEl.classList.contains('open')) return;           // the player is not on screen
     const old = this.fadeEl = document.createElement('canvas'), since = performance.now();
     old.width = bg.width; old.height = bg.height; old.className = 'sheet-bg sheet-fade'; old.setAttribute('aria-hidden', 'true');
     old.getContext('2d').drawImage(bg, 0, 0);
@@ -306,7 +311,7 @@ export class SheetStage {
           this.refresh();
         });
       }
-      if (this.mode === 'hero') { this.heroFly.want(t); this.syncHeroHint(); }
+      if (this.mode === 'hero') { this.heroFly.want(t, phone && this.drive.on); this.syncHeroHint(); }
     }
     this.updateMsg();
     this.onChange();
@@ -380,10 +385,16 @@ export class SheetStage {
     const dur = this.duration, time = this.time, prog = dur ? clamp(time / dur, 0, 1) : 0, disco = this.mode === 'disco';
     if (disco && !this.disco.analyser && this.player.analyser) this.startDisco();    // graph already exists (e.g. Bass Boost was used)
 
+    if (!this.player.playing) restPaces();
+    // a picture that fills the whole screen (the Night tunnel; Drive in full screen): nothing behind it can be seen, so nothing behind it is drawn. In full screen the waveform is not to be seen either, once it has faded out
+    const full = this.sheetEl.classList.contains('immersive'); if (full !== this._full) { this._full = full; this._fullAt = now; }
+    const faded = full && now - this._fullAt > 900, covered = !Prefs.get('gif') && ((disco && !!this.disco.analyser && OPAQUE.includes(Prefs.get('barStyle'))) || (faded && this.mode === 'hero' && this.drive.on && !!this.spec));
+    if (covered !== this._covered) { this._covered = covered; this.sheetEl.classList.toggle('covered', covered); this.lastBg = 0; }
+
     // the backdrop only drifts slowly: ~12 fps is plenty (and cheap on phones); in Disco it also breathes with the kick
-    if (now - this.lastBg > 80 || this.scrubTime != null || disco) {
+    if (!covered && (now - this.lastBg > 80 || this.scrubTime != null || disco)) {
       this.lastBg = now;
-      drawBackdrop(this.bg, t, prog, { top: 0.32, bottom: 0.92, onReady: () => { this.lastBg = 0; this.onChange(); } });
+      drawBackdrop(this.bg, t, prog, { top: 0.32, bottom: 0.92, cap: Prefs.get('gif') ? 3 : 1.5, onReady: () => { this.lastBg = 0; this.onChange(); } });
     }
 
     if (this.mode === 'dj') {                                 // the DJ console draws its own waveform lanes
@@ -405,7 +416,7 @@ export class SheetStage {
       // the waveform rides on top of the spectrogram: where the energy is (dots) and how loud it is (bars)
       const [ar, ag, ab] = getAccent();
       drawWindowWave(this.wave, this.loader.peaks(t), time, dur, { windowSec: SPEC_WINDOW_SEC, overlay: true, barW: 1.4, gap: 2.2, scale: 0.28, played: `rgba(${Math.min(255, ar + 70)},${Math.min(255, ag + 70)},${Math.min(255, ab + 70)},.62)`, unplayed: 'rgba(255,255,255,.16)' });
-    } else {
+    } else if (!(disco && faded)) {
       const big = this.sheetEl.classList.contains('immersive') ? { barW: 5, gap: 4, scale: 0.3, played: `rgb(${getAccent().map(Math.round).join()})`, unplayed: 'rgba(255,255,255,.55)' } : {};
       drawWindowWave(this.wave, this.loader.peaks(t), time, dur, { windowSec: WINDOW_SEC, ...big });
     }
@@ -426,7 +437,7 @@ export class SheetStage {
     }
     // a small pulse on the kick; with the party stage up, the whole backdrop bounces with the dancer
     const bounce = disco ? this.dancer?.bounce || 0 : 0;
-    this.bg.style.transform = disco ? `translateY(${(-10 * bounce).toFixed(1)}px) scale(${(1 + 0.018 * this.disco.kickSharp + 0.08 * bounce).toFixed(4)})` : '';
+    if (!covered) this.bg.style.transform = disco ? `translateY(${(-10 * bounce).toFixed(1)}px) scale(${(1 + 0.018 * this.disco.kickSharp + 0.08 * bounce).toFixed(4)})` : '';
     this.discoCanvas.style.transform = bounce ? `scale(${(1 + 0.07 * bounce).toFixed(4)})` : '';
     this.fill.style.transform = `scaleX(${prog})`;
   }

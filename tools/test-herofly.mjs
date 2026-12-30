@@ -1,7 +1,7 @@
 // node tools/test-herofly.mjs - the note fly in Hero: the work shared out over workers, the notes put together, and the TUNE and LEAD lanes made from them (js/herofly.js, fly/notes.worker.js's steps, js/hero.js)
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { share, pickNet, joinCurves, HERO_LO, HERO_HI } from '../js/herofly.js';
+import { share, pickNet, joinCurves, HeroFly, HERO_LO, HERO_HI } from '../js/herofly.js';
 import { makeNoteNet, noteCurves, secondCurves, decodeNotes } from '../fly/notes.js';
 import { gpuFly, odds } from '../fly/notegpu.js';
 import { makeJudge, judgeNotes, candidates, describe, NAMES, NFEAT } from '../fly/notejudge.js';
@@ -103,6 +103,14 @@ await test('the split: a part that is played high all through (above the middle 
   for (let i = 0; i < 80; i++) { const t = i + 0.3, high = i < 40; fly.push({ midi: (high ? 70 : 40) + (i % 2 ? 9 : 0), on: t, off: t + 0.25, p: 0.95 }); }       // 40 s around B4, then 40 s around E2, the high and the low note of each in turn
   const { lanes } = extractNotes(spec, dur, null, fly), count = (l, a, b) => lanes[l].filter((n) => n.t >= a && n.t < b).length;
   for (const [a, b] of [[0, 30], [50, 80]]) for (const l of [3, 4]) assert.ok(count(l, a, b) >= 10, `lane ${l} from ${a} to ${b} s has ${count(l, a, b)} notes`);
+});
+
+await test('only what was heard before (a phone in Drive): notes from the cache are used, a new song is not fetched, and can be listened to afterwards', async () => {
+  const old = { caches: globalThis.caches, location: globalThis.location, Worker: globalThis.Worker, fetch: globalThis.fetch }; let fetched = 0;
+  Object.assign(globalThis, { location: { origin: 'http://x' }, Worker: class {}, fetch: async () => { fetched++; throw new Error('no net'); }, caches: { open: async () => ({ match: async (r) => (r.url.includes('/heard/') ? new Response('[{"midi":60,"on":1,"off":2,"p":1}]') : undefined), put: async () => {} }) } });
+  const fly = new HeroFly({ base: 'http://x/fly/' }), soon = () => new Promise((r) => setTimeout(r, 20)), heard = { id: 'heard', url: 'http://x/a' }, fresh = { id: 'fresh', url: 'http://x/b' };
+  fly.want(heard, true); await soon(); assert.equal(fly.notes(heard)?.length, 1); fly.want(fresh, true); await soon(); assert.equal(fetched, 0); assert.equal(fly.state(fresh).status, 'idle');
+  fly.want(fresh); await soon(); assert.equal(fetched, 1, 'now it listens'); Object.assign(globalThis, old);
 });
 
 await test('end to end: the shipped small fly hears a made-up melody the way the lanes need it, in the time a page can afford', () => {

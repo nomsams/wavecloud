@@ -579,14 +579,20 @@ function drawMini() {
   if (now - miniBg > 120) { miniBg = now; drawBackdrop($('#barBg'), t, prog, { flat: 0.5, onReady: () => { miniBg = 0; schedule(); } }); }
 }
 function schedule() { if (!raf) raf = requestAnimationFrame(frame); }
-function frame() {
+let drawnAt = 0, openAt = 0;
+function frame(at) {
   raf = 0;
+  const open = sheet.classList.contains('open'), now = performance.now();
+  if (open && stage.heavy && at - drawnAt < 10 && at >= drawnAt) { schedule(); return; }      // a screen of 120 a second: every other picture
+  drawnAt = at;
   updateTimes();
+  if (open) { openAt ||= now; stage.draw(); } else openAt = 0;
+  if (!open || now - openAt < 500) {                                                        // the open player covers all of this
   drawBar();
-  if (sheet.classList.contains('open')) stage.draw();
   drawMini();
   heroViz?.draw();
   visible.forEach((c) => { if (c._scrub != null || (player.track && c.dataset.id === player.track.id)) drawCard(c); });
+  }
   if ((player.playing || barScrub != null) && !document.hidden) schedule();
 }
 function redrawAll() { redrawCards(); heroViz?.draw(); miniBg = 0; stage.lastBg = 0; schedule(); }
@@ -690,7 +696,7 @@ function closeSheet(fromPop = false) {
   stage.suspend();
   immersive.leave();
   document.body.classList.remove('noscroll');
-  syncChrome();
+  syncChrome(); miniBg = 0; schedule();
   if (!fromPop && history.state?.sheet) history.back();
 }
 addEventListener('popstate', (e) => { if (sheet.classList.contains('open') && !e.state?.sheet) closeSheet(true); });

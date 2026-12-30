@@ -29,13 +29,17 @@ export function makeGlow(gl, canvas, who) {
     const n = smooth ? many : 0;
     if (!T || T.W !== W || T.H !== H || T.n !== n) {
       free(); canvas.width = W; canvas.height = H; T = { W, H, n, f: gl.createFramebuffer(), colour: gl.createRenderbuffer(), depth: gl.createRenderbuffer() }; gl.bindFramebuffer(gl.FRAMEBUFFER, T.f);
-      for (const [r, type, where] of [[T.colour, gl.RGBA8, gl.COLOR_ATTACHMENT0], [T.depth, gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]]) { gl.bindRenderbuffer(gl.RENDERBUFFER, r); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, n, type, W, H); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, where, gl.RENDERBUFFER, r); }
+      for (const [r, type, where] of [[T.colour, gl.RGBA8, gl.COLOR_ATTACHMENT0], [T.depth, gl.DEPTH24_STENCIL8, gl.DEPTH_STENCIL_ATTACHMENT]].slice(n ? 0 : 1)) { gl.bindRenderbuffer(gl.RENDERBUFFER, r); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, n, type, W, H); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, where, gl.RENDERBUFFER, r); }
       const part = (k) => [Math.max(2, W >> k), Math.max(2, H >> k)]; T.scene = target(W, H); T.a = target(...part(2)); T.b = target(...part(2)); T.c = target(...part(4)); T.d = target(...part(4));
+      if (!n) { gl.bindFramebuffer(gl.FRAMEBUFFER, T.f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, T.scene.t, 0); }      // without smooth edges straight into the picture: one whole copy less
     }
+    for (let i = 2; i >= 0; i--) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, null); }      // the picture itself may still be bound from the last time: what is drawn into must not be read
     gl.bindFramebuffer(gl.FRAMEBUFFER, T.f); gl.viewport(0, 0, W, H);
   }
   function finish(small = 0.62, wide = 0.72, red = 0, cutoff = 0.42) {
-    const { W, H } = T; gl.bindFramebuffer(gl.READ_FRAMEBUFFER, T.f); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, T.scene.f); gl.blitFramebuffer(0, 0, W, H, 0, 0, W, H, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    const { W, H, n } = T; gl.bindFramebuffer(gl.READ_FRAMEBUFFER, T.f);
+    if (n) { gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, T.scene.f); gl.blitFramebuffer(0, 0, W, H, 0, 0, W, H, gl.COLOR_BUFFER_BIT, gl.NEAREST); }
+    gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, n ? [gl.COLOR_ATTACHMENT0, gl.DEPTH_STENCIL_ATTACHMENT] : [gl.DEPTH_STENCIL_ATTACHMENT]);      // nobody reads these again: a phone's chip need not write them to memory
     gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.depthMask(true); gl.activeTexture(gl.TEXTURE0); gl.useProgram(soft.p); gl.uniform1i(soft.at('from'), 0); gl.bindVertexArray(softAt);
     const pass = (from, to, x, y, cut = 0) => { gl.bindFramebuffer(gl.FRAMEBUFFER, to.f); gl.viewport(0, 0, to.w, to.h); gl.bindTexture(gl.TEXTURE_2D, from.t); gl.uniform2f(soft.at('step_'), x, y); gl.uniform1f(soft.at('cutoff'), cut); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }, { a, b, c, d } = T;
     pass(T.scene, a, 1 / W, 1 / H, cutoff); pass(a, b, 1 / a.w, 0); pass(b, a, 0, 1 / a.h); pass(a, c, 1.4 / a.w, 1.4 / a.h, 0.0001); pass(c, d, 1 / c.w, 0); pass(d, c, 0, 1 / c.h); pass(c, d, 2 / c.w, 0); pass(d, c, 0, 2 / c.h);

@@ -14,9 +14,9 @@ export function readColors() {
 }
 
 /** Size a canvas' backing store to its CSS box. Returns null if it is not laid out yet. */
-export function fit(canvas) {
+export function fit(canvas, cap = 3, most = Infinity) {      // cap: no finer than this; most: no more dots than this
   // a phone has a pixel ratio of 2.75 to 3: a whole-screen canvas is then 1080 x 2400 and drawn every frame (10 MB each, and the bars, glows and the clip drawn on all of it). Light mode (the default) keeps the big ones at 1.5.
-  const big = canvas.clientWidth * canvas.clientHeight > 200000, dpr = Math.min(window.devicePixelRatio || 1, big && Prefs.get('gifLight') !== 'off' ? 1.5 : 3);
+  const big = canvas.clientWidth * canvas.clientHeight > 200000, dpr = Math.min(window.devicePixelRatio || 1, big && Prefs.get('gifLight') !== 'off' ? 1.5 : 3, cap, Math.sqrt(most / Math.max(1, canvas.clientWidth * canvas.clientHeight)));
   const w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr);
   if (!w || !h) return null;
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
@@ -133,8 +133,8 @@ function paintArt(g, w, h, track, progress, onReady, cover) {
 export function artReady(track) { const urls = track ? artSources(track) : []; return !urls.length || !!getArt(urls[0]); }
 
 /** Full-bleed artwork behind a player surface (sheet or mini bar). It drifts with the track's progress. */
-export function drawBackdrop(canvas, track, progress, { onReady, top = 0.3, bottom = 0.9, flat = 0 } = {}) {
-  const f = fit(canvas);
+export function drawBackdrop(canvas, track, progress, { onReady, top = 0.3, bottom = 0.9, flat = 0, cap = 3 } = {}) {
+  const f = fit(canvas, cap);                                  // cap: the artwork itself is at most 1000 dots, so finer than 1.5 shows nothing more and costs four times as much on a phone
   if (!f) return;
   const { w, h } = f;
   const g = canvas.getContext('2d');

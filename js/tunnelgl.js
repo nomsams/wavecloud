@@ -5,8 +5,9 @@
 
 import { makeGlow, program } from './glow.js';
 import { pictures } from './drivepics.js';
+import { LEVELS } from './pace.js';
 
-const SIDES = 48, SLICES = 52, SIGNS = 144, MOST = 1.05e6;
+const SIDES = 48, SLICES = 52, SIGNS = 144;
 const HEAD = `#version 300 es
 precision highp float; precision highp int;
 `;
@@ -22,7 +23,7 @@ void main() {
   int k = int(at.x); float a = at.y * 6.2831853, n = 0.7853982, r = mix(1.0, cos(n * 0.5) / cos(mod(a, n) - n * 0.5), corners);
   vec2 p = vec2(sin(a) * 1.12, -cos(a)) * r; p.y = max(p.y, -0.62);
   int id = ride[rightw[k].w > cut + 0.01 ? 1 : 0]; float side = min(at.y, 1.0 - at.y);
-  if (id > 0 && id != 4 && side > 0.1437) {                                 // an open ride: ground on both sides of the road, then the sky, far out
+  if (id > 0 && id != 4 && id != 15 && side > 0.1437) {                                 // an open ride: ground on both sides of the road, then the sky, far out
     float u = (side - 0.14358) / 0.35642, th = max(0.0, u - 0.34) / 0.66 * 1.5707963; p = u < 0.34 ? vec2(mix(0.878, 3.6, pow(u / 0.34, 1.3)), -0.62) : vec2(3.6 * cos(th), -0.62 + 4.0 * sin(th)); if (at.y > 0.5) p.x = -p.x; }
   float y = mix(p.y, -1.24 - p.y, mirror);
   vS = rightw[k].w; vA = at.y; vP = p; vR = mid[k].w;
@@ -77,6 +78,16 @@ vec3 space(vec2 q, float w, float level, vec3 a, vec3 b) {
   for (int i = 0; i < 2; i++) { float lanes = i == 0 ? 26.0 : 61.0, k = floor(q.y * lanes / 6.2832), own = rnd(vec2(k, 3.0 + float(i))), z = fract(q.x * 0.10 + own * 7.0 + time * (0.35 + 0.5 * own)), e = abs(fract(q.y * lanes / 6.2832) - 0.5); c += mix(b, vec3(1.0), 0.65) * step(0.55, own) * smoothstep(0.55, 0.97, z) * smoothstep(1.0, 0.985, z) * smoothstep(0.22, 0.0, e) * (0.7 + 0.6 * drop); }
   return c;
 }
+// a Julia set folded into a pattern that goes on all round and all along the wall, and slowly changes its shape; laid out like the Fractal zoom (js/fractalgl.js)
+vec3 mandala(vec2 q, float w, float ahead, vec3 a, vec3 b, vec3 e) {
+  vec2 p = vec2(abs(mod(q.x, 2.5) - 1.25), abs(mod(q.y, 2.0943951) - 1.0471976)), z = (p - vec2(0.10, 0.06)) * 1.12, c = vec2(-0.745 + 0.055 * sin(time * 0.17), 0.150 + 0.075 * cos(time * 0.13)); float d = w * 1.12, r = 0.0, trap = 9.0; int n = 0;
+  for (; n < 26; n++) { d *= 2.0 * length(z); z = vec2(z.x * z.x - z.y * z.y, 2.0 * z.x * z.y) + c; r = dot(z, z); trap = min(trap, r); if (r > 400.0) break; }
+  if (n == 26) { float x = sqrt(trap) * 11.0 - time * 0.6, k = floor(x), l = min(fract(x), 1.0 - fract(x)), wx = fwidth(sqrt(trap)) * 11.0 + 1e-4; vec3 in_ = mix(b * 0.05, mix(e, a, 0.5 + 0.5 * sin(k * 1.3)) * (0.35 + 0.8 * bands[int(mod(k * 3.0, 16.0))]), 0.10 + 0.75 * clamp(1.2 - l / wx, 0.0, 1.0) * clamp(1.3 - wx * 3.0, 0.0, 1.0) + 0.25 * exp(-l * 8.0)); return mix(in_, mix(a, b, 0.5 + 0.5 * sin(ahead * 0.8 - time)) * 0.55, smoothstep(0.05, 0.8, d)); }
+  float ln = 0.5 * log(r), nu = float(n) + 1.0 - log2(ln / 2.9957), slope = d / (sqrt(r) * ln * 0.693), f = fract(nu), th = atan(z.y, z.x) / 3.14159265, u = fract(th), k = floor(nu), side_ = floor(th), fine = clamp(1.25 - slope * 3.0, 0.0, 1.0), lev = bands[int(mod(k * 3.0 + side_ * 5.0 + 5.0, 16.0))], own = rnd(vec2(k, side_ + 3.0)), t = 0.5 + 0.5 * sin(nu * 0.55 - time * 0.9);
+  vec3 l = mix(a, b, t), o = mix(b, e, t); float x = min(f, 1.0 - f) / max(slope, 1e-4), y = min(u, 1.0 - u) / max(slope * ln * 0.2206, 1e-4), edge = 0.72 / max(slope, 1e-4);
+  vec3 v = l * (0.05 + 0.10 * f) + l * lev * lev * (0.12 + 0.50 * f) * step(0.35, own) * mix(0.4, 1.0, fine) + (mix(l, vec3(1.0), 0.25) * clamp(1.2 - x, 0.0, 1.0) * (0.75 + 0.6 * lev) + o * clamp(1.2 - y, 0.0, 1.0) * 0.5 + l * exp(-x * 0.2) * 0.16) * fine;
+  return v + mix(o, vec3(1.0), 0.25) * exp(-edge * 0.8) * (0.62 + 0.25 * kick) + o * exp(-edge * 0.07) * 0.20;
+}
 void main() {
   int which = vS > cut ? 1 : 0, id = ride[which]; vec3 pal[4]; for (int i = 0; i < 4; i++) pal[i] = pals[which * 4 + i];
   float ahead = vS - here, side = vA < 0.5 ? vA : 1.0 - vA, hand = vA < 0.5 ? 1.0 : -1.0;      // side: 0 the middle of the road, 0.5 the top
@@ -102,10 +113,10 @@ void main() {
     if (id == 2) { vec2 z = vec2(q.x, x * 1.2) * 1.8; for (int i = 0; i < 3; i++) z += vec2(sin(z.y * 1.31 + time * 0.62 + float(i) * 1.7), cos(z.x * 1.17 - time * 0.55 + float(i))) * 0.62; c += pal[0] * pow(1.0 - min(1.0, abs(sin(z.x) + cos(z.y)) * 0.62), 5.0) * 0.26; }
     if (id == 3 || id == 10 || id == 11) c = mix(c, vec3(0.34, 0.48, 0.60) * (0.7 + 0.5 * grain), smoothstep(0.62, 0.84, abs(x) + 0.10 * soft(q * 3.0)) * 0.75);
   } else if (id > 0) {
-    float wo = max(pq, fwidth(vP.x)); c = id == 1 ? blossom(q, vP.x, up, wo) : id == 2 ? water(q, vP.x, up, wo, pal[0]) : id == 3 ? gorge(q, vP.x, up, wo, level, pal[0]) : id > 4 ? land(id - 5, which == 1, q, vP.x, up, wo, level, pal[0]) : space(q, pq, level, pal[0], pal[1]);
-    float e = id == 4 ? abs(side - 0.150) * 6.3 : abs(abs(vP.x) - 0.925) + max(0.0, vP.y + 0.61) * 9.0, pe = id == 4 ? fwidth(side) * 6.3 + 1e-5 : fwidth(vP.x) + 1e-5; c += mix(pal[id == 2 ? 1 : 0], vec3(1.0), 0.30) * tube(e, 0.020, pe) + pal[id == 2 ? 1 : 0] * exp(-e * 9.0) * (0.24 + 0.15 * kick);
+    float wo = max(pq, fwidth(vP.x)); c = id == 1 ? blossom(q, vP.x, up, wo) : id == 2 ? water(q, vP.x, up, wo, pal[0]) : id == 3 ? gorge(q, vP.x, up, wo, level, pal[0]) : id == 15 ? mandala(q, max(pq, 1e-4), ahead, pal[0], pal[1], pal[2]) : id > 4 ? land(id - 5, which == 1, q, vP.x, up, wo, level, pal[0]) : space(q, pq, level, pal[0], pal[1]);
+    bool shut = id == 4 || id == 15; float e = shut ? abs(side - 0.150) * 6.3 : abs(abs(vP.x) - 0.925) + max(0.0, vP.y + 0.61) * 9.0, pe = shut ? fwidth(side) * 6.3 + 1e-5 : fwidth(vP.x) + 1e-5; c += mix(pal[id == 2 ? 1 : 0], vec3(1.0), 0.30) * tube(e, 0.020, pe) + pal[id == 2 ? 1 : 0] * exp(-e * 9.0) * (0.24 + 0.15 * kick);
     float power = (0.55 + 0.45 * bar) * (0.75 + 0.4 * level + 0.35 * kick * near) * mix(0.55, 1.0, smoothstep(0.2, 2.6, ahead)) * beat;
-    if (id == 4) c += mix(arch, vec3(1.0), 0.5) * tube(ds, 0.016 + 0.014 * bar, ps) * power * 1.1 + arch * exp(-ds * 8.0) * 0.20 * power;
+    if (shut) c += mix(arch, vec3(1.0), 0.5) * tube(ds, 0.016 + 0.014 * bar, ps) * power * 1.1 + arch * exp(-ds * 8.0) * 0.20 * power;
   } else {
     // panels: two along a ring, seven up each wall
     float up = (side - 0.13) / 0.37 * 7.0, pa = fwidth(up) + 1e-5; vec2 q = vec2(vS * 2.0, up), cell = floor(q), in_ = fract(q); cell.x += base * 2.0;
@@ -225,7 +236,7 @@ export function makeTunnel(hash) {
   const glow = makeGlow(gl, canvas, 'night tunnel'), wall = program(gl, WALL_V, WALL_F, 'night tunnel'), sign = program(gl, SIGN_V, SIGN_F, 'night tunnel'), snow = program(gl, SNOW_V, SNOW_F, 'night tunnel'), card = program(gl, CARD_V, CARD_F, 'night tunnel');
   if (!glow || !wall || !sign || !snow || !card) return null;
   const buffer = (data) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); if (data) gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); return b; };
-  const attr = (q, name, size, stride, offset, each) => { const l = gl.getAttribLocation(q.p, name); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, gl.FLOAT, false, stride * 4, offset * 4); gl.vertexAttribDivisor(l, each); };
+  const attr = (q, name, size, stride, offset, each) => { const l = (q.spots ??= {})[name] ??= gl.getAttribLocation(q.p, name); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, gl.FLOAT, false, stride * 4, offset * 4); gl.vertexAttribDivisor(l, each); };
   // the tube: every slice joined to the next
   const EDGE = 0.14358, ROAD = 6;                                         // a corner exactly where the road meets the wall (0.62 down), six steps from the middle of the road to it
   const round = (i) => { const q = Math.min(i, SIDES - i), a = q <= ROAD ? (q / ROAD) * EDGE : EDGE + ((q - ROAD) / (SIDES / 2 - ROAD)) * (0.5 - EDGE); return i <= SIDES / 2 ? a : 1 - a; };
@@ -237,23 +248,23 @@ export function makeTunnel(hash) {
   const snowAt = gl.createVertexArray(); gl.bindVertexArray(snowAt); buffer(rod); attr(snow, 'corner', 2, 2, 0, 0); const flakes = buffer(); attr(snow, 'a', 4, 11, 0, 1); attr(snow, 'b', 4, 11, 4, 1); attr(snow, 'tint', 3, 11, 8, 1);
   const cardAt = gl.createVertexArray(); gl.bindVertexArray(cardAt); buffer(quad); attr(card, 'corner', 2, 2, 0, 0); const cards = buffer(); ['where', 'tilt', 'size', 'look'].forEach((n, i) => attr(card, n, 4, 16, i * 4, 1)); let cardData = new Float32Array(16 * 800), pics = null, make = pictures(gl.getParameter(gl.MAX_TEXTURE_SIZE));
   const sheet = (img) => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return t; }, words = sheet(wordSheet());
-  const mid = new Float32Array(SLICES * 4), right = new Float32Array(SLICES * 4), up = new Float32Array(SLICES * 4), pals = new Float32Array(24), bands = new Float32Array(16), signData = new Float32Array(SIGNS * 16); let snowData = new Float32Array(0);
+  const mid = new Float32Array(SLICES * 4), right = new Float32Array(SLICES * 4), up = new Float32Array(SLICES * 4), pals = new Float32Array(24), bands = new Float32Array(16), signData = new Float32Array(SIGNS * 16); let snowData = new Float32Array(0); const thin = [];
 
   function draw(q) {
-    const small = Math.min(1, Math.sqrt((MOST * (q.detail ?? 1)) / (q.w * q.h))), W = Math.round(q.w * small), H = Math.round(q.h * small);
-    const base = Math.floor(q.pos / 8) * 8, count = Math.min(SLICES, q.slices.length), fog = q.fog.map((v, i) => v + (i === 0 ? 0.02 * q.drop : i === 2 ? 0.01 * q.kick : 0)), cut = q.cut - base; glow.begin(W, H, (q.detail ?? 1) >= 0.6);
+    const { most, smooth, mirror: wet } = q.level || LEVELS[0], small = Math.min(1, Math.sqrt((most * 1.01) / (q.w * q.h))), W = Math.round(q.w * small), H = Math.round(q.h * small);
+    const base = Math.floor(q.pos / 8) * 8, count = Math.min(SLICES, q.slices.length), fog = q.fog.map((v, i) => v + (i === 0 ? 0.02 * q.drop : i === 2 ? 0.01 * q.kick : 0)), cut = q.cut - base; glow.begin(W, H, smooth);
     for (let k = 0; k < SLICES; k++) { const j = Math.min(k, count - 1), s = q.slices[j]; mid.set(s.c, k * 4); mid[k * 4 + 3] = q.radius[j]; right.set(s.r, k * 4); right[k * 4 + 3] = s.s - base; up.set(s.u, k * 4); }
     [...q.pal, ...q.nextPal].forEach((c, i) => c.forEach((v, j) => { pals[i * 3 + j] = (v / 255) ** 1.25; }));
     for (let i = 0; i < 16; i++) bands[i] = q.bands[Math.min(q.bands.length - 1, Math.floor((i / 16) * q.bands.length * 0.9))] || 0;
-    gl.clearColor(fog[0], fog[1], fog[2], 1); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.disable(gl.BLEND); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.clearColor(fog[0], fog[1], fog[2], 1); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.disable(gl.BLEND); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
     const matrix = [0, 1, 2].flatMap((c) => q.view.map((row) => row[c])), lens = [(2 * q.lens) / q.w, (2 * q.lens) / q.h, 1 - 2 * q.middle, 0];
     const common = (p) => { gl.useProgram(p.p); gl.uniformMatrix3fv(p.at('view'), false, matrix); gl.uniform4fv(p.at('lens'), lens); gl.uniform3fv(p.at('pals'), pals); gl.uniform1f(p.at('cut'), cut); gl.uniform1f(p.at('here'), q.pos - base); gl.uniform3fv(p.at('fog'), fog); gl.uniform1i(p.at('words'), 0); };
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, words); common(wall); gl.uniform1iv(wall.at('ride'), q.ride); gl.uniform4fv(wall.at('row'), q.ride.flatMap((r) => LAND[Math.max(0, r - 5)])); gl.uniform4fv(wall.at('mid'), mid); gl.uniform4fv(wall.at('rightw'), right); gl.uniform4fv(wall.at('upw'), up); gl.uniform1fv(wall.at('bands'), bands);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, words); common(wall); gl.uniform1iv(wall.at('ride'), q.ride); gl.uniform4fv(wall.at('row'), q.ride.flatMap((r) => LAND[Math.min(LAND.length - 1, Math.max(0, r - 5))])); gl.uniform4fv(wall.at('mid'), mid); gl.uniform4fv(wall.at('rightw'), right); gl.uniform4fv(wall.at('upw'), up); gl.uniform1fv(wall.at('bands'), bands);
     for (const [k, v] of [['corners', q.busy * 0.85], ['here', q.pos - base], ['base', base], ['time', q.t % 1000], ['drop', q.drop], ['kick', q.kick], ['flash', q.flash], ['busy', q.busy]]) gl.uniform1f(wall.at(k), v);
     
     // what stands along the open rides, the far ones first; then the same upside down
     if (make) { const c = make(); if (c) { pics = sheet(c); make = null; gl.bindTexture(gl.TEXTURE_2D, words); } }      // a few pictures at a time, so nothing stops when the first open ride comes
-    const count2 = pics ? q.things.length : 0; if (count2) { if (cardData.length < count2 * 32) cardData = new Float32Array(count2 * 40); q.things.forEach((o, i) => { const e = q.slices[o.j], R = q.radius[o.j], far = Math.max(0, e.s - q.pos), at = (y) => e.c.map((v, k) => v + (e.r[k] * o.x + e.u[k] * y) * R); cardData.set([...at(o.y), far, ...e.r, o.w * R, ...e.u, o.h * R, o.kind, ...o.tint], i * 16); cardData.set([...at(-1.24 - o.y), far, ...e.r, o.w * R, ...e.u, -o.h * R, o.kind, ...o.tint], (i + count2) * 16); }); gl.bindBuffer(gl.ARRAY_BUFFER, cards); gl.bufferData(gl.ARRAY_BUFFER, cardData.subarray(0, count2 * 32), gl.STREAM_DRAW); }
+    const count2 = pics ? q.things.length : 0; if (count2) { if (cardData.length < count2 * 32) cardData = new Float32Array(count2 * 40); for (let i = 0; i < count2; i++) { const o = q.things[i], e = q.slices[o.j], R = q.radius[o.j], far = Math.max(0, e.s - q.pos), d = cardData; for (let m = 0; m < 2; m++) { const y = m ? -1.24 - o.y : o.y, h = m ? -o.h : o.h, a = (i + m * count2) * 16; for (let k = 0; k < 3; k++) { d[a + k] = e.c[k] + (e.r[k] * o.x + e.u[k] * y) * R; d[a + 4 + k] = e.r[k]; d[a + 8 + k] = e.u[k]; d[a + 13 + k] = o.tint[k]; } d[a + 3] = far; d[a + 7] = o.w * R; d[a + 11] = h * R; d[a + 12] = o.kind; } } gl.bindBuffer(gl.ARRAY_BUFFER, cards); gl.bufferData(gl.ARRAY_BUFFER, cardData.subarray(0, count2 * 32), gl.STREAM_DRAW); }
     const stand = (first) => { if (!count2) return; common(card); gl.uniform1i(card.at('pics'), 0); gl.uniform1f(card.at('time'), q.t % 1000); gl.bindTexture(gl.TEXTURE_2D, pics); gl.bindVertexArray(cardAt); gl.bindBuffer(gl.ARRAY_BUFFER, cards); ['where', 'tilt', 'size', 'look'].forEach((name, i) => attr(card, name, 4, 16, i * 4 + first * 16, 1)); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count2); gl.depthMask(true); gl.disable(gl.BLEND); gl.bindTexture(gl.TEXTURE_2D, words); };
     // the signs, the far ones first; those of the mirror image after the others
     let n = 0;
@@ -268,7 +279,11 @@ export function makeTunnel(hash) {
     if (real) { gl.bindBuffer(gl.ARRAY_BUFFER, signs); gl.bufferData(gl.ARRAY_BUFFER, signData.subarray(0, real * 32), gl.STREAM_DRAW); }
     const tube = (mirror, first, many) => { gl.useProgram(wall.p); gl.uniform1f(wall.at('mirror'), mirror); gl.bindVertexArray(wallAt); gl.drawArrays(gl.TRIANGLES, first, many); };
     const boards = (first) => { if (!real) return; common(sign); gl.bindVertexArray(signAt); gl.bindBuffer(gl.ARRAY_BUFFER, signs); ['where', 'tilt', 'size', 'look'].forEach((name, i) => attr(sign, name, 4, 16, i * 4 + first * 16, 1)); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, real); gl.depthMask(true); gl.disable(gl.BLEND); };
-    tube(1, 0, walls); stand(count2); boards(real);                                     // upside down under the road first
+    if (wet) {      // the mirror image shows only in the road: mark where that is, and leave the rest undrawn (it would be painted over)
+      gl.enable(gl.STENCIL_TEST); gl.stencilFunc(gl.ALWAYS, 1, 1); gl.stencilOp(gl.KEEP, gl.REPLACE, gl.REPLACE); gl.colorMask(false, false, false, false); gl.depthMask(false); tube(0, walls, road); gl.colorMask(true, true, true, true); gl.depthMask(true); gl.stencilFunc(gl.EQUAL, 1, 1); gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+      tube(1, 0, walls); stand(count2); boards(real); gl.disable(gl.STENCIL_TEST);
+    }
+                                        // upside down under the road first
     gl.clear(gl.DEPTH_BUFFER_BIT); tube(0, 0, walls);                       // then the walls over it, and the road, which lets some of it through
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.SRC_ALPHA); tube(0, walls, road); gl.disable(gl.BLEND);
     stand(0); boards(0); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
@@ -276,7 +291,7 @@ export function makeTunnel(hash) {
     // the air
     if (snowData.length < q.snow.length * 11) snowData = new Float32Array(q.snow.length * 11);
     const white = (q.ride[0] === 1 ? 0.25 : q.ride[0] === 2 ? 0.55 : 0.72) - 0.25 * q.drop, thick = q.lens * small * (0.0052 - 0.0018 * Math.min(1, q.long));
-    q.snow.forEach((f, i) => { const c = q.pal[f.i % 3]; snowData.set([...f.a, f.near * (0.46 + 0.14 * q.drop + 0.2 * q.flash), ...f.b, thick * (0.6 + 0.9 * hash(f.i + 21)), ...c.map((v) => (v / 255) * (1 - white) + white)], i * 11); });
+    const shine = q.pal.slice(0, 3).map((c) => c.map((v) => (v / 255) * (1 - white) + white)), bright = 0.46 + 0.14 * q.drop + 0.2 * q.flash; for (let i = 0; i < q.snow.length; i++) { const f = q.snow[i], c = shine[f.i % 3], o = i * 11, d = snowData; for (let k = 0; k < 3; k++) { d[o + k] = f.a[k]; d[o + 4 + k] = f.b[k]; d[o + 8 + k] = c[k]; } d[o + 3] = f.near * bright; d[o + 7] = thick * (thin[f.i] ??= 0.6 + 0.9 * hash(f.i + 21)); }
     common(snow); gl.uniform2f(snow.at('res'), W, H); gl.bindVertexArray(snowAt); gl.bindBuffer(gl.ARRAY_BUFFER, flakes); gl.bufferData(gl.ARRAY_BUFFER, snowData.subarray(0, q.snow.length * 11), gl.STREAM_DRAW); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, q.snow.length);
     gl.bindVertexArray(null); glow.finish(0.50, 0.55, 0, 0.46);
     return canvas;

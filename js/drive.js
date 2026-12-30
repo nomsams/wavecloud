@@ -5,6 +5,7 @@
 
 import { newStage, roadOf, buildDrive, nextWorld, LABEL } from './driveworld.js';
 import { makeDriveGL } from './drivegl.js';
+import { paceOf, phone } from './pace.js';
 import { drawFlat } from './driveflat.js';
 
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
@@ -129,14 +130,13 @@ const pictures = new WeakMap(); let chip = null;          // what is on the road
 export function drawDrive(canvas, song, time, duration, { fit, grid = null, light = false, game, now = performance.now(), road = null } = {}) {
   if (chip === null || chip?.gl.isContextLost()) chip = makeDriveGL() || undefined;
   if (!chip) { drawFlat(canvas, song, time, duration, { fit, grid, light, game, now }); return; }
-  const f = fit(canvas); if (!f) return;
+  const pace = paceOf('drive'); if (!road) pace.frame(now);      // a device that cannot keep up gets a coarser picture (js/pace.js)
+  const f = phone ? fit(canvas, 1.5, pace.now.most) : fit(canvas); if (!f) return;
   const { w, h, dpr } = f, g = canvas.getContext('2d'); let st = pictures.get(game);
-  if (!st || st.song !== song) pictures.set(game, st = { ...newStage(), song, road: road || roadOf(song, grid), shown: now, pace: 1 / 60, wait: 1.5, detail: st?.detail ?? (light ? 0.75 : 1) });
-  // a device that cannot keep up gets a smaller picture (a longer gap is a page that was in the background)
-  const dt = (now - st.shown) / 1000; st.shown = now; if (dt > 0 && dt < 0.25) { st.pace += (dt - st.pace) * 0.05; st.wait -= dt; if (st.pace > 1 / 40 && st.wait < 0 && st.detail > 0.35) { st.detail *= 0.72; st.wait = 1; } }
+  if (!st || st.song !== song) pictures.set(game, st = { ...newStage(), song, road: road || roadOf(song, grid) });
   if (game.wish) { game.wish = false; game.ahead = { name: LABEL[nextWorld(st.road, time)], until: now + 3500 }; }
-  const scene = buildDrive(st, { song, road: st.road, plan: game.planFor(song), game, time, now, grid, w, h }); scene.detail = st.detail; game.cam = st.cam;
-  g.clearRect(0, 0, w, h); g.imageSmoothingQuality = 'high'; g.drawImage(chip.draw(scene), 0, 0, w, h);
+  const scene = buildDrive(st, { song, road: st.road, plan: game.planFor(song), game, time, now, grid, w, h }); scene.level = pace.now; game.cam = st.cam;
+  const pic = chip.draw(scene); g.imageSmoothingQuality = pic.width === w ? 'low' : 'high'; g.drawImage(pic, 0, 0, w, h);
   const laneW = (2 * Math.min(w * 0.36, h * 0.6)) / N, pop = game.pop, age = pop ? (now - pop.at) / 1000 : 9; g.textAlign = 'center'; g.textBaseline = 'middle';
   if (pop && pop.kind === 'crash' && age < 0.7) { g.font = `800 ${Math.round(Math.max(12 * dpr, laneW * 0.17))}px system-ui, sans-serif`; g.fillStyle = `rgba(255,120,110,${1 - age / 0.7})`; g.fillText(pop.text, w / 2 + (pop.lane - 1 - st.cam) * laneW, h * 0.86 - laneW * (0.72 + 0.4 * age)); }
   const since = (now - game.startedAt) / 1000; if (since < 5) { g.font = `600 ${Math.round(Math.max(11 * dpr, Math.min(laneW * 0.11, 16 * dpr)))}px system-ui, sans-serif`; g.fillStyle = `rgba(255,255,255,${0.8 * clamp(5 - since)})`; g.fillText('Autopilot  ·  touch the road to take the wheel', w / 2, h * 0.24); }

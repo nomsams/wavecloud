@@ -2,6 +2,15 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.72.0', date: '2026-12-30', title: 'Endless fractal zooms, and lighter on phones',
+    items: [
+      'New in Disco, under Bars: Fractal zoom, a dive in neon colours that never ends. Six kinds (Mandelbrot, Julia spirals, Burning Ship, Kaleidoscope, Neon spiral and Cyber temple), one opening inside the other, or stay on the one you like. The beat drives it forward and the colours follow the music.',
+      'The Night tunnel has a new ride, Fractal, with neon patterns on its walls that slowly change shape.',
+      'Drive (Hero) has a new world, Fractal sky: a fractal that fills the sky and keeps coming closer, over crystals and hoops of light.',
+      'Drive and the Night tunnel ask much less of a phone. What cannot be seen is no longer drawn, and a phone that cannot keep up gets a simpler picture within seconds and a finer one again when there is time for it.',
+    ],
+  },
+  {
     v: '3.71.0', date: '2026-12-30', title: 'Ten new sceneries',
     items: [
       'Ten new worlds in Drive (Hero): hot-air balloons over Cappadocia, the hills of Rio, a red canyon, the Amazon, a glowing jungle under floating mountains, Siberia with its long train, the North Pole, a night of sky lanterns, the pyramids and the savanna at sunset.',

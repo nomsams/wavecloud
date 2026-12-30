@@ -41,17 +41,20 @@ export class HeroFly {
   /** { status: 'idle' | 'listening' | 'ready' | 'failed', progress 0..1 } */
   state(track) { const s = this.songs.get(track?.id); return s ? { status: s.notes ? 'ready' : s.failed ? 'failed' : 'listening', progress: s.progress || 0 } : { status: 'idle', progress: 0 }; }
 
-  /** start listening to this track (if it has not been heard); a track that is wanted drops the one the workers were busy with */
-  want(track) {
+  /** start listening to this track (if it has not been heard); a track that is wanted drops the one the workers were busy with. kept: only take what was heard on an earlier visit, do not listen now */
+  want(track, kept = false) {
     if (!track?.id || !track.url || this.songs.has(track.id)) return;
     if (typeof Worker === 'undefined') return;
     const entry = { progress: 0, notes: null, failed: false };
     this.songs.set(track.id, entry);
     if (this.job) this.job.cancel();
-    this.job = this.run(track, entry);
+    this.job = this.run(track, entry, kept);
   }
 
-  run(track, entry) {
+  /** stop listening for now (on a phone, while Drive needs the same chip); want() starts again */
+  rest() { if (this.job) { this.job.cancel(); this.job = null; } }
+
+  run(track, entry, kept = false) {
     const [file, count] = pickNet(), key = new Request(`${location.origin}/__herofly/${encodeURIComponent(track.id)}/${file}/${READING}`), workers = [];
     let dead = false;
     const job = { cancel: () => { dead = true; for (const w of workers) w.terminate(); if (!entry.notes) this.songs.delete(track.id); } };
@@ -59,6 +62,7 @@ export class HeroFly {
       try {
         const cache = await caches.open(CACHE).catch(() => null), hit = cache && await cache.match(key).catch(() => null);
         if (hit) { entry.notes = await hit.json(); entry.progress = 1; this.onChange(); return; }
+        if (kept) { if (this.songs.get(track.id) === entry) this.songs.delete(track.id); return; }
         const bytes = await (await fetch(track.url)).arrayBuffer();
         const audio = await new OfflineAudioContext(1, 1, RATE).decodeAudioData(bytes);
         if (dead) return;

@@ -2,7 +2,7 @@
 // and sometimes rolls over, one move every eight beats, and you always look along it, a little into the bend. Two rings of light a beat, so each reaches you as it is heard. The
 // tunnel is as wide as the music asks (feelMelody): long, held notes open it, quick busy ones draw it tight and give it corners, and it swells on every beat. Particles hang in the
 // air of the whole tunnel and are passed at the speed of the walls: snow when it is calm, rain when it gets busy, long warp lines at the drop (eng.drop, 0..1).
-// It is not only Tokyo: every 64 beats another ride begins (rideAt): cherry trees in flower, the sea by Atlantis, a gorge under the northern lights, space; or the one the listener picked.
+// It is not only Tokyo: every 64 beats another ride begins (rideAt): cherry trees in flower, the sea by Atlantis, a gorge under the northern lights, space, a fractal; or the one the listener picked.
 // The picture is made by the graphics chip (js/tunnelgl.js); without WebGL2 it is a plain wireframe of the same road.
 import { shadeControls, hsl } from './lightfall.js';
 import { makeTunnel } from './tunnelgl.js';
@@ -14,14 +14,14 @@ const PER_BEAT = 2;                        // rings a beat
 const PER = 2, BACK = 1.5;                 // slices of the tunnel a ring, and how far behind you it still goes on
 const STEP = 1.25;                         // from ring to ring, in tunnel radii
 export const FLAKES = 340;
-export const RIDES = ['tokyo', 'sakura', 'sea', 'peak', 'warp', 'balloons', 'rio', 'canyon', 'amazon', 'floating', 'siberia', 'pole', 'lanterns', 'egypt', 'safari'], RIDE = 128;      // the rides in their order, and how many rings one lasts: 64 beats
+export const RIDES = ['tokyo', 'sakura', 'sea', 'peak', 'warp', 'balloons', 'rio', 'canyon', 'amazon', 'floating', 'siberia', 'pole', 'lanterns', 'egypt', 'safari', 'fractal'], RIDE = 128;      // the rides in their order, and how many rings one lasts: 64 beats
 const orders = new Map();
 /** the order of the rides in a song: Tokyo first, the others mixed by the song's own number (0: as in RIDES) */
 const orderOf = (seed) => { let o = orders.get(seed); if (!o) { o = RIDES.map((_, i) => i); if (seed) for (let i = o.length - 1; i > 1; i--) { const j = 1 + Math.floor(hash(seed * 0.37 + i * 17) * i); [o[i], o[j]] = [o[j], o[i]]; } if (orders.size > 50) orders.clear(); orders.set(seed, o); } return o; };
 /** which ride ring s belongs to (its number in RIDES); choice: one of them for the whole song, or 'all' */
 export const rideAt = (s, choice = 'all', seed = 0) => { const own = RIDES.indexOf(choice), n = RIDES.length; return own >= 0 ? own : orderOf(seed)[((Math.floor(s / RIDE) % n) + n) % n]; };
 /** the haze at the end of each ride */
-const HAZE = [[0.030, 0.012, 0.062], [0.150, 0.042, 0.110], [0.008, 0.080, 0.125], [0.022, 0.060, 0.105], [0.022, 0.012, 0.062], [0.360, 0.170, 0.140], [0.230, 0.080, 0.150], [0.330, 0.125, 0.075], [0.040, 0.120, 0.070], [0.022, 0.075, 0.170], [0.230, 0.205, 0.265], [0.020, 0.060, 0.150], [0.110, 0.045, 0.060], [0.100, 0.070, 0.120], [0.390, 0.140, 0.040]];
+const HAZE = [[0.030, 0.012, 0.062], [0.150, 0.042, 0.110], [0.008, 0.080, 0.125], [0.022, 0.060, 0.105], [0.022, 0.012, 0.062], [0.360, 0.170, 0.140], [0.230, 0.080, 0.150], [0.330, 0.125, 0.075], [0.040, 0.120, 0.070], [0.022, 0.075, 0.170], [0.230, 0.205, 0.265], [0.020, 0.060, 0.150], [0.110, 0.045, 0.060], [0.100, 0.070, 0.120], [0.390, 0.140, 0.040], [0.026, 0.008, 0.070]];
 
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 export const hash = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
@@ -34,7 +34,9 @@ export function ringAt(eng, t) {
 
 const FOUR = [[-1, 0], [0, 1], [1, 0], [0, -1]];                          // left, up, right, down
 /** move number i of the drive: { yaw, pitch, roll }, how hard it turns to the right, climbs and rolls. Every four moves hold one of each direction, in another order each time */
-export function move(i) {
+export function move(i) { let m = moves.get(i); if (!m) { if (moves.size > 60) moves.clear(); moves.set(i, m = moveOf(i)); } return m; }
+const moves = new Map();
+function moveOf(i) {
   const four = Math.floor(i / 4), order = [0, 1, 2, 3];
   for (let k = 3; k > 0; k--) { const j = Math.floor(hash(four * 7 + k) * (k + 1)); [order[k], order[j]] = [order[j], order[k]]; }
   const [x, y] = FOUR[order[i - four * 4]], side = (hash(i + 900) - 0.5) * 1.1;
@@ -46,7 +48,7 @@ export function bend(s, drop = 0) {
   return [m.yaw * k * f + 0.018 * Math.sin(s * 0.31), m.pitch * k * f + 0.014 * Math.sin(s * 0.23 + 2), m.roll * 0.24 * f + 0.05 * drop];
 }
 
-const turn = (a, b, by) => { const c = Math.cos(by), s = Math.sin(by); return [a.map((v, i) => v * c + b[i] * s), b.map((v, i) => v * c - a[i] * s)]; };
+const turn = (a, b, by) => { const c = Math.cos(by), s = Math.sin(by); return [[a[0] * c + b[0] * s, a[1] * c + b[1] * s, a[2] * c + b[2] * s], [b[0] * c - a[0] * s, b[1] * c - a[1] * s, b[2] * c - a[2] * s]]; };
 /** the tunnel as seen from ring position `pos`: slices [{ s (ring position), c (its middle), r, u (its right and up) }] from just behind you to the far end, x right, y up, z ahead,
  *  you at 0, 0, 0 and looking along the road */
 export function walk(pos, drop = 0, ahead = RINGS, back = BACK) {
@@ -55,7 +57,7 @@ export function walk(pos, drop = 0, ahead = RINGS, back = BACK) {
     for (let k = dir > 0 ? Math.floor(pos * PER) + 1 : Math.floor(pos * PER); dir > 0 ? k <= to * PER : k >= to * PER; k += dir) {
       const next = k / PER, d = next - s, [yaw, pitch, roll] = bend((s + next) / 2, drop), half = d / 2;
       [f, r] = turn(f, r, yaw * half); [f, u] = turn(f, u, pitch * half);                          // half the turn, the way, the other half
-      c = c.map((v, i) => v + f[i] * d * STEP);
+      c = [c[0] + f[0] * d * STEP, c[1] + f[1] * d * STEP, c[2] + f[2] * d * STEP];
       [f, r] = turn(f, r, yaw * half); [f, u] = turn(f, u, pitch * half); [r, u] = turn(r, u, roll * d);
       out.push({ s: next, c, r, u }); s = next;
     }
@@ -85,18 +87,21 @@ export const widthFor = (m) => clamp(1 - 0.17 * m.busy - 0.11 * m.high, 0.76, 1.
 /** the width at ring s: it swells at the rings of the beat, a little more on the first of a bar, and a kick opens it all from where you are */
 export const swell = (s, pos, kick = 0) => 1 + 0.035 * Math.cos(s * Math.PI) + 0.05 * Math.max(0, Math.cos((s * Math.PI) / 4)) ** 24 + 0.085 * kick * Math.exp(-Math.abs(s - pos) * 0.1);
 
+/** what stays the same about each particle: hash(i + 11), hash(i), its direction, how far out, and four more */
+const OWN = Array.from({ length: FLAKES }, (_, i) => { const a = hash(i + 5000) * Math.PI * 2; return { fast: 1 + 0.3 * hash(i + 11), at: hash(i), cos: Math.cos(a), sin: Math.sin(a), out: 0.3 + 0.62 * Math.sqrt(hash(i + 9000)), sway: 0.7 + hash(i + 40), long: 0.6 + 0.8 * hash(i + 70) }; });
 /** the particles: { a, b (from and to, in the picture's space), i, near 0..1 } that hang along the road. They pass at the speed of the walls or a little faster; `long` is their length in rings */
 export function flakes(slices, pos, t, width, long, count = FLAKES) {
   const out = [], first = slices[0].s, last = slices.length - 1, L = 13;
   const point = (s, x, y) => {
     const q = clamp((s - first) * PER, 0, last - 1e-6), k = Math.floor(q), f = q - k, A = slices[k], B = slices[k + 1];
-    return [0, 1, 2].map((i) => A.c[i] + A.r[i] * x + A.u[i] * y + f * (B.c[i] + B.r[i] * x + B.u[i] * y - A.c[i] - A.r[i] * x - A.u[i] * y));
+    const one = (i) => A.c[i] + A.r[i] * x + A.u[i] * y + f * (B.c[i] + B.r[i] * x + B.u[i] * y - A.c[i] - A.r[i] * x - A.u[i] * y); return [one(0), one(1), one(2)];
   };
+  const calm = clamp(1 - long * 1.5);
   for (let i = 0; i < count; i++) {
-    const speed = 1 + 0.3 * hash(i + 11), q = hash(i) * L - pos * speed, ahead = q - Math.floor(q / L) * L, a = hash(i + 5000) * Math.PI * 2, r = (0.3 + 0.62 * Math.sqrt(hash(i + 9000))) * width;
-    const calm = clamp(1 - long * 1.5), x = Math.cos(a) * r + 0.05 * calm * Math.sin(t * (0.7 + hash(i + 40)) + i), y = Math.max(-0.52 * width, Math.sin(a) * r + 0.04 * calm * Math.sin(t * 0.9 + i * 2)), s = pos + ahead;
+    const own = OWN[i], q = own.at * L - pos * own.fast, ahead = q - Math.floor(q / L) * L, r = own.out * width;
     if (ahead < 0.12) continue;
-    out.push({ i, a: point(s, x, y), b: point(Math.min(pos + L, s + long * (0.6 + 0.8 * hash(i + 70))), x, y), near: (1 - ahead / L) ** (1.3 + Math.min(1.7, long * 0.8)) * clamp((ahead - 0.1) * 2) });
+    const x = own.cos * r + 0.05 * calm * Math.sin(t * own.sway + i), y = Math.max(-0.52 * width, own.sin * r + 0.04 * calm * Math.sin(t * 0.9 + i * 2)), s = pos + ahead;
+    out.push({ i, a: point(s, x, y), b: point(Math.min(pos + L, s + long * own.long), x, y), near: (1 - ahead / L) ** (1.3 + Math.min(1.7, long * 0.8)) * clamp((ahead - 0.1) * 2) });
   }
   return out;
 }
@@ -114,7 +119,7 @@ export function palette(colours, accent, pos, drop) {
 export function things(slices, pos, choice, t = 0, kick = 0, seed = 0) {
   const out = [], G = -0.62;
   for (let j = slices.length - 1; j >= 0; j--) {
-    const s = slices[j].s, id = rideAt(s - 1e-6, choice, seed), n = Math.round(s * PER); if (s < pos + 0.1 || id === 0 || id === 4) continue;
+    const s = slices[j].s, id = rideAt(s - 1e-6, choice, seed), n = Math.round(s * PER); if (s < pos + 0.1 || id === 0 || id === 4 || id === 15) continue;
     const put = (kind, x, w, h, tint = [1, 1, 1], y = G + h * 0.97) => out.push({ j, x, y, w, h, kind, tint }), whole = n % PER === 0, r = Math.round(s), lamp = 0.8 + 0.35 * kick, hoop = (tint, power) => { if (whole && r % 2 === 0) put(LIGHT + 1, 0, 1.42, 1.42, tint.map((v) => v * power * lamp * (r % 8 === 0 ? 1.5 : 1)), 0.12); };
     if (id === 1) {
       for (const sd of [-1, 1]) { const a = hash(n * 2 + sd), big = 1.10 + 0.40 * a, v = 0.86 + 0.18 * hash(n + sd * 5); if (hash(n * 3 + sd * 11) < 0.4) put(CHERRY + (hash(n + sd) < 0.5 ? 0 : 1), sd * (3.0 + 0.6 * a), 1.2, 1.25, [0.62, 0.50, 0.66]); if ((n + (sd > 0 ? 1 : 0)) % 2 === 0) put(CHERRY + (a < 0.5 ? 0 : 1), sd * (1.95 + 0.25 * hash(n * 7 + sd)), (n % 4 < 2 ? 1 : -1) * big, big, [1.0 * v, 0.84 * v, 0.94 * v]); if (whole && r % 2 === 0) { put(LANTERN, sd * 1.06, 0.20, 0.20); put(LIGHT, sd * 1.06, 0.42, 0.42, [1.0 * lamp, 0.48 * lamp, 0.16 * lamp], G + 0.24); } }
@@ -173,17 +178,15 @@ export function viewOf(slices, pos) {
 const states = new WeakMap();
 
 /** draws it all on a clear canvas of w x h device pixels; see drawLightFall for the arguments. Gives back what it drew (for tools/tunnel-lab.html) */
-export function drawNightTunnel(g, eng, { w, h, dpr, t, accent, colours = 'synth', shade = null, ride = 'all' }) {
+export function drawNightTunnel(g, eng, { w, h, dpr, t, accent, colours = 'synth', shade = null, ride = 'all', level = undefined }) {
   let st = states.get(eng);
-  if (!st) states.set(eng, st = { gl: null, last: t, melody: newMelody(), width: 1, pace: 1 / 60, detail: 1, wait: 1.5 });
+  if (!st) states.set(eng, st = { gl: null, last: t, melody: newMelody(), width: 1 });
   const gap = t - st.last, dt = clamp(gap, 0, 0.1), drop = eng.drop || 0, kick = eng.kickSharp || 0, pos = ringAt(eng, t); st.last = t;
   feelMelody(st.melody, eng, dt);
-  // a device that cannot keep up gets a coarser picture, step by step (a longer gap is a page that was in the background, or a jump in the song)
-  if (gap > 0 && gap < 0.25) { st.pace += (dt - st.pace) * 0.05; st.wait -= dt; if (st.pace > 1 / 40 && st.wait < 0 && st.detail > 0.4) { st.detail = Math.max(0.4, st.detail * 0.75); st.wait = 1; } }
   st.width += (widthFor(st.melody) * (1 + 0.08 * drop) - st.width) * (1 - Math.exp(-dt * 3));
   const slices = walk(pos, drop), view = viewOf(slices, pos), seed = eng.grid ? Math.round(eng.grid.bpm * 10) + Math.round((eng.grid.offset || 0) * 1000) : 0, now = rideAt(pos, ride, seed), then = rideAt(pos + RINGS + 4, ride, seed), cut = now === then ? 1e6 : (Math.floor(pos / RIDE) + 1) * RIDE, pal = lightsOf(now, colours, accent, pos, drop), nextPal = lightsOf(then, colours, accent, pos, drop), near = clamp(1 - (cut - pos) / 16), busy = clamp(0.35 + 0.65 * st.melody.busy) * st.melody.there;
   const long = (0.05 + 0.45 * busy) * ([1, 0.35, 0.2, 0.7, 1.6][now] ?? 0.25) + ([1.3, 0.6, 0.5, 0.8, 1.9][now] ?? 0.55) * drop * drop, snow = flakes(slices, pos, t, st.width, long, Math.round(240 - 60 * drop));
-  const scene = { w, h, dpr, t, pos, drop, kick, flash: eng.melodyFlash || 0, busy, width: st.width, slices, radius: slices.map((q) => st.width * swell(q.s, pos, kick)), view, pal, nextPal, ride: [now, then], cut, things: ![0, 4].includes(now) || ![0, 4].includes(then) ? things(slices, pos, ride, t, kick, seed) : [], fog: HAZE[now].map((v, i) => v + (HAZE[then][i] - v) * near * near), snow, long, bands: eng.bands, lens: lens(w, h), detail: st.detail, middle: shade == null ? 0.47 : 0.42 };
+  const scene = { w, h, dpr, t, pos, drop, kick, flash: eng.melodyFlash || 0, busy, width: st.width, slices, radius: slices.map((q) => st.width * swell(q.s, pos, kick)), view, pal, nextPal, ride: [now, then], cut, things: ![0, 4, 15].includes(now) || ![0, 4, 15].includes(then) ? things(slices, pos, ride, t, kick, seed) : [], fog: HAZE[now].map((v, i) => v + (HAZE[then][i] - v) * near * near), snow, long, bands: eng.bands, lens: lens(w, h), level, middle: shade == null ? 0.47 : 0.42 };
   if (st.gl && st.gl.gl.isContextLost()) st.gl = null;
   if (st.gl === null) st.gl = typeof document === 'undefined' ? undefined : makeTunnel(hash) || undefined;
   g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';

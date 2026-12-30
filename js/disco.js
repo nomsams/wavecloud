@@ -6,10 +6,12 @@
 //  * melodic hits in the high bands throw sparkles
 import { fit, getAccent } from './waveform.js';
 import { clamp } from './util.js';
-import { drawBars, drawExtras } from './bars.js';
+import { drawBars, drawExtras, SCREENS, OPAQUE } from './bars.js';
 import { drawLightFall } from './lightfall.js';
 import { drawNightTunnel } from './nighttunnel.js';
+import { drawFractal } from './fractal.js';
 import { inDrop, easeDrop } from './drops.js';
+import { paceOf, phone } from './pace.js';
 
 const F_MIN = 38, F_MAX = 14000;
 
@@ -189,15 +191,16 @@ export class DiscoEngine {
 /** Draw the lights onto a canvas that covers the whole player (it sits between the artwork and the controls).
  *  `look`: {style, place, colours, full, top, bottom}, `top` and `bottom` bounding the free part of the screen in CSS pixels */
 export function drawDisco(canvas, eng, now, look = {}) {
-  const f = fit(canvas);
+  const pace = OPAQUE.includes(look.style) ? paceOf(look.style) : null; pace?.frame(now);      // js/pace.js
+  const f = !phone ? fit(canvas) : pace ? fit(canvas, 1.5, pace.now.most) : fit(canvas, look.style === 'fall' ? 1.5 : 3);
   if (!f) return;
   const { w, h, dpr } = f;
   eng.setBands(clamp(Math.round(w / dpr / 10), 28, 72));
   const g = canvas.getContext('2d');
-  g.clearRect(0, 0, w, h);
+  if (!pace) g.clearRect(0, 0, w, h);
   const [ar, ag, ab] = getAccent(), t = now / 1000, k = eng.kick, ks = eng.kickSharp;
-  if (look.style === 'fall' || look.style === 'tunnel') {          // a picture of its own instead of bars, ring and sparkles
-    (look.style === 'fall' ? drawLightFall : drawNightTunnel)(g, eng, { w, h, dpr, t, accent: [ar, ag, ab], colours: look.colours, ride: look.ride, shade: look.full || look.bottom == null ? null : look.bottom * dpr });
+  if (SCREENS.includes(look.style)) {          // a picture of its own instead of bars, ring and sparkles
+    ({ fall: drawLightFall, tunnel: drawNightTunnel, zoom: drawFractal })[look.style](g, eng, { w, h, dpr, t, accent: [ar, ag, ab], colours: look.colours, ride: look.ride, zoom: look.zoom, level: pace?.now, shade: look.full || look.bottom == null ? null : look.bottom * dpr });
     return;
   }
   const acc = (a) => `rgba(${ar},${ag},${ab},${a})`;

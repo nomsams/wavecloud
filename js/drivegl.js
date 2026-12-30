@@ -3,8 +3,9 @@
 
 import { makeGlow, program } from './glow.js';
 import { pictures, pace, plate } from './drivepics.js';
+import { LEVELS } from './pace.js';
 
-const MOST = 1.05e6, HEAD = `#version 300 es
+const HEAD = `#version 300 es
 precision highp float; precision highp int;
 float rnd(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 7.13 + p.y * 3.77); }
 // a line of light: d how far from its middle, w half its width, px a pixel there
@@ -18,7 +19,7 @@ vec4 see(vec3 p) { float z = max(p.z, 0.0), z2 = z * z; return vec4((p.x + eye.z
 const FOG = `uniform vec3 fog; float near(float z) { return exp(-max(z - 6.0, 0.0) * 0.030); }
 `;
 const FULL_V = `${HEAD}in vec2 at; out vec2 vT; void main() { vT = at * 0.5 + 0.5; gl_Position = vec4(at, 0.0, 1.0); }`;
-const SKY_F = `${HEAD}uniform vec2 size; uniform vec3 top, low, glow; uniform vec4 mid; uniform float stars, sun, planet, ring, cloud, moon, fuji, aurora, rays, disc, wisps, mesa, woods, giant, time, beat; out vec4 colour;      // mid: middle, horizon, lens, turned
+const SKY_F = `${HEAD}uniform vec2 size; uniform vec3 top, low, glow; uniform vec4 mid; uniform float stars, sun, planet, ring, cloud, moon, fuji, aurora, rays, disc, wisps, mesa, woods, giant, dream, time, beat; uniform vec4 swirl; out vec4 colour;      // mid: middle, horizon, lens, turned
 void main() {
   vec2 p = (gl_FragCoord.xy - mid.xy) / mid.z; float px = 1.0 / mid.z, under = step(p.y, 0.0); p.y = abs(p.y); p.x += mid.w;
   vec3 c = mix(low, top, smoothstep(0.0, 0.50, p.y));
@@ -33,6 +34,12 @@ void main() {
     vec2 q = p - vec2(-0.36, 0.345); float r = 0.235, d = length(q), in_ = clamp((r - d) / px + 0.5, 0.0, 1.0); vec2 b = mat2(0.94, -0.34, 0.34, 0.94) * q / r; float lat = b.y / max(0.2, sqrt(max(0.04, 1.0 - b.x * b.x * 0.55))), band = soft(vec2(lat * 7.0 + 0.5 * soft(b * vec2(3.0, 9.0) + 4.0), 2.0)), day = smoothstep(-0.55, 0.85, dot(q / r, normalize(vec2(0.75, 0.45))));
     vec3 g = mix(vec3(0.07, 0.17, 0.42), vec3(0.34, 0.55, 0.78), band) * (0.10 + 0.72 * day); c = mix(c, mix(low, g, smoothstep(0.0, 0.28, p.y)), in_ * giant * 0.92); c += vec3(0.25, 0.55, 1.0) * exp(-abs(d - r) * 55.0) * day * 0.40 * giant;
     q = p - vec2(-0.045, 0.40); r = 0.030; d = length(q); c = mix(c, vec3(0.55, 0.62, 0.78) * (0.25 + 0.75 * smoothstep(-0.7, 0.7, dot(q / r, vec2(0.8, 0.5)))), clamp((r - d) / px + 0.5, 0.0, 1.0) * giant);
+  }
+  if (dream > 0.01) {                                                      // a Julia set that fills the sky and comes nearer for ever; swirl: the turn and stretch of one step, and how far in we are (js/fractal.js)
+    vec2 q = (p - vec2(0.0, 0.27)) * 1.9, l = swirl.xy, v = vec2(swirl.z * q.x - swirl.w * q.y, swirl.z * q.y + swirl.w * q.x), k = vec2(l.x * l.x - l.y * l.y, 2.0 * l.x * l.y) - l; k = vec2(k.x, -k.y) / dot(k, k); vec2 z = v + vec2(v.x * (k.x * v.x - k.y * v.y) - v.y * (k.x * v.y + k.y * v.x), v.x * (k.x * v.y + k.y * v.x) + v.y * (k.x * v.x - k.y * v.y)), g; float d = length(swirl.zw) * 1.9 * px, r = 0.0; int n = 0;
+    for (; n < 70; n++) { g = l + 2.0 * z; d *= length(g); z = vec2(l.x * z.x - l.y * z.y + z.x * z.x - z.y * z.y, l.x * z.y + l.y * z.x + 2.0 * z.x * z.y); r = dot(z, z); if (r > 1000.0) break; }
+    float ln = 0.5 * log(max(r, 1.1)), nu = float(n) - log2(ln / 3.454), slope = d / (sqrt(r) * ln * 0.693), f = fract(nu), t = 0.5 + 0.5 * sin(nu * 0.5 - time * 0.35), fine = clamp(1.25 - slope * 3.0, 0.0, 1.0), x = min(f, 1.0 - f) / max(slope, 1e-4), edge = 0.72 / max(slope, 1e-4); vec3 a = mix(vec3(0.05, 0.70, 1.0), vec3(0.95, 0.16, 0.75), t), hot = mix(vec3(0.95, 0.20, 0.80), vec3(0.25, 0.80, 1.0), 0.5 + 0.5 * sin(log(length(q) + 0.02) * 2.2 + time * 0.3));
+    vec3 s = r > 1000.0 ? a * (0.03 + 0.13 * f) + mix(a, vec3(1.0), 0.2) * (clamp(1.2 - x, 0.0, 1.0) * 0.50 + exp(-x * 0.2) * 0.12) * fine + hot * (exp(-edge * 0.8) * (0.50 + 0.15 * beat) + exp(-edge * 0.07) * 0.22) : hot * 0.35; c = mix(c, c * 0.35 + s, dream * smoothstep(0.02, 0.17, p.y));
   }
   if (disc > 0.01) { float r = 0.042 * max(disc, 0.6), d = length(p - vec2(-0.17, 0.040 + r)), in_ = clamp((r - d) / px + 0.5, 0.0, 1.0); c += glow * (exp(-max(d - r, 0.0) * 13.0) * 0.34 + exp(-max(d - r, 0.0) * 4.5) * 0.16) * min(disc, 1.0); c = mix(c, mix(vec3(1.0, 0.92, 0.76), glow + vec3(0.25), 0.25), in_ * min(disc, 1.0) * mix(1.0, 0.3, under)); }
   if (wisps > 0.01) { float n = soft(vec2(p.x * 3.4 + time * 0.012, p.y * 24.0)) * 0.6 + soft(vec2(p.x * 9.0 - time * 0.01, p.y * 58.0 + 9.0)) * 0.4; c = mix(c, glow * 0.55 + low * 0.45, smoothstep(0.52, 0.86, n) * smoothstep(0.03, 0.10, p.y) * smoothstep(0.42, 0.16, p.y) * 0.55 * wisps); }
@@ -178,6 +185,8 @@ void main() {
   else c = vec3(1.0, 0.16, 0.18) * (0.95 + 0.2 * beat);
   colour = vec4(c, 1.0) * pose.z;
 }`;
+/** the fractal sky at a place on the road: [the turn and stretch of one step, how far in]. A step further in is the same picture again, so it never ends */
+const swirlAt = (pos) => { const r = 1.21, a = 2.262, deep = pos * 0.022, k = Math.floor((deep * Math.LN2) / Math.log(r)), size = 0.034 * 2 ** -deep * r ** k, turn = (a * k + pos * 0.004) % (2 * Math.PI); return [r * Math.cos(a), r * Math.sin(a), size * Math.cos(turn), size * Math.sin(turn)]; };
 /** the car, a low wedge of steel from the eighties, in metres (its back at 0, its nose at 4.2): corners, which way they face, and what they are made of */
 function carShape() {
   const out = [], put = (p, n, t, m) => out.push(...p, ...n, ...t, m), cross = (a, b, c) => { const u = b.map((v, i) => v - a[i]), w = c.map((v, i) => v - a[i]), n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...n) || 1; return n.map((v) => v / l); };
@@ -223,12 +232,12 @@ export function makeDriveGL() {
   const none = document.createElement('canvas'); none.width = none.height = 1; let make = pictures(gl.getParameter(gl.MAX_TEXTURE_SIZE)), pics = texture(none); const name = texture(plate());      // the trees and so on come after about half a second
 
   function draw(q) {
-    const small = Math.min(1, Math.sqrt((MOST * (q.detail ?? 1)) / (q.w * q.h))), W = Math.round(q.w * small), H = Math.round(q.h * small); 
+    const { most, smooth, mirror: wet } = q.level || LEVELS[0], small = Math.min(1, Math.sqrt((most * 1.01) / (q.w * q.h))), W = Math.round(q.w * small), H = Math.round(q.h * small); 
     const { sky, A, B } = q, base = Math.floor(q.pos / 163.2) * 163.2, fog = sky.low.map((v, i) => v + sky.glow[i] * 0.30), lens = [(2 * q.F) / q.w, (2 * q.F) / q.h, 1 - (2 * q.horizon) / q.h, 0], eye = [q.cam, q.eye, q.bend[0], q.bend[1]];
     const use = (p, set = {}) => { gl.useProgram(p.p); gl.uniform4fv(p.at('lens'), lens); gl.uniform4fv(p.at('eye'), eye); gl.uniform3fv(p.at('fog'), fog); gl.uniform1f(p.at('mirror'), 1); for (const k in set) { const v = set[k], l = p.at(k); if (l == null) continue; if (typeof v === 'number') gl.uniform1f(l, v); else if (v.length === 2) gl.uniform2fv(l, v); else if (v.length === 3) gl.uniform3fv(l, v); else gl.uniform4fv(l, v); } };
     const load = (s, bag) => { if (bag.n) { gl.bindBuffer(gl.ARRAY_BUFFER, s.b); gl.bufferData(gl.ARRAY_BUFFER, bag.data.subarray(0, bag.n * bag.wide), gl.STREAM_DRAW); } }; load(boxes, q.boxes); load(lines, q.lines); load(cards, q.cards); load(lights, q.lights);
-    glow.begin(W, H, (q.detail ?? 1) >= 0.6); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.depthMask(true); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    use(P.sky, { size: [W, H], top: sky.top, low: sky.low, glow: sky.glow, mid: [W / 2, H - (q.horizon - q.bend[1] * 90 * q.F * 0.8) * small, q.F * small, -q.bend[0] * 90 * 0.75], stars: sky.stars, sun: sky.sun, planet: sky.planet, ring: sky.ring, cloud: sky.cloud, moon: sky.moon, fuji: sky.fuji, aurora: sky.aurora, rays: sky.rays, disc: sky.disc, wisps: sky.wisps, mesa: sky.mesa, woods: sky.woods, giant: sky.giant, time: q.time % 1000, beat: q.kick }); gl.bindVertexArray(full.v); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    glow.begin(W, H, smooth); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.depthMask(true); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    use(P.sky, { size: [W, H], top: sky.top, low: sky.low, glow: sky.glow, mid: [W / 2, H - (q.horizon - q.bend[1] * 90 * q.F * 0.8) * small, q.F * small, -q.bend[0] * 90 * 0.75], stars: sky.stars, sun: sky.sun, planet: sky.planet, ring: sky.ring, cloud: sky.cloud, moon: sky.moon, fuji: sky.fuji, aurora: sky.aurora, rays: sky.rays, disc: sky.disc, wisps: sky.wisps, mesa: sky.mesa, woods: sky.woods, giant: sky.giant, dream: sky.dream, swirl: swirlAt(q.pos), time: q.time % 1000, beat: q.kick }); gl.bindVertexArray(full.v); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.activeTexture(gl.TEXTURE0);
     if (make) { const c = make(pace.ms * 1.6); if (c) { gl.deleteTexture(pics); pics = texture(c); make = null; } }
     const add = () => { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); }, solid = () => { gl.disable(gl.BLEND); gl.depthMask(true); };
@@ -245,7 +254,7 @@ export function makeDriveGL() {
       if (q.lines.n) { use(P.line, { mirror, size: [W, H] }); gl.bindVertexArray(lines.v); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, q.lines.n); } if (q.lights.n) { use(P.card, { mirror }); gl.bindVertexArray(lights.v); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, q.lights.n); }
     };
     const drive = (mirror) => { solid(); const c = q.car; if (c.dim < 1) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); } use(P.car, { mirror, car: [c.x, c.y, c.z, 0.42], pose: [c.yaw, c.roll, c.dim, 0], low: sky.low, top: sky.top, glow: sky.glow, rail: A.rail, lane: A.lane, beat: q.kick }); gl.bindTexture(gl.TEXTURE_2D, name); gl.uniform1i(P.car.at('plate'), 0); gl.bindVertexArray(car.v); gl.drawArrays(gl.TRIANGLES, 0, car.n); };
-    things(-1); drive(-1); gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT);
+    if (wet) things(-1); drive(-1); gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.SRC_ALPHA); use(P.ground, { deep: q.deep, base: q.pos - base, cut: q.cut, kick: q.kick, time: q.time % 1000, loud: q.loud, glow: sky.glow, car: [q.car.x, q.car.z] });
     for (const k of ['lane', 'rail', 'grid']) gl.uniform3fv(P.ground.at(k), [...A[k], ...B[k]]); gl.uniform1iv(P.ground.at('kind'), [A.id, B.id]); gl.bindVertexArray(ground.v); gl.drawArrays(gl.TRIANGLE_STRIP, 0, ground.n);
     things(1); drive(1);
