@@ -2,6 +2,17 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.74.0', date: '2026-12-30', title: 'Neon cities, wastelands, and past all the planets',
+    items: [
+      'Seven new worlds in Drive (Hero): Neo Tokyo in the rain, a road high above a city, two synthwave roads (palms of light, pyramids of wire), a wasteland of ruins, iron works, and a glass road through space.',
+      'The space road starts at the Sun and passes all eight planets in their order, with moons, the rings of Saturn and the asteroids after Mars.',
+      'Five new rides in the Night tunnel (Disco, Bars, Ride): Neo Tokyo, Synthwave, Wasteland, Iron works and Planets.',
+      'No more jump when one scene hands over to the next, and a new song no longer starts the journey again: you drive on where you are.',
+      'The order is by chance now, but scenes that go together mostly come together: ice near the city, synthwave near space.',
+      'Scenes change from time to time: night, golden hour, dawn, rain, snow, northern lights, or neon in other colours.',
+    ],
+  },
+  {
     v: '3.73.0', date: '2026-12-30', title: 'Wonders of the world, and the deep sea',
     items: [
       'Ten new worlds in Drive (Hero): Petra by the light of lamps, Machu Picchu, the Taj Mahal, a ride on top of the Great Wall, Rome, Chichén Itzá, Easter Island, Paris, Santorini and a volcano that spits on the beat.',

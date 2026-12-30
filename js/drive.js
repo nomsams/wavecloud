@@ -3,7 +3,7 @@
 // the autopilot takes it back. Everything comes from the same notes as the guitar game (extractNotes in js/hero.js), so the slabs land on the beat. makeDrive and DriveGame are plain numbers (tools/test-drive.mjs); drawDrive shows it:
 // js/driveworld.js says what stands along the road, js/drivegl.js draws it, js/driveflat.js is the simple picture for devices without WebGL2.
 
-import { newStage, roadOf, buildDrive, nextWorld, LABEL } from './driveworld.js';
+import { newStage, roadOf, carryOn, buildDrive, nextWorld, LABEL } from './driveworld.js';
 import { makeDriveGL } from './drivegl.js';
 import { paceOf, phone } from './pace.js';
 import { drawFlat } from './driveflat.js';
@@ -126,18 +126,26 @@ export class DriveGame {
 
 const pictures = new WeakMap(); let chip = null;          // what is on the road of a game; the graphics chip's part, made at the first picture (undefined: this device cannot)
 
-/** Draws the road, the world around it and the car. @param fit the canvas sizer of waveform.js  @param grid {o, P, M} or null  @param game a DriveGame (on)  @param road a road of its own (the test page)  @param drops where the song drops, in seconds (js/mixinfo.js) */
-export function drawDrive(canvas, song, time, duration, { fit, grid = null, light = false, game, now = performance.now(), road = null, drops = null } = {}) {
+const EMPTY = { rows: [], orbs: [] }, QUIET = { none: true, per: 40, lanes: [[], [], [], [], []], env: [0, 1, 2, 3, 4].map(() => new Float32Array(1)) };      // no music: what the car drives through until the next song has been read
+
+/** Draws the road, the world around it and the car. Another song, or a jump in this one, does not stop the drive: the car goes on where it is. @param song null while the next one is being read (nothing is drawn, and it answers false, when there was no drive yet)  @param moving whether the music plays  @param fit the canvas sizer of waveform.js  @param grid {o, P, M} or null  @param game a DriveGame (on)  @param road a road of its own (the test page)  @param drops where the song drops, in seconds (js/mixinfo.js) */
+export function drawDrive(canvas, song, time, duration, { fit, grid = null, light = false, game, now = performance.now(), road = null, drops = null, moving = true } = {}) {
   if (chip === null || chip?.gl.isContextLost()) chip = makeDriveGL() || undefined;
-  if (!chip) { drawFlat(canvas, song, time, duration, { fit, grid, light, game, now }); return; }
+  let st = pictures.get(game); if (!song && (!st || !chip)) return false;
+  if (!chip) { drawFlat(canvas, song, time, duration, { fit, grid, light, game, now }); return true; }
   const pace = paceOf('drive'); if (!road) pace.frame(now);      // a device that cannot keep up gets a coarser picture (js/pace.js)
-  const f = phone ? fit(canvas, 1.5, pace.now.most) : fit(canvas); if (!f) return;
-  const { w, h, dpr } = f, g = canvas.getContext('2d'); let st = pictures.get(game);
-  if (!st || st.song !== song) pictures.set(game, st = { ...newStage(), song, road: road || roadOf(song, grid, drops) });
+  const f = phone ? fit(canvas, 1.5, pace.now.most) : fit(canvas); if (!f) return true;
+  const { w, h, dpr } = f, g = canvas.getContext('2d');
+  if (!song) { st.idle ??= { at: st.last, now }; if (moving) st.idle.at += clamp((now - st.idle.now) / 1000, 0, 0.1); st.idle.now = now; time = st.idle.at; grid = null; }
+  else if (!st || (road && st.road !== road)) pictures.set(game, st = { ...newStage(), song, road: road || roadOf(song, grid, drops) });
+  else if (!road && (st.song !== song || (st.last != null && Math.abs(time - st.last) > 0.5 && Math.abs(time - st.last - (now - st.shown) / 1000) > 0.5))) { const was = { parts: st.road.parts, pos: st.pos }; if (st.song !== song) { st.road = roadOf(song, grid, drops, { seen: st.road.seen }); st.song = song; st.show = 0; } carryOn(st.road, time, was); st.last = time - 1 / 60; }
+  if (song) st.idle = null; st.shown = now;      // (a long gap between two pictures is no jump in the song)
   if (game.wish) { game.wish = false; game.ahead = { name: LABEL[nextWorld(st.road, time)], until: now + 3500 }; }
-  const scene = buildDrive(st, { song, road: st.road, plan: game.planFor(song), game, time, now, grid, w, h }); scene.level = pace.now; game.cam = st.cam;
+  const scene = buildDrive(st, { song: song || QUIET, road: st.road, plan: song ? game.planFor(song) : EMPTY, game, time, now, grid, w, h }); scene.level = pace.now; game.cam = st.cam;
   const pic = chip.draw(scene); g.imageSmoothingQuality = pic.width === w ? 'low' : 'high'; g.drawImage(pic, 0, 0, w, h);
   const laneW = (2 * Math.min(w * 0.36, h * 0.6)) / N, pop = game.pop, age = pop ? (now - pop.at) / 1000 : 9; g.textAlign = 'center'; g.textBaseline = 'middle';
   if (pop && pop.kind === 'crash' && age < 0.7) { g.font = `800 ${Math.round(Math.max(12 * dpr, laneW * 0.17))}px system-ui, sans-serif`; g.fillStyle = `rgba(255,120,110,${1 - age / 0.7})`; g.fillText(pop.text, w / 2 + (pop.lane - 1 - st.cam) * laneW, h * 0.86 - laneW * (0.72 + 0.4 * age)); }
+  const sight = scene.sight; if (sight) { const px = Math.round(Math.max(12 * dpr, Math.min(laneW * 0.13, 19 * dpr))); g.font = `600 ${px}px system-ui, sans-serif`; g.fillStyle = `rgba(205,228,255,${(0.85 * sight.a).toFixed(3)})`; g.fillText(sight.name, w / 2, h * 0.17); }      // which planet that is
   const since = (now - game.startedAt) / 1000; if (since < 5) { g.font = `600 ${Math.round(Math.max(11 * dpr, Math.min(laneW * 0.11, 16 * dpr)))}px system-ui, sans-serif`; g.fillStyle = `rgba(255,255,255,${0.8 * clamp(5 - since)})`; g.fillText('Autopilot  ·  touch the road to take the wheel', w / 2, h * 0.24); }
+  return true;
 }

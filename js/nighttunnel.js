@@ -2,11 +2,14 @@
 // and sometimes rolls over, one move every eight beats, and you always look along it, a little into the bend. Two rings of light a beat, so each reaches you as it is heard. The
 // tunnel is as wide as the music asks (feelMelody): long, held notes open it, quick busy ones draw it tight and give it corners, and it swells on every beat. Particles hang in the
 // air of the whole tunnel and are passed at the speed of the walls: snow when it is calm, rain when it gets busy, long warp lines at the drop (eng.drop, 0..1).
-// It is not only Tokyo: every 64 beats another ride begins (rideAt): cherry trees in flower, the sea by Atlantis, a gorge under the northern lights, space, a fractal; or the one the listener picked.
+// It is not only Tokyo: every 64 beats another ride begins (rideAt): cherry trees in flower, the sea by Atlantis, a gorge under the northern lights, a street of neon signs, ruins, a glass tube past the planets; or always the one the listener picked.
+// Which ride comes next is a matter of chance, but it mostly goes with the last (js/scenes.js), and each may come in other colours (lookFor). Another song does not begin the journey again: you go on where you are (follow), and its first new ride comes into sight soon.
 // The picture is made by the graphics chip (js/tunnelgl.js); without WebGL2 it is a plain wireframe of the same road.
 import { shadeControls, hsl } from './lightfall.js';
 import { makeTunnel } from './tunnelgl.js';
-import { PALM, CHERRY, PINE, COLUMN, RUIN, KELP, CORAL, JELLY, FISH, WHALE, TORII, ARCH, LANTERN, CRYSTAL, BALLOON, CHIMNEY, HOUSES, CACTUS, GIANT, LEAVES, PARROT, GLOWPLANT, ISLAND, WILLOW, BIRCH, CABIN, BERG, BEAR, IGLOO, SKYLANTERN, PYRAMID, CAMEL, ACACIA, ELEPHANT, GIRAFFE, PAGODA, REINDEER, ROCKARCH, TREASURY, MACHU, STONEHOUSE, LLAMA, TAJ, CYPRESS, WATCHTOWER, MAPLE, COLOSSEUM, UMBRELLA, STEPS, MOAI, EIFFEL, SANTORINI, VOLCANO, OCTOPUS, ANGLER, HUMPBACK, MANTA, SHARK, VIPER, WRECK, MEDUSA, LIGHT } from './drivepics.js';
+import { PALM, CHERRY, PINE, COLUMN, RUIN, KELP, CORAL, JELLY, FISH, WHALE, TORII, ARCH, LANTERN, CRYSTAL, BALLOON, CHIMNEY, HOUSES, CACTUS, GIANT, LEAVES, PARROT, GLOWPLANT, ISLAND, WILLOW, BIRCH, CABIN, BERG, BEAR, IGLOO, SKYLANTERN, PYRAMID, CAMEL, ACACIA, ELEPHANT, GIRAFFE, PAGODA, REINDEER, ROCKARCH, TREASURY, MACHU, STONEHOUSE, LLAMA, TAJ, CYPRESS, WATCHTOWER, MAPLE, COLOSSEUM, UMBRELLA, STEPS, MOAI, EIFFEL, SANTORINI, VOLCANO, OCTOPUS, ANGLER, HUMPBACK, MANTA, SHARK, VIPER, WRECK, MEDUSA, SIGN, TOWER, KOI, RUINED, WORKS, PYLON, NEONPALM, LIGHT } from './drivepics.js';
+import { nextScene } from './scenes.js';
+import { JOURNEY, BODY, ballOf } from './planets.js';
 
 export const RINGS = 22;                   // how far you see, in rings
 export const MOVE = 16;                    // rings a move lasts: eight beats
@@ -15,15 +18,26 @@ const PER = 2, BACK = 1.5;                 // slices of the tunnel a ring, and h
 const STEP = 1.25;                         // from ring to ring, in tunnel radii
 const RUSH = 0.55;                         // how much further apart they are at the drop: still two a beat, but the road goes by that much faster
 export const FLAKES = 340;
-export const RIDES = ['tokyo', 'sakura', 'sea', 'peak', 'warp', 'balloons', 'rio', 'canyon', 'amazon', 'floating', 'siberia', 'pole', 'lanterns', 'egypt', 'safari', 'fractal', 'petra', 'machu', 'taj', 'wall', 'rome', 'maya', 'easter', 'paris', 'santorini', 'volcano', 'abyss'], RIDE = 128;      // the rides in their order, and how many rings one lasts: 64 beats
-const orders = new Map();
-/** the order of the rides in a song: Tokyo first, the others mixed by the song's own number (0: as in RIDES) */
-const orderOf = (seed) => { let o = orders.get(seed); if (!o) { o = RIDES.map((_, i) => i); if (seed) for (let i = o.length - 1; i > 1; i--) { const j = 1 + Math.floor(hash(seed * 0.37 + i * 17) * i); [o[i], o[j]] = [o[j], o[i]]; } if (orders.size > 50) orders.clear(); orders.set(seed, o); } return o; };
-/** which ride ring s belongs to (its number in RIDES); choice: one of them for the whole song, or 'all' */
-export const rideAt = (s, choice = 'all', seed = 0) => { const own = RIDES.indexOf(choice), n = RIDES.length; return own >= 0 ? own : orderOf(seed)[((Math.floor(s / RIDE) % n) + n) % n]; };
+export const RIDES = ['tokyo', 'sakura', 'sea', 'peak', 'warp', 'balloons', 'rio', 'canyon', 'amazon', 'floating', 'siberia', 'pole', 'lanterns', 'egypt', 'safari', 'fractal', 'petra', 'machu', 'taj', 'wall', 'rome', 'maya', 'easter', 'paris', 'santorini', 'volcano', 'abyss', 'neon', 'outrun', 'wasteland', 'factory', 'planets'], RIDE = 128;      // the rides in their order, and how many rings one lasts: 64 beats
+/** which ride ring s belongs to (its number in RIDES). choice: one of them for the whole song, or 'all': as `way` has them (newWay), or without a way in the order of RIDES */
+export const rideAt = (s, choice = 'all', way = null) => { if (way) return stretch(way, s).id; const own = RIDES.indexOf(choice), n = RIDES.length; return own >= 0 ? own : ((Math.floor(s / RIDE) % n) + n) % n; };
+/** the journey: list: [{ s: where it begins, id: which ride, look: one of LOOKS or null, o: where its patterns are counted from }] */
+export const newWay = (rnd = Math.random) => ({ list: [], seen: [], rnd, choice: 'all' });
+export const stretch = (way, s) => { const l = way.list; let i = l.length - 1; while (i > 0 && l[i].s > s) i--; return l[i]; };
+const TONES = [null, null, null, { tone: [0.55, 0.62, 0.95] }, { tone: [1.12, 0.88, 0.70] }, { tone: [0.98, 0.84, 1.06] }, { tone: [0.68, 0.88, 0.96] }], TURNS = [null, null, { turn: 0.10 }, { turn: -0.10 }, { turn: 0.18 }, { turn: -0.16 }];
+const MADE = ['tokyo', 'warp', 'fractal', 'neon', 'outrun', 'planets'], WET = ['sea', 'abyss'];
+/** what a ride may look like this time: the same place in the light of another hour (tone), or with its lights in other colours (turn: how far round the circle of colours) */
+export const lookFor = (id, rnd) => { const list = MADE.includes(RIDES[id]) ? TURNS : WET.includes(RIDES[id]) ? TONES.slice(0, 3).concat(TONES[6]) : TONES; return list[Math.floor(rnd() * list.length)]; };
+/** sees to it that the journey goes on at least as far as the eye reaches. fresh: another song, or another ride was picked: the next stretch begins as soon as it can do so out of sight */
+export function goOn(way, pos, choice = 'all', fresh = false) {
+  const own = RIDES.includes(choice) ? choice : null, add = (s) => { const last = way.list[way.list.length - 1], name = own || nextScene(last ? RIDES[last.id] : null, RIDES, way.seen, way.rnd), id = RIDES.indexOf(name); way.list.push({ s, id, look: lookFor(id, way.rnd), o: s < -1e8 ? Math.floor(pos / 8) * 8 : s }); };
+  if (!way.list.length) { way.choice = choice; add(-1e9); way.next = Math.ceil((pos + RIDE * (0.5 + 0.5 * way.rnd())) / 8) * 8; } const far = pos + RINGS + 5, picked = way.choice !== choice; way.choice = choice;
+  if (fresh || picked) { way.list = way.list.filter((q) => q.s < far); way.next = Math.ceil(far / 8) * 8; const last = way.list[way.list.length - 1]; if (!picked) way.next = Math.max(way.next, last.s + 48); else if (own && RIDES[last.id] === own) way.next = Math.max(way.next, last.s + RIDE); }
+  while (way.next < far + 8) { add(way.next); way.next += RIDE; } while (way.list.length > 1 && way.list[1].s < pos - 8) way.list.shift(); return way;
+}
 /** the haze at the end of each ride */
 const HAZE = [[0.030, 0.012, 0.062], [0.150, 0.042, 0.110], [0.008, 0.080, 0.125], [0.022, 0.060, 0.105], [0.022, 0.012, 0.062], [0.360, 0.170, 0.140], [0.230, 0.080, 0.150], [0.330, 0.125, 0.075], [0.040, 0.120, 0.070], [0.022, 0.075, 0.170], [0.230, 0.205, 0.265], [0.020, 0.060, 0.150], [0.110, 0.045, 0.060], [0.100, 0.070, 0.120], [0.390, 0.140, 0.040], [0.026, 0.008, 0.070],
-  [0.150, 0.060, 0.062], [0.230, 0.300, 0.300], [0.370, 0.205, 0.285], [0.350, 0.190, 0.130], [0.200, 0.110, 0.170], [0.045, 0.110, 0.095], [0.270, 0.105, 0.200], [0.100, 0.068, 0.165], [0.400, 0.210, 0.235], [0.170, 0.034, 0.018], [0.004, 0.030, 0.058]];
+  [0.150, 0.060, 0.062], [0.230, 0.300, 0.300], [0.370, 0.205, 0.285], [0.350, 0.190, 0.130], [0.200, 0.110, 0.170], [0.045, 0.110, 0.095], [0.270, 0.105, 0.200], [0.100, 0.068, 0.165], [0.400, 0.210, 0.235], [0.170, 0.034, 0.018], [0.004, 0.030, 0.058], [0.120, 0.026, 0.175], [0.230, 0.036, 0.260], [0.420, 0.170, 0.050], [0.150, 0.070, 0.034], [0.010, 0.012, 0.044]];
 
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 export const hash = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
@@ -32,6 +46,16 @@ export const hash = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
 export function ringAt(eng, t) {
   if (eng.grid && eng.songTime != null) return ((eng.songTime - eng.grid.offset) * eng.grid.bpm * PER_BEAT) / 60;
   return (t * (eng.bpm || 120) * PER_BEAT) / 60;
+}
+
+/** where you are on the journey: as many rings on as the song has gone, whatever happens. Another song, or another place in this one, moves the song's ring numbers by any amount; the journey takes them up from where it is (whole bars are left out, so the
+ *  rings still come on the beat; the little that is over is made up for in the next seconds). rush: rings to go faster by, softly. st: what this look remembers between two pictures */
+export function follow(st, eng, t) {
+  const ring = ringAt(eng, t), rate = ((eng.grid?.bpm || eng.bpm || 120) * PER_BEAT) / 60, gap = st.ringT == null ? 0 : Math.max(0, t - st.ringT), dt = Math.min(gap, 0.25); st.ringT = t; st.fresh = false;
+  if (st.ring == null) { st.shift = st.from != null ? st.from - ring : 8 * Math.floor(256 * Math.random()) - Math.floor(ring / 8) * 8; st.owe = 0; st.oweV = 0; }
+  else if (Math.abs(ring - st.ring) > 0.6 && Math.abs(ring - st.ring - rate * gap) > 0.6) {      // (a long gap between two pictures is no jump in the song)
+    const was = st.ring + st.shift + rate * dt; st.shift = Math.ceil((was - ring - 1.5) / 8) * 8; st.owe += ring + st.shift - was; st.fresh = true; }
+  if (st.rush) { st.shift += st.rush; st.owe += st.rush; st.rush = 0; } const step = clamp(dt, 0, 0.05), w = 1.8; st.oweV += (w * w * st.owe - 2 * w * st.oweV) * step; st.owe -= st.oweV * step; st.ring = ring; return ring + st.shift - st.owe;
 }
 
 const FOUR = [[-1, 0], [0, 1], [1, 0], [0, -1]];                          // left, up, right, down
@@ -118,12 +142,12 @@ export function palette(colours, accent, pos, drop) {
 }
 
 /** what stands along the open rides (blossom, sea, mountains), the far ones first: [{ j (which slice), x, y (its middle), w, h (half its size), kind (js/drivepics.js; LIGHT + 1: a hoop of light), tint }] */
-export function things(slices, pos, choice, t = 0, kick = 0, seed = 0) {
-  const out = [], G = -0.62;
+export function things(slices, pos, choice, t = 0, kick = 0, way = null) {
+  const out = [], late = [], G = -0.62, NEON = [[1.0, 0.25, 0.72], [0.15, 0.85, 1.0], [1.0, 0.72, 0.22], [0.66, 0.36, 1.0]];
   for (let j = slices.length - 1; j >= 0; j--) {
     // what swims or flies goes outwards, the way it looks: you pass it so fast that it would seem to go tail first otherwise. come: 0 far away, 1 here
-    const s = slices[j].s, come = 1 - (s - pos) / RINGS, id = rideAt(s - 1e-6, choice, seed), n = Math.round(s * PER); if (s < pos + 0.1 || id === 0 || id === 4 || id === 15) continue;
-    const put = (kind, x, w, h, tint = [1, 1, 1], y = G + h * 0.97) => out.push({ j, x, y, w, h, kind, tint }), whole = n % PER === 0, r = Math.round(s), lamp = 0.8 + 0.35 * kick, hoop = (tint, power) => { if (whole && r % 2 === 0) put(LIGHT + 1, 0, 1.42, 1.42, tint.map((v) => v * power * lamp * (r % 8 === 0 ? 1.5 : 1)), 0.12); };
+    const s = slices[j].s, come = 1 - (s - pos) / RINGS, id = rideAt(s - 1e-6, choice, way), tone = way && stretch(way, s - 1e-6).look?.tone, n = Math.round(s * PER); if (s < pos + 0.1 || id === 0 || id === 4 || id === 15) continue;
+    const put = (kind, x, w, h, tint = [1, 1, 1], y = G + h * 0.97) => out.push({ j, x, y, w, h, kind, tint: tone && kind < LIGHT ? tint.map((v, i) => v * tone[i]) : tint }), whole = n % PER === 0, r = Math.round(s), lamp = 0.8 + 0.35 * kick, hoop = (tint, power) => { if (whole && r % 2 === 0) put(LIGHT + 1, 0, 1.42, 1.42, tint.map((v) => v * power * lamp * (r % 8 === 0 ? 1.5 : 1)), 0.12); };
     if (id === 1) {
       for (const sd of [-1, 1]) { const a = hash(n * 2 + sd), big = 1.10 + 0.40 * a, v = 0.86 + 0.18 * hash(n + sd * 5); if (hash(n * 3 + sd * 11) < 0.4) put(CHERRY + (hash(n + sd) < 0.5 ? 0 : 1), sd * (3.0 + 0.6 * a), 1.2, 1.25, [0.62, 0.50, 0.66]); if ((n + (sd > 0 ? 1 : 0)) % 2 === 0) put(CHERRY + (a < 0.5 ? 0 : 1), sd * (1.95 + 0.25 * hash(n * 7 + sd)), (n % 4 < 2 ? 1 : -1) * big, big, [1.0 * v, 0.84 * v, 0.94 * v]); if (whole && r % 2 === 0) { put(LANTERN, sd * 1.06, 0.20, 0.20); put(LIGHT, sd * 1.06, 0.42, 0.42, [1.0 * lamp, 0.48 * lamp, 0.16 * lamp], G + 0.24); } }
       if (whole && r % 8 === 0) put(TORII, 0, 1.36, 1.02);
@@ -166,11 +190,19 @@ export function things(slices, pos, choice, t = 0, kick = 0, seed = 0) {
           if (hash(n * 11 + sd) < 0.26) { const big = 0.28 + 0.38 * hash(n + 9), y = 0.55 + 1.2 * hash(n * 13 + sd) + 0.08 * Math.sin(t * 1.1 + n), x = sd * (0.95 + 1.5 * hash(n * 17 + sd)), rose = hash(n * 21 + sd) < 0.65; put(LIGHT, x, big * 1.9, big * 1.9, rose ? [0.42, 0.14, 0.28] : [0.10, 0.32, 0.45], y + big * 0.3); put(rose ? MEDUSA : JELLY, x, big * (1 + 0.10 * kick), big * (1 - 0.06 * kick), [1, 1, 1], y); }
           if (whole && r % 6 === (sd > 0 ? 1 : 4)) { const big = 0.40 + 0.18 * a, x = sd * (1.05 + 0.5 * e + 0.9 * come), y = 0.30 + 0.5 * b + 0.05 * Math.sin(t * 1.2 + r); put(ANGLER, x, sd * big, big, c(1), y); put(LIGHT, x + sd * big * 0.78, 0.30, 0.30, c(0.6 + 0.4 * Math.sin(t * 2 + r) ** 2, 0.35, 1, 0.85), y + big * 0.56); }
           if (whole && r % 8 === (sd > 0 ? 7 : 3)) put(e < 0.55 ? SHARK : VIPER, sd * (0.95 + 0.5 * a + 1.5 * come), sd * (e < 0.55 ? 0.80 : 0.48), e < 0.55 ? 0.80 : 0.48, c(0.9), 0.85 + 0.6 * b + 0.05 * Math.sin(t * 0.9 + r)); }
+        else if (id === 27) { if (b < 0.62) { const big = 0.34 + 0.30 * a, q = NEON[(n + (sd > 0 ? 1 : 0)) % 4], v = 0.75 + 0.45 * kick * hash(n + sd); put(SIGN + (e < 0.62 ? 0 : 1), sd * (1.24 + 0.34 * e), big, big, q.map((x) => (0.5 + 0.5 * x) * v * 1.2), G + big * 0.7 + 1.0 * hash(n * 7 + sd)); put(LIGHT, sd * (1.24 + 0.34 * e), big * 1.7, big * 1.7, q.map((x) => x * 0.22), G + big * 0.7 + 1.0 * hash(n * 7 + sd)); } if (e < 0.35) put(SIGN + (n & 1), sd * (2.2 + a), 0.7, 0.7, c(0.75), 0.5 + a); if (post) put(LIGHT, sd * 1.03, 0.26, 0.26, NEON[(r >> 1) & 3].map((x) => x * 0.8), G + 0.24); if (whole && r % 32 === (sd > 0 ? 12 : 28)) put(TOWER, sd * 2.6, 1.3, 1.75, c(0.95));
+          if (hash(n * 13 + sd) < 0.5) { const u = (((t * 0.30 * (1 + b) + a) % 1) + 1) % 1; put(LIGHT, sd * (0.35 + 0.8 * b), 0.14, 0.07, sd > 0 ? [0.7, 0.95, 1.0] : [1.0, 0.2, 0.3], 1.25 + 0.5 * e + 0.15 * Math.sin(u * 6.28)); } }
+        else if (id === 28) { /* the palms are darker close by, so that they do not flicker past */ if (whole && (r + (sd > 0 ? 1 : 0)) % 2 === 0) { const big = 0.82 + 0.25 * a; put(NEONPALM, sd * (1.42 + 0.2 * e), flip * big, big, c((0.92 + 0.12 * kick) * (0.38 + 0.62 * clamp((s - pos - 0.8) / 4)))); } else if (whole && b < 0.5) put(NEONPALM, sd * far, flip * 1.05, 1.15, c(0.5, 1, 0.8, 1.3)); put(LIGHT, sd * 1.02, 0.09, 0.09, n % 2 ? [0.2, 0.9, 1.0] : [1.0, 0.25, 0.8], G + 0.05); }
+        else if (id === 29) { const big = 0.62 + 0.45 * a; if (whole && (r + (sd > 0 ? 1 : 0)) % 3 === 0) put(RUINED, sd * (1.30 + big * 0.62 + 0.3 * e), flip * big, big, c(1, 1.05, 0.88, 0.76)); if (whole && r % 4 === (sd > 0 ? 1 : 3)) put(RUINED, sd * 3.05, flip * 1.35, 1.45, c(0.8, 1.05, 0.76, 0.58)); if (whole && r % 8 === (sd > 0 ? 2 : 6)) put(PYLON, sd * 1.95, 1.05, 1.15, c(0.85, 1, 0.8, 0.7)); if (whole && r % 32 === (sd > 0 ? 8 : 24)) put(MOAI, sd * 2.3, -sd * 1.05, 1.25, c(1, 1.05, 0.66, 0.42)); if (b < 0.3) put(BERG, sd * (1.12 + 0.6 * e), flip * 0.16, 0.10 + 0.08 * a, c(0.35, 1, 0.55, 0.36)); if (e < 0.4) put(LIGHT, sd * (0.3 + 1.8 * a), 0.05, 0.05, [0.9, 0.5, 0.2], -0.3 + 1.4 * b + 0.05 * Math.sin(t + n)); }
+        else if (id === 30) { const big = 0.80 + 0.35 * a; if (whole && (r + (sd > 0 ? 2 : 0)) % 4 === 0) put(WORKS, sd * (1.40 + big * 0.72), flip * big, big, c(1)); if (whole && r % 4 === (sd > 0 ? 1 : 3)) put(WORKS, sd * 3.05, flip * 1.4, 1.4, c(0.66, 1, 0.85, 0.85)); if (whole && r % 8 === (sd > 0 ? 7 : 3)) { put(PYLON, sd * 1.75, 1.0, 1.1, c(0.75, 0.9, 1, 1.05)); for (let i = 0; i < 3; i++) put(LIGHT, sd * 1.32 + 0.03 * i * Math.sin(t * 6 + i), 0.34 - 0.08 * i, 0.34 - 0.08 * i, i ? [1.0 * (0.6 + 0.5 * kick), 0.32, 0.06] : [1.0, 0.66, 0.2], 0.62 + 0.2 * i); } if (post) put(LIGHT, sd * 1.03, 0.22, 0.22, r % 4 ? [0.30, 0.9, 0.25] : [0.9, 0.25, 0.1], G + 0.18); if (b < 0.3) put(LIGHT, sd * (0.25 + 1.6 * a), 0.05, 0.05, [1.0, 0.36, 0.08], -0.4 + 1.6 * e + 0.08 * Math.sin(t * 1.3 + n)); }
+        else if (id === 31) { if (whole) { const o = way ? stretch(way, s - 1e-6).o : Math.floor((s - 1e-6) / RIDE) * RIDE, at_ = r - o, q = JOURNEY.findIndex((x) => Math.round(4 + x.at * 116) === at_), see = clamp((RINGS - (r - pos)) / 5) * (q ? 1 : 0.25 + 0.75 * clamp((r - pos - 0.5) / 6)); if (q >= 0 && (q % 2 ? 1 : -1) === sd) { const p = JOURNEY[q], R = 0.26 + 1.12 * p.size, x = sd * (1.22 + R), y = 0.12 + 0.42 * R, k = 1 / ballOf(p.name); if (!q) put(LIGHT, x, R * 3.4, R * 3.4, [0.45 * see, 0.25 * see, 0.08 * see], y); p.moons.forEach(([m, size, way_, fast], i) => { const v = t * fast * 0.5 + i * 2.4 + q, far_ = Math.sin(v) > 0; (far_ ? put : (...z) => late.push(z))(BODY[m], x + Math.cos(v) * way_ * R * 0.8, Math.max(0.035, size * R), Math.max(0.035, size * R), [see, 1, 1], y + 0.3 * R + 0.12 * Math.cos(v) * way_ * R * sd); }); put(BODY[p.name], x, R * k, R * k, [see, 1, 1], y); while (late.length) put(...late.shift()); }
+            const belt = at_ / 116 - 4 / 116; if (belt > 0.49 && belt < 0.555) for (let i = 0; i < 4; i++) { const v = 0.05 + 0.15 * hash(n * 9 + i + sd) ** 2; put(BODY.phobos, sd * (1.25 + 2.0 * hash(n * 3 + i * 7 + sd)), v, v, [see, 1, 1], -0.55 + 2.2 * hash(n * 5 + i * 11 + sd)); } } }
         else { if (b < 0.30) { const big = 0.75 + 0.3 * a; put(ACACIA, sd * (1.75 + 0.4 * e), flip * big * 1.1, big, c(1)); } if (e < 0.35) put(ACACIA, sd * 2.9, 1.2, 1.05, c(0.8)); if (whole && r % 8 === (sd > 0 ? 3 : 7)) { const big = r % 16 < 8 ? 0.42 : 0.62; for (let i = 0; i < 2; i++) put(r % 16 < 8 ? ELEPHANT : GIRAFFE, sd * (1.45 + 0.62 * i), flip * big * (1 - 0.25 * i), big * (1 - 0.25 * i), c(0.9)); } }
       }
+      if (id === 27 && whole && r % 24 === 0) { const way_ = r % 48 ? 1 : -1; put(KOI, way_ * (-0.5 + 1.3 * come), way_ * 0.95, 0.95, c(0.85 + 0.3 * kick), 1.45 + 0.05 * Math.sin(t + r)); }
       if (id === 7 && whole && r % 16 === 0) put(ROCKARCH, 0, 1.75, 1.15, c(0.92, 1, 0.9, 0.9));
       if ((id === 8 || id === 21) && h(19) < 0.35) for (let i = 0; i < 2; i++) { const way = h(23) < 0.5 ? -1 : 1, x = way * (0.3 + 0.9 * h(1) + 2.2 * come + i * 0.3), flap = Math.sin(t * 9 + i * 2 + n); put(PARROT, x, way * 0.15, 0.13 * (0.72 + 0.28 * flap), c(1.05), 0.5 + 0.8 * h(29) + 0.14 * i); }
-      hoop([null, null, null, null, null, [1.0, 0.55, 0.20], [1.0, 0.75, 0.15], [1.0, 0.40, 0.15], [0.40, 1.0, 0.35], [0.45, 0.50, 1.0], [0.60, 0.70, 1.0], [0.90, 0.25, 0.35], [1.0, 0.50, 0.15], [1.0, 0.70, 0.25], [1.0, 0.50, 0.12], null, [1.0, 0.45, 0.22], [0.55, 1.0, 0.50], [1.0, 0.62, 0.72], [1.0, 0.42, 0.14], [1.0, 0.62, 0.30], [0.35, 1.0, 0.60], [0.85, 0.50, 1.0], [1.0, 0.74, 0.34], [0.40, 0.72, 1.0], [1.0, 0.28, 0.06], [0.15, 0.65, 0.85]][id], id === 6 || id === 12 ? 0.34 : 0.22);
+      hoop([null, null, null, null, null, [1.0, 0.55, 0.20], [1.0, 0.75, 0.15], [1.0, 0.40, 0.15], [0.40, 1.0, 0.35], [0.45, 0.50, 1.0], [0.60, 0.70, 1.0], [0.90, 0.25, 0.35], [1.0, 0.50, 0.15], [1.0, 0.70, 0.25], [1.0, 0.50, 0.12], null, [1.0, 0.45, 0.22], [0.55, 1.0, 0.50], [1.0, 0.62, 0.72], [1.0, 0.42, 0.14], [1.0, 0.62, 0.30], [0.35, 1.0, 0.60], [0.85, 0.50, 1.0], [1.0, 0.74, 0.34], [0.40, 0.72, 1.0], [1.0, 0.28, 0.06], [0.15, 0.65, 0.85], [1.0, 0.22, 0.70], r % 4 ? [0.15, 0.85, 1.0] : [1.0, 0.22, 0.80], [1.0, 0.48, 0.14], [1.0, 0.30, 0.12], [0.35, 0.62, 1.0]][id], id === 6 || id === 12 ? 0.34 : id === 28 || id === 31 ? 0.42 : 0.22);
       if (id === 26 && whole && r % 12 === 5) { const way = r % 24 === 5 ? 1 : -1, x = way * (-0.9 + 3.6 * come), y = 2.25 + 0.06 * Math.sin(t * 0.7 + r); put(HUMPBACK, x, way * 1.75, 1.75, c(0.85), y); put(HUMPBACK, x - way * 1.15, way * 0.72, 0.72, c(0.85), y - 0.62); }      // whales right over the road, one with its calf
       if (id === 26 && whole && r % 16 === 0) { const flap = Math.sin(t * 1.6 + r); put(MANTA, 1.2 * (h(31) - 0.5), 0.75, 0.75 * (0.8 + 0.3 * flap), c(0.9), 1.25 + 0.06 * flap); }
       if (id === 6 && whole && r % 2) for (let i = 0; i < 9; i++) { const u = i / 8, q = [[1, 0.25, 0.25], [1, 0.8, 0.2], [0.25, 1, 0.45], [0.3, 0.65, 1], [1, 0.4, 0.85]][(i + r) % 5]; put(LIGHT, -1.0 + 2 * u, 0.10, 0.10, q.map((v) => v * (0.65 + 0.4 * kick)), 0.62 - 0.22 * Math.sin(u * Math.PI)); }
@@ -184,8 +216,11 @@ const LIGHTS = [null, [[255, 130, 185], [255, 70, 50], [255, 200, 220], [255, 17
   [[255, 150, 60], [255, 215, 130], [80, 190, 255], [255, 200, 110]], [[60, 255, 140], [255, 210, 40], [80, 160, 255], [255, 90, 190]], [[255, 105, 45], [255, 190, 90], [40, 215, 235], [255, 160, 70]], [[70, 255, 110], [200, 255, 80], [40, 190, 140], [255, 120, 90]], [[70, 235, 255], [190, 95, 255], [90, 110, 255], [255, 130, 220]],
   [[130, 195, 255], [255, 150, 90], [170, 170, 255], [255, 190, 110]], [[255, 70, 85], [140, 215, 255], [110, 100, 255], [255, 200, 90]], [[255, 145, 45], [255, 205, 110], [110, 90, 255], [255, 170, 70]], [[255, 190, 65], [70, 215, 255], [170, 110, 255], [255, 150, 60]], [[255, 120, 30], [255, 200, 80], [60, 200, 210], [255, 170, 60]], null,
   [[255, 120, 60], [255, 190, 110], [70, 190, 230], [255, 170, 70]], [[110, 255, 130], [255, 195, 80], [90, 190, 200], [255, 110, 130]], [[255, 170, 190], [255, 205, 120], [110, 140, 255], [255, 180, 110]], [[255, 90, 45], [255, 185, 80], [60, 190, 215], [255, 150, 60]], [[255, 165, 85], [255, 110, 70], [90, 130, 255], [255, 185, 90]],
-  [[80, 255, 160], [255, 185, 50], [50, 190, 180], [255, 130, 80]], [[200, 130, 255], [255, 125, 85], [80, 200, 255], [255, 170, 90]], [[255, 195, 90], [110, 160, 255], [150, 110, 255], [255, 80, 110]], [[90, 185, 255], [255, 130, 180], [80, 110, 255], [255, 195, 110]], [[255, 75, 20], [255, 170, 50], [200, 40, 60], [255, 200, 90]], [[40, 225, 235], [255, 70, 130], [60, 90, 255], [150, 255, 210]]];
-export const lightsOf = (ride, colours, accent, pos, drop) => (!LIGHTS[ride] || (colours === 'mixed' && ride === 4) ? palette(colours, accent, pos, drop) : colours === 'theme' ? [accent, ...LIGHTS[ride].slice(1)] : LIGHTS[ride]);
+  [[80, 255, 160], [255, 185, 50], [50, 190, 180], [255, 130, 80]], [[200, 130, 255], [255, 125, 85], [80, 200, 255], [255, 170, 90]], [[255, 195, 90], [110, 160, 255], [150, 110, 255], [255, 80, 110]], [[90, 185, 255], [255, 130, 180], [80, 110, 255], [255, 195, 110]], [[255, 75, 20], [255, 170, 50], [200, 40, 60], [255, 200, 90]], [[40, 225, 235], [255, 70, 130], [60, 90, 255], [150, 255, 210]],
+  [[255, 45, 160], [30, 225, 255], [150, 80, 255], [255, 185, 60]], [[30, 225, 255], [255, 50, 200], [140, 70, 255], [255, 200, 70]], [[255, 125, 40], [255, 195, 95], [40, 200, 235], [255, 160, 60]], [[255, 80, 35], [120, 255, 105], [255, 170, 60], [235, 220, 70]], [[90, 165, 255], [190, 220, 255], [110, 90, 255], [255, 170, 80]]];
+/** colours with their hue turned (1: all the way round) */
+const turnedBy = (list, by) => { const a = by * 2 * Math.PI, u = Math.cos(a), v = Math.sin(a) / Math.sqrt(3), k = (1 - u) / 3, m = [u + k, k - v, k + v]; return list.map((c) => [0, 1, 2].map((i) => clamp(c[0] * m[(3 - i) % 3] + c[1] * m[(4 - i) % 3] + c[2] * m[(5 - i) % 3], 0, 255))); };
+export const lightsOf = (ride, colours, accent, pos, drop, look = null) => (look?.turn && colours === 'synth' ? turnedBy(lightsOf(ride, colours, accent, pos, drop), look.turn) : !LIGHTS[ride] || (colours === 'mixed' && ride === 4) ? palette(colours, accent, pos, drop) : colours === 'theme' ? [accent, ...LIGHTS[ride].slice(1)] : LIGHTS[ride]);
 
 /** the lens: how many pixels something as big as the tunnel's radius takes one radius away */
 export const lens = (w, h) => 0.42 * Math.min(w, h) + 0.22 * Math.max(w, h);
@@ -199,18 +234,20 @@ export function viewOf(slices, pos) {
   return [r, u, f];
 }
 
-const states = new WeakMap();
+const states = new WeakMap(), DAY = [1, 1, 1];
 
-/** draws it all on a clear canvas of w x h device pixels; see drawLightFall for the arguments. Gives back what it drew (for tools/tunnel-lab.html) */
-export function drawNightTunnel(g, eng, { w, h, dpr, t, accent, colours = 'synth', shade = null, ride = 'all', level = undefined }) {
+/** draws it all on a clear canvas of w x h device pixels; see drawLightFall for the arguments; journey: { way, pos } to begin with one of its own (the test page). Gives back what it drew (for tools/tunnel-lab.html) */
+export function drawNightTunnel(g, eng, { w, h, dpr, t, accent, colours = 'synth', shade = null, ride = 'all', level = undefined, journey = null }) {
   let st = states.get(eng);
-  if (!st) states.set(eng, st = { gl: null, last: t, melody: newMelody(), width: 1 });
-  const gap = t - st.last, dt = clamp(gap, 0, 0.1), drop = eng.drop || 0, kick = eng.kickSharp || 0, pos = ringAt(eng, t); st.last = t;
-  feelMelody(st.melody, eng, dt);
+  if (!st) states.set(eng, st = { gl: null, last: t, melody: newMelody(), width: 1, way: journey?.way || newWay(), from: journey?.pos });
+  const gap = t - st.last, dt = clamp(gap, 0, 0.1), drop = eng.drop || 0, kick = eng.kickSharp || 0; st.last = t;
+  if (st.way.list.length && st.way.choice !== ride) st.rush = 16;                          // another ride was picked: hurry there
+  const pos = follow(st, eng, t); goOn(st.way, pos, ride, st.fresh); feelMelody(st.melody, eng, dt);
   st.width += (widthFor(st.melody) * (1 + 0.08 * drop) - st.width) * (1 - Math.exp(-dt * 3));
-  const slices = walk(pos, drop), view = viewOf(slices, pos), seed = eng.grid ? Math.round(eng.grid.bpm * 10) + Math.round((eng.grid.offset || 0) * 1000) : 0, now = rideAt(pos, ride, seed), then = rideAt(pos + RINGS + 4, ride, seed), cut = now === then ? 1e6 : (Math.floor(pos / RIDE) + 1) * RIDE, pal = lightsOf(now, colours, accent, pos, drop), nextPal = lightsOf(then, colours, accent, pos, drop), near = clamp(1 - (cut - pos) / 16), busy = clamp(0.35 + 0.65 * st.melody.busy) * st.melody.there;
-  const long = (0.05 + 0.45 * busy) * ([1, 0.35, 0.2, 0.7, 1.6][now] ?? 0.25) + ([1.3, 0.6, 0.5, 0.8, 1.9][now] ?? 0.55) * drop * drop, snow = flakes(slices, pos, t, st.width, long, Math.round(240 - 60 * drop));
-  const scene = { w, h, dpr, t, pos, drop, kick, flash: eng.melodyFlash || 0, busy, width: st.width, slices, radius: slices.map((q) => st.width * swell(q.s, pos, kick)), view, pal, nextPal, ride: [now, then], cut, things: ![0, 4, 15].includes(now) || ![0, 4, 15].includes(then) ? things(slices, pos, ride, t, kick, seed) : [], fog: HAZE[now].map((v, i) => v + (HAZE[then][i] - v) * near * near), snow, long, bands: eng.bands, lens: lens(w, h), level, middle: shade == null ? 0.47 : 0.42 };
+  const slices = walk(pos, drop), view = viewOf(slices, pos), one = stretch(st.way, pos), two = stretch(st.way, pos + RINGS + 4), now = one.id, then = two.id, cut = one === two ? 1e6 : two.s, pal = lightsOf(now, colours, accent, pos, drop, one.look), nextPal = lightsOf(then, colours, accent, pos, drop, two.look), near = clamp(1 - (cut - pos) / 16), busy = clamp(0.35 + 0.65 * st.melody.busy) * st.melody.there;
+  const turning = near * near * (3 - 2 * near), both = (f) => f(now) + (f(then) - f(now)) * turning;      // near the next ride everything that fills the air changes little by little, so that nothing is left to change at its first ring
+  const long = (0.05 + 0.45 * busy) * both((id) => [1, 0.35, 0.2, 0.7, 1.6][id] ?? (id === 31 ? 1.2 : 0.25)) + both((id) => [1.3, 0.6, 0.5, 0.8, 1.9][id] ?? (id === 31 ? 1.6 : 0.55)) * drop * drop, snow = flakes(slices, pos, t, st.width, long, Math.round(240 - 60 * drop));
+  const scene = { w, h, dpr, t, pos, drop, kick, flash: eng.melodyFlash || 0, busy, width: st.width, slices, radius: slices.map((q) => st.width * swell(q.s, pos, kick)), view, pal, nextPal, ride: [now, then], from: [one.o, two.o], tone: [one.look?.tone || DAY, two.look?.tone || DAY], white: both((id) => (id === 1 ? 0.25 : id === 2 ? 0.55 : 0.72)), airPal: pal.map((c, k) => c.map((v, q) => v + (nextPal[k][q] - v) * turning)), cut, things: ![0, 4, 15].includes(now) || ![0, 4, 15].includes(then) ? things(slices, pos, ride, t, kick, st.way) : [], fog: [0, 1, 2].map((i) => both((id) => HAZE[id][i]) * (1 + ((one.look?.tone?.[i] ?? 1) - 1) * (1 - turning) + ((two.look?.tone?.[i] ?? 1) - 1) * turning)), snow, long, bands: eng.bands, lens: lens(w, h), level, middle: shade == null ? 0.47 : 0.42 };
   if (st.gl && st.gl.gl.isContextLost()) st.gl = null;
   if (st.gl === null) st.gl = typeof document === 'undefined' ? undefined : makeTunnel(hash) || undefined;
   g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';

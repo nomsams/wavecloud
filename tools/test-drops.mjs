@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { inDrop, easeDrop } from '../js/drops.js';
 import { profileFor, makeTrails, stepTrails, SAMPLES } from '../js/lightfall.js';
-import { ringAt, walk, bend, move, viewOf, flakes, feelMelody, newMelody, widthFor, swell, MOVE, RINGS, rideAt, things, lightsOf, RIDES, RIDE } from '../js/nighttunnel.js';
+import { ringAt, walk, bend, move, viewOf, flakes, feelMelody, newMelody, widthFor, swell, MOVE, RINGS, rideAt, things, lightsOf, newWay, goOn, stretch, follow, lookFor, RIDES, RIDE } from '../js/nighttunnel.js';
+import { kinship, kindOf } from '../js/scenes.js'; import { BODY, JOURNEY } from '../js/planets.js';
 
 let ran = 0;
 const test = async (name, fn) => { await fn(); ran++; console.log('ok  ', name); };
@@ -99,7 +100,7 @@ await test('the particles are all through the tunnel, not in one point, and pass
 });
 await test('the rides: each has its 64 beats, all come round, also before the song begins; or the one picked, all the time', () => {
   assert.equal(RIDE, 128); assert.deepEqual([0, 1, 2, 3, 4, RIDES.length].map((k) => RIDES[rideAt(k * RIDE + 5)]), ['tokyo', 'sakura', 'sea', 'peak', 'warp', 'tokyo']); assert.equal(RIDES[rideAt(-5)], RIDES.at(-1));
-  for (const seed of [1, 1280, 1743, 99999]) { const o = RIDES.map((_, k) => rideAt(k * RIDE + 5, 'all', seed)); assert.equal(o[0], 0, 'Tokyo first'); assert.equal(new Set(o).size, RIDES.length, 'each once'); assert.deepEqual(o, RIDES.map((_, k) => rideAt(k * RIDE + 90, 'all', seed))); } assert.notDeepEqual(RIDES.map((_, k) => rideAt(k * RIDE, 'all', 1280)), RIDES.map((_, k) => rideAt(k * RIDE, 'all', 1743)), 'another song, another order'); assert.equal(rideAt(RIDE - 1e-6), 0); assert.equal(rideAt(RIDE), 1);
+  assert.equal(rideAt(RIDE - 1e-6), 0); assert.equal(rideAt(RIDE), 1); for (const r of RIDES) assert.ok(kindOf(r), r + ' has a kind');
   for (const r of RIDES) for (const p of [-300, 0, 127, 128, 5000]) assert.equal(RIDES[rideAt(p, r)], r); assert.equal(rideAt(130, 'nonsense'), 1);
   for (let i = 0; i < RIDES.length; i++) for (const c of ['synth', 'mixed', 'theme']) { const l = lightsOf(i, c, [255, 85, 0], 40, 0.5); assert.ok(l.length >= 4 && l.slice(0, 4).every((q) => q.length === 3 && q.every((v) => v >= 0 && v <= 255)), RIDES[i] + c); }
 });
@@ -107,9 +108,9 @@ await test('the rides: each has its 64 beats, all come round, also before the so
 await test('what stands along an open ride: only there, the far things first, beside the road and never on it, at the same place in the next picture', () => {
   for (const r of RIDES) for (const p of [40.2, 77.9, 300.5]) {
     const q = walk(p), list = things(q, p, r, 3, 1); if (r === 'tokyo' || r === 'warp' || r === 'fractal') { assert.equal(list.length, 0); continue; }
-    assert.ok(list.length > 40 && list.length < 800, r + ' ' + list.length); for (let i = 1; i < list.length; i++) assert.ok(list[i].j <= list[i - 1].j);
-    for (const o of list) { assert.ok([o.x, o.y, o.w, o.h, ...o.tint].every(Number.isFinite)); if (o.y - o.h < -0.3 && ![16, 17, 47].includes(o.kind) && o.kind < 72) assert.ok(Math.abs(o.x) > 0.9, r + ': on the road ' + o.kind); }
-    const still = (o) => o.kind < 72 && ![10, 11, 14, 20, 21, 22, 30, 32, 39, 64, 65, 66, 67, 68, 69, 71].includes(o.kind), key = (l, w) => new Set(l.filter(still).map((o) => (w[o.j].s).toFixed(1) + ':' + o.kind + ':' + o.x.toFixed(3))), a = key(list, q), w2 = walk(p + 0.05), b = key(things(w2, p + 0.05, r, 3.02, 0), w2); let same = 0; for (const k of a) if (b.has(k)) same++; assert.ok(a.size > 3 && same > a.size * 0.8, r + ': they stay where they are');
+    assert.ok(list.length > (r === 'planets' ? 4 : 40) && list.length < 800, r + ' ' + list.length); for (let i = 1; i < list.length; i++) assert.ok(list[i].j <= list[i - 1].j);
+    for (const o of list) { assert.ok([o.x, o.y, o.w, o.h, ...o.tint].every(Number.isFinite)); if (o.y - o.h < -0.3 && ![16, 17, 47].includes(o.kind) && o.kind < 80) assert.ok(Math.abs(o.x) > 0.9, r + ': on the road ' + o.kind); }
+    const still = (o) => o.kind < 80 && ![75, 10, 11, 14, 20, 21, 22, 30, 32, 39, 64, 65, 66, 67, 68, 69, 71].includes(o.kind), key = (l, w) => new Set(l.filter(still).map((o) => (w[o.j].s).toFixed(1) + ':' + o.kind + ':' + o.x.toFixed(3))), a = key(list, q), w2 = walk(p + 0.05), b = key(things(w2, p + 0.05, r, 3.02, 0), w2); let same = 0; for (const k of a) if (b.has(k)) same++; if (r !== 'planets') assert.ok(a.size > 3 && same > a.size * 0.8, r + ': they stay where they are');
   }
   const q = walk(120), mix = things(q, 120, 'all'); assert.ok(mix.length > 0 && mix.every((o) => q[o.j].s >= 128), 'the trees begin where the ride begins');
 });
@@ -118,5 +119,18 @@ await test('what swims looks the way it goes: on the screen it moves to the side
   for (const r of ['sea', 'abyss', 'amazon', 'maya']) for (const p of [40.2, 77.9, 300.5, 411.1]) { const at = (q0, t) => { const q = walk(q0); return new Map(things(q, q0, r, t, 0).filter((o) => SWIM.includes(o.kind)).map((o, i, all) => { const s = q[o.j].s; return [s.toFixed(1) + ':' + o.kind + ':' + Math.sign(o.w) + ':' + all.slice(0, i).filter((x) => x.j === o.j && x.kind === o.kind).length, { side: o.x / (s - q0), w: o.w, ahead: s - q0 }]; })); };
     const a = at(p, 3), b = at(p + 0.1, 3.02); for (const [k, o] of a) { const n = b.get(k); if (!n || n.ahead < 0.5) continue; seen++; assert.ok((n.side - o.side) * o.w > 0, r + ' ' + k + ' goes tail first'); } }
   assert.ok(seen > 60, String(seen));
+});
+await test('the journey: it begins anywhere, a new ride every 64 beats, never the same twice in a row, mostly one that goes with the last; the ride picked stays', () => {
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, first = new Set(); let close = 0, n = 0;
+  for (let k = 0; k < 60; k++) { const way = newWay(rnd), names = []; let last = null; for (let pos = 800; pos < 800 + 20 * RIDE; pos += 3.7) { goOn(way, pos); assert.ok(way.list.length < 5); const q = stretch(way, pos), far = stretch(way, pos + RINGS + 4); assert.ok(q && far && q.s <= pos && far.s >= q.s); if (q !== last) { if (last) { assert.notEqual(q.id, last.id); assert.equal(q.s % 8, 0); if (kinship(RIDES[last.id], RIDES[q.id]) >= 0.5) close++; n++; } names.push(q.id); last = q; } } first.add(names[0]); assert.ok(names.length >= 20 && new Set(names).size > 14, 'others all the time'); }
+  assert.ok(first.size > 15, 'not always the same one first'); assert.ok(close / n > 0.45, String(close / n)); const way = newWay(rnd); goOn(way, 100, 'planets'); for (let pos = 100; pos < 1000; pos += 5) { goOn(way, pos, 'planets'); assert.equal(RIDES[stretch(way, pos).id], 'planets'); } goOn(way, 1000, 'neon'); let s = 1000; while (RIDES[stretch(way, s).id] !== 'neon') s++; assert.ok(s > 1000 + RINGS && s < 1000 + RINGS + 20, 'another pick comes into sight at once: ' + (s - 1000));
+});
+await test('another song, or another place in this one: the tunnel goes on where it is, without a jump and never backwards, and its rings come on the beat again soon', () => {
+  let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let k = 0; k < 40; k++) { const st = {}, way = newWay(rnd), song = (bpm) => ({ grid: { bpm, offset: rnd() * 0.4 }, bpm }); let eng = song(90 + 80 * rnd()), t = 100 * rnd(), last = null; const go = (secs) => { for (let i = 0; i < secs * 60; i++) { t += 1 / 60; const pos = follow(st, eng, t), rate = (eng.grid.bpm * 2) / 60 / 60; if (last != null) assert.ok(pos - last > 0 && pos - last < rate * 1.05 + 0.15, `${pos - last} of ${rate}`); const before = stretch(goOn(way, pos), pos); goOn(way, pos, 'all', st.fresh); assert.equal(stretch(way, pos), before, 'the ride you are in stays'); last = pos; } };
+    go(3); { const a = last; t += 1.4; const pos = follow(st, eng, t); assert.ok(!st.fresh && Math.abs(pos - a - (1.4 * eng.grid.bpm * 2) / 60) < 0.2, 'a picture that comes late is no other place in the song'); last = pos; } eng = song(90 + 80 * rnd()); t = 60 * rnd(); st.ringT = t; go(0.02); let next = way.list.find((q) => q.s > last); assert.ok(next && next.s > last + RINGS, 'out of sight'); assert.ok(next.s < last + RINGS + 80, 'but soon'); go(6); const off = (last - ringAt(eng, t)) / 8; assert.ok(Math.abs(off - Math.round(off)) < 0.02, 'on the beat: ' + off); }
+});
+await test('the glass tube: the sun, then the eight planets in their order, each once', () => {
+  const way = { list: [{ s: 1024, id: RIDES.indexOf('planets'), look: null, o: 1024 }], next: 1152 }, met = []; for (let p = 1020; p < 1152; p += 0.5) { const q = walk(p); for (const o of things(q, p, 'all', 1, 0, way).reverse()) { const b = JOURNEY.find((x) => BODY[x.name] === o.kind); if (b && q[o.j].s - p < 3 && !met.includes(b.name)) met.push(b.name); } } assert.deepEqual(met, JOURNEY.map((q) => q.name));
 });
 console.log(`${ran} checks passed`);

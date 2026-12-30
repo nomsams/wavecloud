@@ -1,4 +1,4 @@
-// The last row of the sheet of js/drivepics.js: what lives in the deep sea. A giant octopus, an anglerfish with its lamp, a humpback whale, a manta, a shark, a viperfish, a sunken ship and a great jellyfish.
+// The ninth row of the sheet of js/drivepics.js: what lives in the deep sea. A giant octopus, an anglerfish with its lamp, a humpback whale, a manta, a shark, a viperfish, a sunken ship and a great jellyfish.
 // Each is drawn on a square of 512 x 512. Those that swim look to the RIGHT, so a card of positive width swims to the right. No image files.
 import { rnd, poly, blob, stroke, down, dot, shine } from './worldpics.js';
 

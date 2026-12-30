@@ -4,7 +4,7 @@
 // The path of that point is worked out here, in full precision; the graphics chip (js/fractalgl.js) only follows how far each dot strays from it, small numbers it is good at, so nothing turns to blocks at any depth.
 // The first steps, where the straying is still tiny, are done here for all dots at once (`skip`), so deep pictures cost no more than shallow ones.
 import { shadeControls } from './lightfall.js';
-import { hash, ringAt, palette, newMelody, feelMelody } from './nighttunnel.js';
+import { hash, follow, palette, newMelody, feelMelody } from './nighttunnel.js';
 import { makeFractal } from './fractalgl.js';
 
 export const ZOOMS = ['mandel', 'julia', 'ship', 'mirror', 'spiral', 'temple'];
@@ -70,10 +70,10 @@ function worldOf(st, w, kind, spot, { depth, turn, feel, pos, seed }) {
 /** draws it all on a canvas of w x h device pixels; see drawLightFall for the arguments, zoom: one of ZOOMS or 'all'. Gives back what it drew (for tools/fractal-lab.html) */
 export function drawFractal(g, eng, { w, h, dpr, t, accent, colours = 'synth', shade = null, zoom = 'all', level = undefined }) {
   let st = states.get(eng); if (!st) states.set(eng, st = { gl: null, last: t, melody: newMelody(), loops: new Map(), turn: 0, feel: 0, bass: 0 });
-  const dt = clamp(t - st.last, 0, 0.1), drop = eng.drop || 0, kick = eng.kickSharp || 0, pos = ringAt(eng, t); st.last = t; feelMelody(st.melody, eng, dt);
+  const dt = clamp(t - st.last, 0, 0.1), drop = eng.drop || 0, kick = eng.kickSharp || 0, pos = follow(st, eng, t); st.last = t; feelMelody(st.melody, eng, dt);
   const busy = clamp(0.35 + 0.65 * st.melody.busy) * st.melody.there; st.feel += (clamp(0.5 - 0.5 * st.melody.high) - st.feel) * (1 - Math.exp(-dt * 0.8)); st.bass += (kick - st.bass) * (1 - Math.exp(-dt * (kick > st.bass ? 30 : 7)));
   st.turn = (st.turn + dt * (0.05 + 0.16 * busy + 0.22 * drop) * (Math.floor(pos / 64) % 2 ? -1 : 1) * 1) % TAU;
-  const seed = eng.grid ? Math.round(eng.grid.bpm * 10) + Math.round((eng.grid.offset || 0) * 1000) : 0, depth = depthAt(pos), common = { depth, feel: st.feel, pos, seed };
+  const seed = (st.seed ??= 1 + Math.floor(Math.random() * 9999)), depth = depthAt(pos), common = { depth, feel: st.feel, pos, seed };
   const worlds = worldsAt(depth).map((q) => { const { kind, spot } = worldAt(q.i, zoom, seed); return worldOf(st, q, kind, spot, common); }), ahead = ZOOMS[worldAt(worlds[0].i + 1, zoom, seed).kind];
   const scene = { w, h, dpr, t, pos, depth, drop, kick: st.bass, flash: eng.melodyFlash || 0, busy, turn: st.turn, pal: palette(colours, accent, pos, drop), worlds, ahead, bands: eng.bands, level, middle: shade == null ? 0.49 : 0.40 };
   if (st.gl && st.gl.gl.isContextLost()) st.gl = null; if (st.gl === null) st.gl = typeof document === 'undefined' ? undefined : makeFractal() || undefined;
