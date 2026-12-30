@@ -2,6 +2,15 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.70.0', date: '2026-12-30', title: 'Drive in 3D, and new rides in the tunnel',
+    items: [
+      'Drive (Hero) is now in 3D: a car on a wet, shining road through eleven worlds. Calm parts of a song go through a city at night, cherry blossom, a coast with palms, Atlantis on the sea floor, a mountain pass under northern lights, hills of wire and a land of ice; loud parts through turning gates, a row of red Japanese gates, a tunnel of lamps and a glass tunnel under the sea.',
+      'Every song has its own order of worlds, and the new button World › takes you to the next one whenever you like.',
+      'The Night tunnel (Disco, Bars) is no longer only Tokyo: every 64 beats another ride begins, through cherry blossom, Atlantis, the mountains and a space warp. Or stay on one of them: Bars, Ride.',
+      'Tokyo itself glows now, with calmer air, more lit windows and a train that passes you.',
+    ],
+  },
+  {
     v: '3.69.0', date: '2026-12-30', title: 'Disco: the Night tunnel goes to Tokyo',
     items: [
       'The Night tunnel (Disco, Bars) is new from the ground up: a drive through a neon tunnel in a Tokyo of the future, with lit windows, screens that move with the music, hanging signs in Japanese and a wet road that mirrors it all. The sun at the end is gone.',

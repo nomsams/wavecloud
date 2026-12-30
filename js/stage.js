@@ -101,7 +101,7 @@ export class SheetStage {
   // ---------- the frequency bars: how they look and where they stand ----------
   buildBars() {
     const panel = this.barsPanel = document.getElementById('barsPanel');
-    const rows = [['barStyle', 'Style', BAR_STYLES], ['barPlace', 'Place', BAR_PLACES], ['barColor', 'Colours', BAR_COLOURS], ['barExtras', 'Extras', [['on', 'Sparks, pulses, glow beads'], ['off', 'Off']]], ['barRing', 'Circles', [['on', 'Kick ring, burst and droplets'], ['off', 'Off']]]];
+    const rows = [['barStyle', 'Style', BAR_STYLES], ['tunnelRide', 'Ride', [['all', 'All, one after the other'], ['tokyo', 'Tokyo'], ['sakura', 'Cherry blossom'], ['sea', 'Atlantis'], ['peak', 'Mountains'], ['warp', 'Space warp']]], ['barPlace', 'Place', BAR_PLACES], ['barColor', 'Colours', BAR_COLOURS], ['barExtras', 'Extras', [['on', 'Sparks, pulses, glow beads'], ['off', 'Off']]], ['barRing', 'Circles', [['on', 'Kick ring, burst and droplets'], ['off', 'Off']]]];
     panel.innerHTML = rows.map(([key, label, list]) => `<div class="bars-row" role="group" aria-label="${label}"><span>${label}</span>${list.map(([v, name]) => `<button data-key="${key}" data-v="${v}">${name}</button>`).join('')}</div>`).join('');
     document.getElementById('discoBars').addEventListener('click', () => { panel.hidden = !panel.hidden; if (this.dancer) this.dancer.panel.hidden = true; if (this.gifs) this.gifs.panel.hidden = true; });
     document.getElementById('discoDanceSet')?.addEventListener('click', () => { panel.hidden = true; if (this.gifs) this.gifs.panel.hidden = true; });
@@ -122,6 +122,7 @@ export class SheetStage {
     const fall = ['fall', 'tunnel'].includes(Prefs.get('barStyle'));       // a backdrop: it stays behind the party stage, and has no place or extras of its own
     this.sheetEl.classList.toggle('bars-front', !fall && (Prefs.get('barStyle') !== 'led' || Prefs.get('barPlace') !== 'middle'));
     for (const b of this.barsPanel.querySelectorAll('[data-key="barPlace"], [data-key="barExtras"], [data-key="barRing"]')) b.closest('.bars-row').hidden = fall;
+    this.barsPanel.querySelector('[data-key="tunnelRide"]').closest('.bars-row').hidden = Prefs.get('barStyle') !== 'tunnel';
   }
   /** what drawDisco needs: the choice, and which part of the screen the controls leave free */
   barLook(now) {
@@ -130,7 +131,7 @@ export class SheetStage {
       const box = this.sheetEl.getBoundingClientRect(), edge = (q, side) => this.sheetEl.querySelector(q).getBoundingClientRect()[side] - box.top;
       this.free = { at: now, full, top: full ? 0 : edge('.disco-btns', 'bottom'), bottom: full ? box.height : edge('.sheet-info', 'top') };
     }
-    return { ...this.free, style: Prefs.get('barStyle'), place: Prefs.get('barPlace'), colours: Prefs.get('barColor'), extras: Prefs.get('barExtras') !== 'off' && Prefs.get('barStyle') !== 'off', ring: Prefs.get('barRing') !== 'off' };
+    return { ...this.free, style: Prefs.get('barStyle'), ride: Prefs.get('tunnelRide'), place: Prefs.get('barPlace'), colours: Prefs.get('barColor'), extras: Prefs.get('barExtras') !== 'off' && Prefs.get('barStyle') !== 'off', ring: Prefs.get('barRing') !== 'off' };
   }
 
   get mode() { const m = Prefs.get('stage'); return m === 'spec' || m === 'hero' || m === 'disco' || m === 'dj' ? m : 'wave'; }
@@ -164,11 +165,12 @@ export class SheetStage {
   buildHeroBar() {
     const box = this.wave.parentElement;
     this.heroBar = document.createElement('div'); this.heroBar.className = 'hero-bar'; this.heroBar.hidden = true;
-    this.heroBar.innerHTML = Object.entries({ ...DIFFS, ...DRIVES }).map(([k, d]) => `<button type="button" data-g="${k}">${d.label}</button>`).join('') + '<span class="hero-score"></span><button type="button" data-g="exit" aria-label="Stop the game">✕</button>';
+    this.heroBar.innerHTML = Object.entries({ ...DIFFS, ...DRIVES }).map(([k, d]) => `<button type="button" data-g="${k}">${d.label}</button>`).join('') + '<button type="button" data-g="world" title="Drive into the next world">World ›</button><span class="hero-score"></span><button type="button" data-g="exit" aria-label="Stop the game">✕</button>';
     this.heroHint = document.createElement('div'); this.heroHint.className = 'hero-hint'; this.heroHint.hidden = true; this.heroHint.textContent = 'Tap to play';
     box.append(this.heroBar, this.heroHint);
     this.heroBar.addEventListener('click', (e) => {
       const b = e.target.closest('[data-g]'); if (!b) return;
+      if (b.dataset.g === 'world') { this.drive.travel(); return; }
       if (b.dataset.g === 'exit') this.game.stop(); else { Prefs.set('heroDiff', b.dataset.g); this.beginGame(b.dataset.g); }
       this.syncHero(); this.onChange();
     });
@@ -182,7 +184,8 @@ export class SheetStage {
   syncHero() {
     if (!this.heroBar) return;
     const hero = this.mode === 'hero', on = hero && this.game.on;
-    this.heroBar.hidden = !on; this.heroHint.hidden = !hero || on;
+    this.heroBar.hidden = !on; this.heroHint.hidden = !hero || on; this.wave.parentElement.classList.toggle('s-drive', hero && this.drive.on);
+    this.heroBar.querySelector('[data-g=world]').hidden = !this.drive.on;
     this.heroBar.querySelectorAll('[data-g]').forEach((b) => b.classList.toggle('on', b.dataset.g === this.game.diff));
   }
   /** the song's own beat grid for the notes of Hero (the kick lands on the beat) */
@@ -207,7 +210,7 @@ export class SheetStage {
     this.game.tap(song, laneAtX(e.clientX - r.left, r.width, r.height), this.clock.peek(performance.now()) + this.player.outputOffset);
   }
   /** Drive: the car goes to the lane under the finger */
-  steer(e) { const r = this.wave.getBoundingClientRect(); this.drive.steer(driveLaneAtX(e.clientX - r.left, r.width, r.height)); }
+  steer(e) { const r = this.wave.getBoundingClientRect(); this.drive.steer(driveLaneAtX(e.clientX - r.left, r.width, r.height, this.drive.cam || 0)); }
 
   setMode(m) {
     const was = this.mode;

@@ -197,7 +197,7 @@ export function drawDisco(canvas, eng, now, look = {}) {
   g.clearRect(0, 0, w, h);
   const [ar, ag, ab] = getAccent(), t = now / 1000, k = eng.kick, ks = eng.kickSharp;
   if (look.style === 'fall' || look.style === 'tunnel') {          // a picture of its own instead of bars, ring and sparkles
-    (look.style === 'fall' ? drawLightFall : drawNightTunnel)(g, eng, { w, h, dpr, t, accent: [ar, ag, ab], colours: look.colours, shade: look.full || look.bottom == null ? null : look.bottom * dpr });
+    (look.style === 'fall' ? drawLightFall : drawNightTunnel)(g, eng, { w, h, dpr, t, accent: [ar, ag, ab], colours: look.colours, ride: look.ride, shade: look.full || look.bottom == null ? null : look.bottom * dpr });
     return;
   }
   const acc = (a) => `rgba(${ar},${ag},${ab},${a})`;

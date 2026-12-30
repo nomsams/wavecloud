@@ -782,6 +782,11 @@ body.ctl-open { overflow: hidden; }
 /* the Hero view (a highway of notes): tall, no box: it is added to the cover (or the clip) behind it and fades out at the top and the edges */
 .s-wave.s-hero, .sheet-main > .s-wave.s-hero { height: clamp(230px, 40vh, 460px); margin-inline: -20px; width: calc(100% + 40px); max-width: none; }
 .s-wave.s-hero #sheetWave { mix-blend-mode: screen; filter: none; -webkit-mask-image: radial-gradient(ellipse 62% 78% at 50% 62%, #000 48%, transparent 100%); mask-image: radial-gradient(ellipse 62% 78% at 50% 62%, #000 48%, transparent 100%); }
+/* Drive: a picture of its own, not added to the cover, that melts into it at the edges; the whole screen when the controls are away */
+.s-wave.s-hero.s-drive, .sheet-main > .s-wave.s-hero.s-drive { height: clamp(250px, 50vh, 620px); }
+.s-wave.s-hero.s-drive #sheetWave { mix-blend-mode: normal; -webkit-mask-image: linear-gradient(transparent, #000 16%, #000 90%, transparent), linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent); -webkit-mask-composite: source-in; mask-image: linear-gradient(transparent, #000 16%, #000 90%, transparent), linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent); mask-composite: intersect; }
+.sheet.immersive:not(.disco) .s-wave.s-drive { top: 0; height: 100%; -webkit-mask-image: none; mask-image: none; }
+.sheet.immersive:not(.disco) .s-wave.s-drive #sheetWave { -webkit-mask-image: none; mask-image: none; }
 /* Hero: tap it to play. The bar (difficulty, score, stop) and the hint over the highway */
 .hero-bar { position: absolute; top: 4px; left: 50%; transform: translateX(-50%); z-index: 3; display: flex; flex-wrap: wrap; justify-content: center; max-width: 96%; gap: 6px; align-items: center; }
 .hero-bar button { font: 600 12px/1 system-ui, sans-serif; color: #fff; background: rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.28); border-radius: 999px; padding: 6px 12px; cursor: pointer; }
@@ -790,7 +795,7 @@ body.ctl-open { overflow: hidden; }
 .hero-hint { position: absolute; bottom: 6px; left: 0; right: 0; text-align: center; font: 600 12px/1 system-ui, sans-serif; color: rgba(255,255,255,.7); pointer-events: none; text-shadow: 0 1px 4px #000; }
 
 /* the Hero buttons only show in Hero (display:flex beat the hidden attribute) */
-.hero-bar[hidden], .hero-hint[hidden] { display: none; }
+.hero-bar[hidden], .hero-hint[hidden], .hero-bar [hidden] { display: none; }
 /* the queue sits below the bass / dancer buttons of the party stage */
 @media (max-width: 899.98px) { .sheet.disco.show-queue .sheet-queue { margin-top: 96px; } }
 .q-btns { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
