@@ -2,6 +2,14 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.68.0', date: '2026-12-30', title: 'Hero: the note fly gets a judge',
+    items: [
+      'The note fly behind the TUNE and LEAD lanes often had the right hunch but did not trust it. Now a judge looks at every hunch, together with what sounds around it and what is played in the seconds before and after, and decides whether it is a note. The second fly that checks the first one is also three times as wide.',
+      'On test clips it never heard: 72 out of 100 on full arrangements (61 before), 86 on lead, chords, bass and drums together (83.5), 93 on simple melodies (89). On full arrangements four out of five notes it writes are now right, before it was two out of three. It still misses about a third of the notes there, mostly in chords and second voices and very short ones.',
+      'A song takes a little longer to get ready than before, more so when the computer is busy with other things. Every song is listened to once more.',
+    ],
+  },
+  {
     v: '3.67.0', date: '2026-12-28', title: 'Hero: a smarter note fly, on your graphics card',
     items: [
       'The note fly behind the TUNE and LEAD lanes was trained again, on thousands of made-up arrangements that sound like whole songs: lead, second voice, chords, moving bass, drums, pumping and loud mastering. It now hears more of the sound around each note, and a second, smaller fly checks its answers and takes out most of the false notes that are only overtones.',

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import { share, pickNet, joinCurves, HERO_LO, HERO_HI } from '../js/herofly.js';
 import { makeNoteNet, noteCurves, secondCurves, decodeNotes } from '../fly/notes.js';
 import { gpuFly, odds } from '../fly/notegpu.js';
+import { makeJudge, judgeNotes, candidates, describe, NAMES, NFEAT } from '../fly/notejudge.js';
 import { packNet, readNet, toHalf, fromHalf } from '../fly/netfile.js';
 import { listen, NOTE_LO } from '../fly/notewide.js';
 import { extractNotes, LANES } from '../js/hero.js';
@@ -35,25 +36,35 @@ await test('the half-precision file: the number conversion is exact, the file is
   const vals = [0, -0, 1, -1, 0.5, 1 / 3, 0.1, 6e-8, 3e-8, 6.1e-5, 65504, 65519, 65520, 2049, -430.87499]; for (let i = 0; i < 20000; i++) vals.push((Math.random() - 0.5) * 10 ** (Math.random() * 12 - 8));
   if (typeof Float16Array !== 'undefined') for (const x of vals) { const h = new Float16Array(1); h[0] = x; assert.ok(Object.is(h[0], fromHalf(toHalf(x))), 'half of ' + x); }
   assert.ok(Number.isNaN(fromHalf(toHalf(NaN)))); assert.equal(fromHalf(toHalf(1e9)), Infinity); assert.equal(fromHalf(toHalf(-1e9)), -Infinity);
-  for (const name of ['notes-big3', 'notes-second']) {
+  for (const name of ['notes-big3']) {
   const src = json(`../fly/${name}.json`), packed = packNet(src), file = bin(`../fly/${name}.f16`);
   assert.equal(file.byteLength, packed.byteLength); assert.ok(Buffer.from(file).equals(Buffer.from(packed)), `fly/${name}.f16 is out of date: node tools/pack-fly.mjs fly/${name}.json fly/${name}.f16`);
   const back = readNet(file); assert.deepEqual(back.info, src.info); let worst = 0;
   for (const k of Object.keys(src.weights)) { const a = src.weights[k].data ?? src.weights[k]; assert.equal(back.weights[k].length, a.length); for (let i = 0; i < a.length; i++) worst = Math.max(worst, Math.abs(back.weights[k][i] - a[i])); }
   assert.ok(worst < 1e-3, 'largest change ' + worst); assert.ok(file.byteLength < 1.6e6, 'the file is ' + file.byteLength + ' bytes');
   }
+  assert.ok(bin('../fly/notes-second2.f16').byteLength < 1.6e6 && bin('../fly/notes-judge.f16').byteLength < 5e5);
   assert.throws(() => readNet(new ArrayBuffer(64)), /not a note fly file/);
 });
 
-await test('the big fly and its second look: they hear a played note and write no overtones, and shared out over workers they say the very same', () => {
-  const j = json('../fly/notes-big3.json'), k = json('../fly/notes-second.json'), net = makeNoteNet(j), two = makeNoteNet(k);
-  assert.deepEqual([j.info.A, j.info.W, j.info.F, k.info.A, k.info.W, k.info.F], [384, 384, 64, 128, 128, 64]); assert.ok(k.info.level.on > 0 && k.info.level.start > 0 && k.info.level.edge === false);
+await test('the big fly, its second look and the judge: they hear a played note and write no overtones, and shared out over workers they say the very same', () => {
+  const j = json('../fly/notes-big3.json'), k = readNet(bin('../fly/notes-second2.f16')), judge = makeJudge(readNet(bin('../fly/notes-judge.f16'))), net = makeNoteNet(j), two = makeNoteNet(k);
+  assert.deepEqual([j.info.A, j.info.W, j.info.F, k.info.A, k.info.W, k.info.F], [384, 384, 64, 384, 384, 64]); assert.ok(judge.cut > 0.2 && judge.cut < 0.9 && judge.sounding > 0.3);
   const pcm = new Float32Array(44100 * 2); for (let i = 22050; i < pcm.length; i++) for (const [h, g] of [[1, 0.3], [2, 0.2], [3, 0.1]]) pcm[i] += g * Math.sin((2 * Math.PI * 440 * h * i) / 44100);
-  const ear = listen(pcm), a4 = 69 - NOTE_LO, from = a4 - 2, to = a4 + 21, said = noteCurves(net, ear, from, to), last = secondCurves(two, ear, said, from, to), got = decodeNotes(last, k.info.level);
+  const ear = listen(pcm), a4 = 69 - NOTE_LO, from = a4 - 2, to = a4 + 21, said = noteCurves(net, ear, from, to), last = secondCurves(two, ear, said, from, to), got = judgeNotes(judge, last, ear);
   assert.ok(got.some((x) => x.midi === 69 && x.on > 0.4 && x.on < 0.6 && x.p > 0.8), JSON.stringify(got)); assert.ok(got.every((x) => x.midi === 69), 'only A4 is a note: ' + JSON.stringify(got));
   const cut = [[from, a4 + 4], [a4 + 4, a4 + 11], [a4 + 11, to]], joined = joinCurves(cut.map(([x, y]) => ({ ...noteCurves(net, ear, x, y), from: x, to: y })));
   assert.equal(joined.noteLo, said.noteLo); assert.deepEqual(joined.on, said.on); assert.deepEqual(joined.start, said.start);
-  const again = cut.flatMap(([x, y]) => decodeNotes(secondCurves(two, ear, joined, x, y), k.info.level)).sort((x, y) => x.on - y.on || x.midi - y.midi); assert.deepEqual(again, got);
+  const again = judgeNotes(judge, joinCurves(cut.map(([x, y]) => ({ ...secondCurves(two, ear, joined, x, y), from: x, to: y }))), ear); assert.deepEqual(again, got);
+});
+
+await test('the judge: every small peak of "struck" is looked at, a note ends where it is struck again or falls silent, and what is said is within bounds', () => {
+  const n = 200, c = { n, notes: 3, noteLo: 60, dt: 0.02, on: new Float32Array(3 * n), start: new Float32Array(3 * n) }, ear = { n, nb: 122, low: 16, L: new Float32Array(n * 122), S: new Float32Array(n * 122) };
+  for (const [k, t, p] of [[1, 50, 0.9], [1, 80, 0.7], [1, 82, 0.8], [2, 30, 0.05], [2, 120, 0.3]]) c.start[k * n + t] = p; for (let t = 50; t < 100; t++) c.on[n + t] = 0.95;
+  const cand = candidates(c, 3); assert.deepEqual(Array.from(cand), [1, 50, 1, 82, 2, 120], 'two strikes closer than 3 frames are one (the surer), a whisper is none');
+  const x = describe(c, 3, 60, ear, new Float32Array(2 * n), cand); assert.equal(x.length, 3 * NFEAT); assert.equal(NAMES.length, NFEAT); assert.ok(x.every(Number.isFinite)); assert.ok(Math.abs(x[NAMES.indexOf('own start 0')] - 0.9) < 1e-6);
+  const yes = { cut: 0.5, sounding: 0.76, sure: () => Float32Array.of(0.9, 0.9, 0.1) }, notes = judgeNotes(yes, c, { ...ear, whole: new Float32Array(2 * n) });
+  assert.deepEqual(notes.map((q) => [q.midi, Math.round(q.on * 50), Math.round(q.off * 50)]), [[61, 50, 82], [61, 82, 100]]); assert.ok(notes.every((q) => q.p > 0.9 && q.p <= 1));
 });
 
 await test('no graphics card (as here): the page is told so and listens on the processor', async () => {

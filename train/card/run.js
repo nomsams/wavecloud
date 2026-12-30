@@ -17,11 +17,11 @@ function sample(meta, base, B, n, r, live = null) {
   return { pick, lab };
 }
 let cur = null;
-async function open({ B = 256, train = true, init, resume }, say) {
-  const j = await (await fetch(init)).json(), get = async (s) => (await fetch(`/pool/${s}.json`)).json(), val = await get('val'), test = await get('test'), tr = train ? await get('train') : { clips: [], n: val.n, row: val.row };
+async function open({ B = 256, train = true, init, resume, valSet = 'val', testSet = 'test', trainSets = ['train'] }, say) {
+  const j = await (await fetch(init)).json(), get = async (s) => (await fetch(`/pool/${s}.json`)).json(), val = await get(valSet), test = await get(testSet), tr = { clips: [], n: val.n, row: val.row, sets: train ? trainSets : [] }; for (const x of tr.sets) { const p = await get(x); if (p.n !== val.n || p.row !== val.row) throw new Error('pool ' + x); tr.clips.push(...p.clips); }
   const T = await makeTrainer(j.info, { B, n: val.n }); T.setWeights(j.weights); T.setEars(val.clips.length + test.clips.length + tr.clips.length, val.row, FEATURES); const size = val.n * val.row * 4;
-  let at = await ship(T, 0, '/pool/val.bin', size); at = await ship(T, at, '/pool/test.bin', size); if (train) at = await ship(T, at, '/pool/train.bin', size); say(`${at} clips on the card`); if (resume) T.setState(await (await fetch(resume)).json());
-  return { T, j, val, test, tr, B, n: val.n, vb: 0, sb: val.clips.length, tb: val.clips.length + test.clips.length };
+  let at = 0; for (const x of [valSet, testSet, ...tr.sets]) at = await ship(T, at, `/pool/${x}.bin`, size); say(`${at} clips on the card`); if (resume) T.setState(await (await fetch(resume)).json());
+  return { sets: [valSet, testSet, ...tr.sets], T, j, val, test, tr, B, n: val.n, vb: 0, sb: val.clips.length, tb: val.clips.length + test.clips.length };
 }
 const save = async (C, name, extra = {}) => post(name, JSON.stringify({ info: { ...C.j.info, ...extra }, weights: Object.fromEntries(Object.entries(await C.T.getWeights()).map(([k, v]) => [k, Array.from(v)])) }));
 async function valLoss(C) { let s = 0; for (let i = 0; i < 6; i++) { C.T.setBatch(sample(C.val, C.vb, C.B, C.n, rng(500 + i), C.live?.val)); s += await C.T.train({ fromEars: true, backward: false }); } return s / 6 / C.T.N; }
@@ -51,7 +51,7 @@ async function second(C, { A = 128, W = 128, B = 512, init }, say) {
   const active = said.map((o) => { const l = []; for (let k = 0; k < 120; k++) { let m = 0; for (let t = 0; t < n; t++) m = Math.max(m, o[t * 120 + k] >>> 16); if (m > 65535 * 0.3) l.push(k + 16); } return l; });
   T.dev.destroy(); const r = rng(9), g = () => { let s = 0; for (let i = 0; i < 6; i++) s += r(); return s - 3; }, F = 64, arr = (k, f) => Float32Array.from({ length: k }, f), info = { A, W, F, O: 2, delays: [0, 1, 2, 4], second: true };
   const w = init ? (await (await fetch(init)).json()).weights : { WA: arr(A * F, () => g() * 0.35), bA: arr(A, () => g() * 0.3), aA: arr(A, () => -0.5 + g() * 0.5), WU: arr(4 * W * A, () => g() * 0.5 * Math.sqrt(24 / A)), bW: arr(W, () => -0.2 + g() * 0.2), aW: arr(W, () => -0.5 + g() * 0.5), loop: arr(W * W, () => g() * 0.08), oW: arr(2 * W, () => 0), oA: arr(2 * A, () => 0), bo: arr(2, () => 0) };
-  const T2 = await makeTrainer(info, { B, n, second: true }); T2.setWeights(w); T2.setEars(total, C.val.row, SECOND); T2.setHeard(total); const size = n * C.val.row * 4; let at = await ship(T2, 0, '/pool/val.bin', size); at = await ship(T2, at, '/pool/test.bin', size); if (C.tr.clips.length) await ship(T2, at, '/pool/train.bin', size);
+  const T2 = await makeTrainer(info, { B, n, second: true }); T2.setWeights(w); T2.setEars(total, C.val.row, SECOND); T2.setHeard(total); const size = n * C.val.row * 4; let at = 0; for (const x of C.sets) at = await ship(T2, at, `/pool/${x}.bin`, size);
   for (let i = 0; i < total; i++) { T2.writeHeard(i, said[i]); said[i] = null; if (i % 200 === 199) await T2.dev.queue.onSubmittedWorkDone(); } say('the second fly is ready');
   return { ...C, T: T2, j: { info }, B, live: { val: active.slice(0, C.sb), tr: active.slice(C.tb) } };
 }

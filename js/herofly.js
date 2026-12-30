@@ -1,15 +1,15 @@
 // The note fly for the Hero view: it listens to a song in the background (a few workers, fly/notes.worker.js) and finds every note, and when it is done the
 // TUNE and LEAD lanes of Hero are made from its notes instead of from the peaks of the spectrogram (js/hero.js extractNotes). Until then, and for a song it
 // cannot hear, the lanes stay as they were. What it heard is kept in the browser's cache, so a song is only listened to once.
-// It runs on the graphics card where the browser gives one (fly/notegpu.js: a song in seconds), else on the processor. The big fly (384 + 384 neurons, fly/notes-big3.f16, with its second look notes-second.f16: 1.7 MB, half-precision numbers, fly/netfile.js; the JSON next to it is the exact copy) is used when the device has the cores and memory for it, else the small one
+// It runs on the graphics card where the browser gives one (fly/notegpu.js: a song in seconds), else on the processor. The big fly (384 + 384 neurons, fly/notes-big3.f16, with its second look notes-second2.f16 and the judge notes-judge.f16 that decides which hunches are notes, fly/notejudge.js: 3.3 MB together, half-precision numbers, fly/netfile.js; the JSON next to it is the exact copy) is used when the device has the cores and memory for it, else the small one
 // (128 + 128, fly/notes-wide.json). Only the notes people play are listened for (E1 to E7), which saves a third of the work.
 export const RATE = 44100;
 export const HERO_LO = 28, HERO_HI = 100;                              // MIDI notes: E1 to E7
 const WIDE_LO = 16;                                                     // the lowest note of the wide ears (fly/notewide.js)
 const BIG = 'notes-big3.f16', SMALL = 'notes-wide.json';
-const SECOND = { [BIG]: 'notes-second.f16' };                                          // the second look that belongs to a fly (fly/notes.worker.js): a small fly that has seen what was heard on all notes and drops the overtones
+const SECOND = { [BIG]: 'notes-second2.f16' }, JUDGE = 'notes-judge.f16';                                          // the second look that belongs to a fly (fly/notes.worker.js): a small fly that has seen what was heard on all notes and drops the overtones
 const CACHE = 'wavecloud-meta-v1';
-const READING = 'r5';                                                   // how the curves are read (info.level in the fly's file, decodeNotes): change it with them, so that songs heard before are listened to again
+const READING = 'r7';                                                   // how the curves are read (info.level in the fly's file, decodeNotes): change it with them, so that songs heard before are listened to again
 
 /** the fly for this device: [file name, workers] */
 export function pickNet(nav = typeof navigator === 'undefined' ? {} : navigator) {
@@ -75,7 +75,7 @@ export class HeroFly {
           const w = new Worker(new URL('../fly/notes.worker.js', import.meta.url), { type: 'module' }); workers.push(w);
           const got = await new Promise((resolve, reject) => {
             w.onmessage = ({ data }) => { if (data.notes || data.noCard) resolve(data); else { entry.progress = data.progress; if (!dead) this.onChange(); } }; w.onerror = () => reject(new Error('the fly could not start'));
-            w.postMessage({ id: track.id, card: true, pcm, net: url, second: new URL(pair, this.base).href, from: HERO_LO - WIDE_LO, to: HERO_HI - WIDE_LO + 1 }, [pcm.buffer]);
+            w.postMessage({ id: track.id, card: true, pcm, net: url, second: new URL(pair, this.base).href, judge: new URL(JUDGE, this.base).href, from: HERO_LO - WIDE_LO, to: HERO_HI - WIDE_LO + 1 }, [pcm.buffer]);
           });
           if (dead) return;
           if (got.notes) { finish(got.notes); return; }
@@ -96,9 +96,12 @@ export class HeroFly {
         if (pair) {
           const said = joinCurves(results), second = new URL(pair, this.base).href;
           results = await Promise.all(parts.map(([from, to], i) => new Promise((resolve, reject) => {
-            const w = workers[i]; w.onmessage = ({ data }) => { if (data.error) reject(new Error(data.error)); else if (data.notes) resolve(data.notes); };
+            const w = workers[i]; w.onmessage = ({ data }) => { if (data.error) reject(new Error(data.error)); else if (data.curves) resolve(data.curves); };
             w.postMessage({ id: track.id, said, net: second, from, to });
           })));
+          if (dead) return;
+          const last = joinCurves(results), w = workers[0];                                          // the judge sees all notes at once
+          results = [await new Promise((resolve, reject) => { w.onmessage = ({ data }) => { if (data.error) reject(new Error(data.error)); else if (data.notes) resolve(data.notes); }; w.postMessage({ id: track.id, last, judge: new URL(JUDGE, this.base).href }); })];
           if (dead) return;
         }
         finish(results.flat());

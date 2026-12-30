@@ -1,3 +1,6 @@
 pool/
 runs/
 fixture.json
+judge/*.bin
+judge/*.on
+judge/*.json
