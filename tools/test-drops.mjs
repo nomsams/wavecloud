@@ -1,8 +1,8 @@
-// node tools/test-drops.mjs - when a song is at its drop (js/drops.js), what the drop does to Light fall, and the Night tunnel's road (js/nighttunnel.js)
+// node tools/test-drops.mjs - when a song is at its drop (js/drops.js), what the drop does to Light fall, and the Night tunnel's road, width and particles (js/nighttunnel.js)
 import assert from 'node:assert/strict';
 import { inDrop, easeDrop } from '../js/drops.js';
 import { profileFor, makeTrails, stepTrails, SAMPLES } from '../js/lightfall.js';
-import { rings, ringAt, road, RINGS } from '../js/nighttunnel.js';
+import { ringAt, walk, bend, move, viewOf, flakes, feelMelody, newMelody, widthFor, swell, MOVE, RINGS } from '../js/nighttunnel.js';
 
 let ran = 0;
 const test = async (name, fn) => { await fn(); ran++; console.log('ok  ', name); };
@@ -40,16 +40,56 @@ await test('on a drop the path of Light fall has a sharp corner and the unlit tr
   assert.ok(quiet[2] > quiet[0] * 3 && hot[0] > hot[2] * 1.5, `${quiet} ${hot}`);
 });
 
-await test('the tunnel: rings come from far to near on the beat, the same road for every ring number, centred where you are', () => {
-  const eng = { bpm: 120, grid: { bpm: 128, offset: 0.5 }, songTime: 0.5 + 60 / 128 };
-  assert.ok(Math.abs(ringAt(eng, 999) - 2) < 1e-9);
+await test('the tunnel: two rings a beat on the song\'s own grid, or at the tempo heard', () => {
+  assert.ok(Math.abs(ringAt({ bpm: 120, grid: { bpm: 128, offset: 0.5 }, songTime: 0.5 + 60 / 128 }, 999) - 2) < 1e-9);
   assert.equal(ringAt({ bpm: 120 }, 10), 40);
-  const a = rings(375, 812, 100.25), b = rings(375, 812, 101.25);
-  assert.equal(a.length, RINGS);
-  for (let i = 1; i < RINGS; i++) assert.ok(a[i].depth < a[i - 1].depth && a[i].r > a[i - 1].r && a[i].n === a[i - 1].n - 1);
-  assert.deepEqual(a.map((r) => r.n + 1), b.map((r) => r.n));
-  assert.ok(Math.abs(a[RINGS - 1].x - 187.5) < 6, 'the nearest ring is where you are');
-  for (let pos = 0; pos < 200; pos += 1.7) for (const r of rings(375, 812, pos, 1)) assert.ok(r.x > 0 && r.x < 375 && Number.isFinite(r.y));
-  assert.equal(road(7), road(7));
+});
+
+await test('the road goes left, right, up and down: each once in every four moves, and it always does the same at the same place of the song', () => {
+  for (let i = -8; i < 80; i += 4) {
+    const four = [0, 1, 2, 3].map((k) => move(i + k)), main = four.map((m) => (Math.abs(m.yaw) === 1 ? (m.yaw < 0 ? 'left' : 'right') : m.pitch > 0 ? 'up' : 'down'));
+    assert.deepEqual([...main].sort(), ['down', 'left', 'right', 'up']); assert.deepEqual(four, [0, 1, 2, 3].map((k) => move(i + k)));
+  }
+  for (let i = 0; i < 40; i++) {                                           // and you see it: the far end lies on that side
+    const m = move(i), end = walk((i + 0.3) * MOVE).find((q) => q.s >= (i + 0.3) * MOVE + 8).c, side = Math.abs(m.yaw) === 1 ? end[0] * m.yaw : end[1] * Math.sign(m.pitch);
+    assert.ok(side > 2, `move ${i}: ${JSON.stringify(m)} ends at ${end}`);
+  }
+});
+
+await test('the ride is smooth: a small step along the song moves the picture a little, also where a new ring or a new move begins, and backwards in time (a seek) works', () => {
+  const eye = (q, p) => { const v = viewOf(q, p), c = q.find((x) => x.s === Math.floor(p) + 9).c; return v.map((r) => r[0] * c[0] + r[1] * c[1] + r[2] * c[2]); };
+  for (const p of [-20.004, 7.999, 15.998, 31.999, 32.4999, 100.2, 479.999]) for (const drop of [0, 1]) {
+    const far = Math.floor(p) + 9, at = (x) => { const q = walk(x, drop), v = viewOf(q, x), c = q.find((y) => y.s === far).c; return v.map((r) => r[0] * c[0] + r[1] * c[1] + r[2] * c[2]); }, A = at(p), B = at(p + 0.004);
+    assert.ok(Math.hypot(...A.map((v, i) => v - B[i])) < 0.05, `${p}: ${A} ${B}`); assert.ok(eye(walk(p, drop), p).every(Number.isFinite));
+  }
+  for (const s of [0, 16, 32, 160]) for (let i = 0; i < 3; i++) assert.ok(Math.abs(bend(s - 1e-6)[i] - bend(s + 1e-6)[i]) < 1e-4);
+});
+
+await test('the slices of the tunnel are square to the road and evenly spaced, from just behind you to the far end', () => {
+  const q = walk(50.3, 1), dot = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0);
+  assert.ok(q[0].s <= 49 && q.at(-1).s >= 50.3 + RINGS - 0.5);
+  q.forEach((x, i) => { assert.ok(Math.abs(dot(x.r, x.r) - 1) < 1e-6 && Math.abs(dot(x.u, x.u) - 1) < 1e-6 && Math.abs(dot(x.r, x.u)) < 1e-6); if (i) { assert.ok(Math.abs(x.s - q[i - 1].s - 0.5) < 1e-9); const d = Math.hypot(...x.c.map((v, k) => v - q[i - 1].c[k])); assert.ok(d > 0.55 && d < 0.65, String(d)); } });
+});
+
+await test('the width follows the melody: long held notes open the tunnel, quick ones draw it tight, a high melody makes it narrower than a low one, silence leaves it alone', () => {
+  const play = (parts) => { const m = newMelody(), N = 48, eng = { bands: new Float32Array(N), prev: new Float32Array(N) }, out = []; let t = 0;
+    for (const { every, at, secs } of parts) { for (let k = 0; k < secs * 60; k++, t += 1 / 60) { eng.prev.set(eng.bands); const hit = t % every < 1 / 60; for (let i = 16; i < 40; i++) eng.bands[i] = Math.abs(i - at) < 4 ? (hit ? 1 : eng.bands[i] * (1 - 0.35 / 60 / every)) : eng.bands[i] * 0.8; feelMelody(m, eng, 1 / 60); } out.push(widthFor(m)); } return out; };
+  const [, held, , quick] = play([{ every: 0.4, at: 26, secs: 12 }, { every: 2.4, at: 26, secs: 4 }, { every: 0.4, at: 26, secs: 12 }, { every: 0.1, at: 26, secs: 4 }]);
+  assert.ok(held > 1.03 && quick < 0.97, `held ${held} quick ${quick}`);
+  const [, high, , low] = play([{ every: 0.4, at: 26, secs: 12 }, { every: 0.4, at: 34, secs: 3 }, { every: 0.4, at: 26, secs: 12 }, { every: 0.4, at: 19, secs: 3 }]);
+  assert.ok(high < low - 0.05, `high ${high} low ${low}`);
+  const m = newMelody(); for (let k = 0; k < 600; k++) feelMelody(m, { bands: new Float32Array(48), prev: new Float32Array(48) }, 1 / 60); assert.equal(widthFor(m), 1);
+});
+
+await test('and the beat: the tunnel is wider at the rings of the beat than between them, and a kick opens it where you are', () => {
+  assert.ok(swell(10, 10) > swell(11, 10) + 0.05 && swell(16, 10) > swell(10, 10)); assert.ok(swell(10, 10, 1) > swell(10, 10, 0) + 0.07 && swell(10, 10, 1) < 1.25);
+});
+
+await test('the particles are all through the tunnel, not in one point, and pass at the speed of the walls or a little faster', () => {
+  const at = (p, long = 0.05) => flakes(walk(p), p, 3, 1, long), A = at(100.2), B = new Map(at(100.3).map((f) => [f.i, f])), q = walk(100.2);
+  const dist = (f) => { let best = 9, s = 0; for (const x of q) { const d = Math.hypot(...x.c.map((v, i) => v - f.a[i])); if (d < best) { best = d; s = x.s; } } return [best, s - 100.2]; }, far = A.map(dist);
+  assert.ok(far.every(([d]) => d < 1.05), 'inside the tunnel'); for (const [from, to] of [[0, 4], [4, 8], [8, 12]]) assert.ok(far.filter(([, s]) => s >= from && s < to).length > 60, `${from}..${to}`);
+  let n = 0; for (const f of A) { const g = B.get(f.i); if (!g || f.a[2] > 4 || f.a[2] < 0.6) continue; const came = f.a[2] - g.a[2]; assert.ok(came > 0.09 && came < 0.2, String(came)); n++; } assert.ok(n > 30);      // a tenth of a ring is 0.125 radii
+  const length = (list) => list.reduce((s, f) => s + Math.hypot(...f.a.map((v, i) => v - f.b[i])), 0) / list.length; assert.ok(length(at(100.2, 1.5)) > 10 * length(A), 'long lines at the drop');
 });
 console.log(`${ran} checks passed`);

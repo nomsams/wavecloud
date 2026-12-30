@@ -2,6 +2,15 @@
 // Add an entry at the TOP for every release and set `VERSION` to its number.
 export const CHANGELOG = [
   {
+    v: '3.69.0', date: '2026-12-30', title: 'Disco: the Night tunnel goes to Tokyo',
+    items: [
+      'The Night tunnel (Disco, Bars) is new from the ground up: a drive through a neon tunnel in a Tokyo of the future, with lit windows, screens that move with the music, hanging signs in Japanese and a wet road that mirrors it all. The sun at the end is gone.',
+      'It is a real ride now: the road turns left and right, climbs and dives, a new move every eight beats, and sometimes it rolls over.',
+      'The tunnel swells on the beat and follows the melody: long or low notes open it, quick or high ones draw it tight and give it corners.',
+      'The particles fill the whole tunnel and pass you at the speed of the walls: snow when it is calm, rain when the melody gets busy, warp lines at the drop.',
+    ],
+  },
+  {
     v: '3.68.0', date: '2026-12-30', title: 'Hero: the note fly gets a judge',
     items: [
       'The note fly behind the TUNE and LEAD lanes often had the right hunch but did not trust it. Now a judge looks at every hunch, together with what sounds around it and what is played in the seconds before and after, and decides whether it is a note. The second fly that checks the first one is also three times as wide.',
